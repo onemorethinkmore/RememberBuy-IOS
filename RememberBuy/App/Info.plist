@@ -52,7 +52,7 @@
             <key>CFBundleURLSchemes</key>
             <array>
                 <!-- Replace with REVERSED_CLIENT_ID from GoogleService-Info.plist -->
-                <string>com.googleusercontent.apps.445138617797-ios</string>
+                <string>com.googleusercontent.apps.768203542031-in7p3t984v7b7kgrpn8q4jce3j6etubb</string>
             </array>
         </dict>
     </array>
