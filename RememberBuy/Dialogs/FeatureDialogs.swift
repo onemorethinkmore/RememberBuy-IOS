@@ -1,6 +1,9 @@
 import SwiftUI
 import MapKit
 import PhotosUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 // MARK: - 1. StorageInventoryDialog (1:1 Android StorageInventoryDialog.kt)
 struct StorageInventoryDialog: View {
@@ -2362,5 +2365,626 @@ struct SearchItemDialog: View {
             .padding(16)
         }
         .onAppear { draftQuery = query }
+    }
+}
+// MARK: - 11. CreateNewListDialog (Restored & Synced with MainShoppingView)
+struct CreateNewListDialog: View {
+    @Environment(LocalizationManager.self) private var l10n
+    let onCreate: (String, String, String, Double?) -> Void
+    let onDismiss: () -> Void
+
+    @State private var name = ""
+    @State private var selectedColorHex = "#FF6B4A"
+    @State private var selectedTypeTag = "日常超市"
+    @State private var budgetText = ""
+    @State private var showNameError = false
+
+    private let colorOptions = [
+        "#FF6B4A", "#1F8FEB", "#18B26B", "#EB4D46",
+        "#8B5CF6", "#F08A17", "#12B5BC", "#E84C8E"
+    ]
+    private let typeTags = ["日常超市", "生鮮街市", "網購補貨", "家庭聚會", "旅行採購", "其他"]
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.45)
+                .ignoresSafeArea()
+                .onTapGesture { onDismiss() }
+
+            VStack(spacing: 0) {
+                HStack(spacing: 12) {
+                    ZStack {
+                        Circle()
+                            .fill(Color(hex: selectedColorHex))
+                            .frame(width: 40, height: 40)
+                        Image(systemName: "folder.badge.plus")
+                            .font(.system(size: 18, weight: .bold))
+                            .foregroundStyle(.white)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(l10n.text("建立新購物清單", "Create New Shopping List"))
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(RBColor.warmIvoryText)
+                        Text(l10n.text("自訂清單名稱、主題顏色與預算上限", "Customize list name, theme color & budget"))
+                            .font(.system(size: 12))
+                            .foregroundStyle(RBColor.warmSandSubtext)
+                    }
+                    Spacer()
+                    Button(action: onDismiss) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 34, height: 34)
+                            .background(RBColor.closeCancelButtonBg, in: Circle())
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 18)
+                .padding(.bottom, 12)
+
+                Divider().overlay(RBColor.darkWarmBorder)
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(l10n.text("清單名稱 *", "List Name *"))
+                                .font(.system(size: 12.5, weight: .bold))
+                                .foregroundStyle(RBColor.warmIvoryText)
+                            TextField(l10n.text("例如：週末百佳補貨、BBQ 派對", "e.g. Weekend Groceries"), text: $name)
+                                .font(.system(size: 14.5))
+                                .padding(12)
+                                .background(.white, in: RoundedRectangle(cornerRadius: 14))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 14)
+                                        .stroke(showNameError ? RBColor.crimsonSolid : RBColor.inputLightGrayBorder, lineWidth: 1.2)
+                                )
+                                .onChange(of: name) { _, newValue in
+                                    if !newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                        showNameError = false
+                                    }
+                                }
+                            if showNameError {
+                                Text(l10n.text("請輸入清單名稱", "Please enter a list name"))
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(RBColor.crimsonSolid)
+                            }
+                        }
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(l10n.text("清單類型標籤", "List Category Tag"))
+                                .font(.system(size: 12.5, weight: .bold))
+                                .foregroundStyle(RBColor.warmIvoryText)
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(typeTags, id: \.self) { tag in
+                                        let active = selectedTypeTag == tag
+                                        Button {
+                                            selectedTypeTag = tag
+                                        } label: {
+                                            Text(tag)
+                                                .font(.system(size: 12.5, weight: .bold))
+                                                .foregroundStyle(active ? .white : RBColor.warmIvoryText)
+                                                .padding(.horizontal, 13)
+                                                .frame(minHeight: 34)
+                                                .background(active ? Color(hex: selectedColorHex) : RBColor.darkCardElevated, in: Capsule())
+                                                .overlay(Capsule().stroke(active ? Color(hex: selectedColorHex) : RBColor.darkWarmBorder, lineWidth: 1))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(l10n.text("主題顏色", "Theme Color"))
+                                .font(.system(size: 12.5, weight: .bold))
+                                .foregroundStyle(RBColor.warmIvoryText)
+                            HStack(spacing: 10) {
+                                ForEach(colorOptions, id: \.self) { hex in
+                                    let chosen = selectedColorHex == hex
+                                    Button {
+                                        selectedColorHex = hex
+                                    } label: {
+                                        ZStack {
+                                            Circle()
+                                                .fill(Color(hex: hex))
+                                                .frame(width: 32, height: 32)
+                                            if chosen {
+                                                Image(systemName: "checkmark")
+                                                    .font(.system(size: 13, weight: .bold))
+                                                    .foregroundStyle(.white)
+                                            }
+                                        }
+                                        .overlay(
+                                            Circle()
+                                                .stroke(chosen ? RBColor.warmIvoryText : .clear, lineWidth: 2)
+                                                .padding(-3)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(l10n.text("預算上限 (港元 HK$，選填)", "Budget Limit (HK$, Optional)"))
+                                .font(.system(size: 12.5, weight: .bold))
+                                .foregroundStyle(RBColor.warmIvoryText)
+                            TextField(l10n.text("例如：500", "e.g. 500"), text: $budgetText)
+                                .keyboardType(.decimalPad)
+                                .font(.system(size: 14.5))
+                                .padding(12)
+                                .background(.white, in: RoundedRectangle(cornerRadius: 14))
+                                .overlay(RoundedRectangle(cornerRadius: 14).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
+                        }
+                    }
+                    .padding(20)
+                }
+
+                Divider().overlay(RBColor.darkWarmBorder)
+
+                HStack(spacing: 10) {
+                    Spacer()
+                    Button(l10n.text("取消", "Cancel"), action: onDismiss)
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 22)
+                        .frame(minHeight: 46)
+                        .background(RBColor.closeCancelButtonBg, in: Capsule())
+
+                    Button(l10n.text("建立清單", "Create List")) {
+                        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !trimmed.isEmpty else {
+                            showNameError = true
+                            return
+                        }
+                        let budgetVal = Double(budgetText.trimmingCharacters(in: .whitespacesAndNewlines))
+                        onCreate(trimmed, selectedColorHex, selectedTypeTag, budgetVal)
+                    }
+                    .font(.system(size: 14.5, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 24)
+                    .frame(minHeight: 46)
+                    .background(Color(hex: selectedColorHex), in: Capsule())
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+            }
+            .frame(maxWidth: 400, maxHeight: 560)
+            .background(.white, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(RBColor.darkWarmBorder, lineWidth: 1))
+            .shadow(color: .black.opacity(0.22), radius: 22, x: 0, y: 10)
+            .padding(16)
+        }
+    }
+}
+
+// MARK: - 12. EditShoppingListDialog (Restored & Synced with MainShoppingView)
+struct EditShoppingListDialog: View {
+    @Environment(LocalizationManager.self) private var l10n
+    let lists: [ShoppingList]
+    let activeListId: String
+    let onSave: (String, String, String, String, Double?) -> Void
+    let onDismiss: () -> Void
+
+    @State private var selectedListId = ""
+    @State private var name = ""
+    @State private var selectedColorHex = "#FF6B4A"
+    @State private var selectedTypeTag = "日常超市"
+    @State private var budgetText = ""
+    @State private var showNameError = false
+
+    private let colorOptions = [
+        "#FF6B4A", "#1F8FEB", "#18B26B", "#EB4D46",
+        "#8B5CF6", "#F08A17", "#12B5BC", "#E84C8E"
+    ]
+    private let typeTags = ["日常超市", "生鮮街市", "網購補貨", "家庭聚會", "旅行採購", "其他"]
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.45)
+                .ignoresSafeArea()
+                .onTapGesture { onDismiss() }
+
+            VStack(spacing: 0) {
+                HStack(spacing: 12) {
+                    ZStack {
+                        Circle()
+                            .fill(RBColor.plumSolid)
+                            .frame(width: 40, height: 40)
+                        Image(systemName: "pencil")
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(.white)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(l10n.text("編輯購物清單", "Edit Shopping List"))
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(RBColor.warmIvoryText)
+                        Text(l10n.text("修改清單名稱、代表顏色或預算", "Update list title, color or budget"))
+                            .font(.system(size: 12))
+                            .foregroundStyle(RBColor.warmSandSubtext)
+                    }
+                    Spacer()
+                    Button(action: onDismiss) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 34, height: 34)
+                            .background(RBColor.closeCancelButtonBg, in: Circle())
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 18)
+                .padding(.bottom, 12)
+
+                Divider().overlay(RBColor.darkWarmBorder)
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        if lists.count > 1 {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(l10n.text("選擇要編輯的清單", "Select List to Edit"))
+                                    .font(.system(size: 12.5, weight: .bold))
+                                    .foregroundStyle(RBColor.warmIvoryText)
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(spacing: 8) {
+                                        ForEach(lists) { item in
+                                            let itemId = item.id ?? ""
+                                            let isChosen = selectedListId == itemId
+                                            Button {
+                                                loadListFields(id: itemId)
+                                            } label: {
+                                                Text(item.name)
+                                                    .font(.system(size: 12.5, weight: .bold))
+                                                    .foregroundStyle(isChosen ? .white : RBColor.warmIvoryText)
+                                                    .padding(.horizontal, 13)
+                                                    .frame(minHeight: 34)
+                                                    .background(isChosen ? RBColor.plumSolid : RBColor.darkCardElevated, in: Capsule())
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(l10n.text("清單名稱 *", "List Name *"))
+                                .font(.system(size: 12.5, weight: .bold))
+                                .foregroundStyle(RBColor.warmIvoryText)
+                            TextField(l10n.text("輸入清單名稱", "Enter list name"), text: $name)
+                                .font(.system(size: 14.5))
+                                .padding(12)
+                                .background(.white, in: RoundedRectangle(cornerRadius: 14))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 14)
+                                        .stroke(showNameError ? RBColor.crimsonSolid : RBColor.inputLightGrayBorder, lineWidth: 1.2)
+                                )
+                                .onChange(of: name) { _, newValue in
+                                    if !newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                        showNameError = false
+                                    }
+                                }
+                            if showNameError {
+                                Text(l10n.text("清單名稱不能為空", "List name cannot be empty"))
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(RBColor.crimsonSolid)
+                            }
+                        }
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(l10n.text("清單類型標籤", "List Category Tag"))
+                                .font(.system(size: 12.5, weight: .bold))
+                                .foregroundStyle(RBColor.warmIvoryText)
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(typeTags, id: \.self) { tag in
+                                        let active = selectedTypeTag == tag
+                                        Button {
+                                            selectedTypeTag = tag
+                                        } label: {
+                                            Text(tag)
+                                                .font(.system(size: 12.5, weight: .bold))
+                                                .foregroundStyle(active ? .white : RBColor.warmIvoryText)
+                                                .padding(.horizontal, 13)
+                                                .frame(minHeight: 34)
+                                                .background(active ? RBColor.plumSolid : RBColor.darkCardElevated, in: Capsule())
+                                                .overlay(Capsule().stroke(active ? RBColor.plumSolid : RBColor.darkWarmBorder, lineWidth: 1))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(l10n.text("主題顏色", "Theme Color"))
+                                .font(.system(size: 12.5, weight: .bold))
+                                .foregroundStyle(RBColor.warmIvoryText)
+                            HStack(spacing: 10) {
+                                ForEach(colorOptions, id: \.self) { hex in
+                                    let chosen = selectedColorHex == hex
+                                    Button {
+                                        selectedColorHex = hex
+                                    } label: {
+                                        ZStack {
+                                            Circle()
+                                                .fill(Color(hex: hex))
+                                                .frame(width: 32, height: 32)
+                                            if chosen {
+                                                Image(systemName: "checkmark")
+                                                    .font(.system(size: 13, weight: .bold))
+                                                    .foregroundStyle(.white)
+                                            }
+                                        }
+                                        .overlay(
+                                            Circle()
+                                                .stroke(chosen ? RBColor.warmIvoryText : .clear, lineWidth: 2)
+                                                .padding(-3)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(l10n.text("預算上限 (港元 HK$，選填)", "Budget Limit (HK$, Optional)"))
+                                .font(.system(size: 12.5, weight: .bold))
+                                .foregroundStyle(RBColor.warmIvoryText)
+                            TextField(l10n.text("留空表示不設上限", "Leave blank for no limit"), text: $budgetText)
+                                .keyboardType(.decimalPad)
+                                .font(.system(size: 14.5))
+                                .padding(12)
+                                .background(.white, in: RoundedRectangle(cornerRadius: 14))
+                                .overlay(RoundedRectangle(cornerRadius: 14).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
+                        }
+                    }
+                    .padding(20)
+                }
+
+                Divider().overlay(RBColor.darkWarmBorder)
+
+                HStack(spacing: 10) {
+                    Spacer()
+                    Button(l10n.text("取消", "Cancel"), action: onDismiss)
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 22)
+                        .frame(minHeight: 46)
+                        .background(RBColor.closeCancelButtonBg, in: Capsule())
+
+                    Button(l10n.text("儲存變更", "Save Changes")) {
+                        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !trimmed.isEmpty, !selectedListId.isEmpty else {
+                            showNameError = true
+                            return
+                        }
+                        let budgetVal = Double(budgetText.trimmingCharacters(in: .whitespacesAndNewlines))
+                        onSave(selectedListId, trimmed, selectedColorHex, selectedTypeTag, budgetVal)
+                    }
+                    .font(.system(size: 14.5, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 24)
+                    .frame(minHeight: 46)
+                    .background(RBColor.plumSolid, in: Capsule())
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+            }
+            .frame(maxWidth: 400, maxHeight: 590)
+            .background(.white, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(RBColor.darkWarmBorder, lineWidth: 1))
+            .shadow(color: .black.opacity(0.22), radius: 22, x: 0, y: 10)
+            .padding(16)
+        }
+        .onAppear {
+            let initialId = lists.first(where: { $0.id == activeListId })?.id ?? lists.first?.id ?? ""
+            loadListFields(id: initialId)
+        }
+    }
+
+    private func loadListFields(id: String) {
+        selectedListId = id
+        if let target = lists.first(where: { $0.id == id }) {
+            name = target.name
+            selectedColorHex = target.colorHex.isEmpty ? "#FF6B4A" : target.colorHex
+            if let b = target.budget {
+                budgetText = b.truncatingRemainder(dividingBy: 1) == 0
+                    ? String(format: "%.0f", b)
+                    : String(format: "%.2f", b)
+            } else {
+                budgetText = ""
+            }
+        }
+    }
+}
+
+// MARK: - 13. DeleteListsMultiDialog (Restored & Synced with MainShoppingView)
+struct DeleteListsMultiDialog: View {
+    @Environment(LocalizationManager.self) private var l10n
+    let lists: [ShoppingList]
+    let activeListId: String
+    let onConfirmDelete: ([String]) -> Void
+    let onDismiss: () -> Void
+
+    @State private var selectedIds: Set<String> = []
+
+    private var canDeleteAny: Bool {
+        lists.count > 1 && !selectedIds.isEmpty && selectedIds.count < lists.count
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.45)
+                .ignoresSafeArea()
+                .onTapGesture { onDismiss() }
+
+            VStack(spacing: 0) {
+                HStack(spacing: 12) {
+                    ZStack {
+                        Circle()
+                            .fill(RBColor.crimsonSolid)
+                            .frame(width: 40, height: 40)
+                        Image(systemName: "trash.fill")
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(.white)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(l10n.text("刪除購物清單", "Delete Shopping Lists"))
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(RBColor.warmIvoryText)
+                        Text(l10n.text("勾選要移除的清單（需至少保留 1 個清單）", "Select lists to remove (keep at least 1)"))
+                            .font(.system(size: 12))
+                            .foregroundStyle(RBColor.warmSandSubtext)
+                    }
+                    Spacer()
+                    Button(action: onDismiss) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 34, height: 34)
+                            .background(RBColor.closeCancelButtonBg, in: Circle())
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 18)
+                .padding(.bottom, 12)
+
+                Divider().overlay(RBColor.darkWarmBorder)
+
+                ScrollView {
+                    VStack(spacing: 10) {
+                        if lists.count <= 1 {
+                            Text(l10n.text("目前只有 1 個清單，系統需保留至少 1 個清單因此無法刪除。", "Only 1 list exists. At least 1 list must be kept."))
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(RBColor.coralCTA)
+                                .padding(14)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color(hex: "#FFF5F5"), in: RoundedRectangle(cornerRadius: 14))
+                        }
+
+                        ForEach(lists) { list in
+                            let listId = list.id ?? ""
+                            let isChecked = selectedIds.contains(listId)
+                            Button {
+                                guard lists.count > 1, !listId.isEmpty else { return }
+                                if isChecked {
+                                    selectedIds.remove(listId)
+                                } else if selectedIds.count + 1 < lists.count {
+                                    selectedIds.insert(listId)
+                                }
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: isChecked ? "checkmark.square.fill" : "square")
+                                        .font(.system(size: 20))
+                                        .foregroundStyle(isChecked ? RBColor.crimsonSolid : RBColor.warmSandSubtext)
+
+                                    Circle()
+                                        .fill(Color(hex: list.colorHex.isEmpty ? "#FF6B4A" : list.colorHex))
+                                        .frame(width: 12, height: 12)
+
+                                    Text(list.name)
+                                        .font(.system(size: 14.5, weight: .bold))
+                                        .foregroundStyle(RBColor.warmIvoryText)
+
+                                    Spacer()
+
+                                    if listId == activeListId {
+                                        Text(l10n.text("使用中", "Active"))
+                                            .font(.system(size: 11, weight: .bold))
+                                            .foregroundStyle(RBColor.oceanBlueSolid)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 3)
+                                            .background(RBColor.oceanBlueSolid.opacity(0.12), in: Capsule())
+                                    }
+                                }
+                                .padding(14)
+                                .background(isChecked ? Color(hex: "#FFF5F5") : RBColor.darkCardElevated, in: RoundedRectangle(cornerRadius: 14))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 14)
+                                        .stroke(isChecked ? RBColor.crimsonSolid : RBColor.darkWarmBorder, lineWidth: 1)
+                                )
+                            }
+                            .disabled(lists.count <= 1)
+                        }
+                    }
+                    .padding(20)
+                }
+
+                Divider().overlay(RBColor.darkWarmBorder)
+
+                HStack(spacing: 10) {
+                    Spacer()
+                    Button(l10n.text("取消", "Cancel"), action: onDismiss)
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 22)
+                        .frame(minHeight: 46)
+                        .background(RBColor.closeCancelButtonBg, in: Capsule())
+
+                    Button(l10n.text("確認刪除 (\(selectedIds.count))", "Delete (\(selectedIds.count))")) {
+                        onConfirmDelete(Array(selectedIds))
+                    }
+                    .font(.system(size: 14.5, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 22)
+                    .frame(minHeight: 46)
+                    .background(canDeleteAny ? RBColor.crimsonSolid : RBColor.warmMutedHint, in: Capsule())
+                    .disabled(!canDeleteAny)
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+            }
+            .frame(maxWidth: 400, maxHeight: 540)
+            .background(.white, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(RBColor.darkWarmBorder, lineWidth: 1))
+            .shadow(color: .black.opacity(0.22), radius: 22, x: 0, y: 10)
+            .padding(16)
+        }
+        .onAppear {
+            if lists.count > 1, !activeListId.isEmpty {
+                selectedIds = [activeListId]
+            }
+        }
+    }
+}
+
+// MARK: - 14. ShoppingViewModel List Management Extension (Syncs MainShoppingView calls)
+extension ShoppingViewModel {
+    func createList(name: String, colorHex: String = "#FF6B4A", budget: Double? = nil) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let newId = UUID().uuidString
+        let newList = ShoppingList(
+            id: newId,
+            userId: "guest_user",
+            name: trimmed,
+            colorHex: colorHex,
+            iconName: "cart.fill",
+            budget: budget,
+            createdAt: Date(),
+            updatedAt: Date()
+        )
+        lists.append(newList)
+        activeListId = newId
+        saveGuestSnapshot()
+    }
+
+    func updateList(id: String, name: String, colorHex: String, budget: Double?) {
+        guard let idx = lists.firstIndex(where: { $0.id == id }) else { return }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            lists[idx].name = trimmed
+        }
+        lists[idx].colorHex = colorHex
+        lists[idx].budget = budget
+        lists[idx].updatedAt = Date()
+        saveGuestSnapshot()
+    }
+
+    func deleteList(id: String) {
+        guard lists.count > 1 else { return }
+        lists.removeAll { $0.id == id }
+        items.removeAll { $0.listId == id }
+        if activeListId == id || !lists.contains(where: { $0.id == activeListId }) {
+            activeListId = lists.first?.id ?? ""
+        }
+        saveGuestSnapshot()
     }
 }
