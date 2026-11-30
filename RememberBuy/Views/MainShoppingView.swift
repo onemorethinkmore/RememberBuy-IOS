@@ -1,0 +1,1294 @@
+import SwiftUI
+
+enum ActiveNavDialog: Identifiable {
+    case storage, priceCompare, storeMap, priceMonitor, sharedLists
+    case presets, barcode, aiScan, voice, search, backup, about, newList
+    case editList, deleteList, customCategories, shareText
+
+    var id: Self { self }
+}
+
+struct MainShoppingView: View {
+    @Environment(ShoppingViewModel.self) private var vm
+    @Environment(LocalizationManager.self) private var l10n
+
+    @State private var activeDialog: ActiveNavDialog?
+    @State private var showAddSheet = false
+    @State private var showMoreMenu = false
+    @State private var quickAddText = ""
+    @State private var watchCarouselIndex = 0
+    @State private var newItemName = ""
+    @State private var newItemCategory = "蔬菜"
+    @State private var newItemQty = 1
+    @State private var newItemUnit = "個"
+    @State private var newItemPrice = ""
+    @State private var newItemNotes = ""
+    @State private var newItemCreatedDate = Date()
+    @State private var newItemExpiryDate: Date? = nil
+    @State private var newItemIsPurchased = false
+    @State private var selectedTargetListIds: Set<String> = []
+    @State private var newItemNameError = false
+    @State private var showCreatedDatePicker = false
+    @State private var showExpiryDatePicker = false
+    @State private var searchFilterQuery = ""
+
+    private let commonUnits = ["個", "隻", "排", "包", "瓶", "盒", "份", "克", "斤", "公斤", "磅", "罐", "條", "顆"]
+
+    var body: some View {
+        GeometryReader { proxy in
+            let isLandscape = proxy.size.width > proxy.size.height
+
+            ZStack(alignment: .bottomTrailing) {
+                RBColor.darkEspressoBg.ignoresSafeArea()
+
+                VStack(spacing: 0) {
+                    topIconActionRow
+
+                    ScrollView {
+                        ZStack(alignment: .top) {
+                            // Supermarket Aisle Backdrop fading smoothly into #FFFFFF
+                            Image("supermarket_aisle_bg")
+                                .resizable()
+                                .scaledToFill()
+                                .frame(height: 220)
+                                .clipped()
+                                .overlay(
+                                    LinearGradient(
+                                        colors: [.white.opacity(0.08), .white.opacity(0.55), .white],
+                                        startPoint: .top,
+                                        endPoint: .bottom
+                                    )
+                                )
+                                .ignoresSafeArea(edges: .horizontal)
+
+                            if isLandscape {
+                                HStack(alignment: .top, spacing: 14) {
+                                    VStack(spacing: 12) {
+                                        priceMonitorBanner
+                                        inlineQuickAddBar
+                                        statusSegmentedPillBar
+                                        categoryFilterStrip
+                                        listActionsStrip
+                                    }
+                                    .frame(width: min(proxy.size.width * 0.44, 420))
+
+                                    categoryGroupsStack
+                                        .padding(.bottom, 88)
+                                }
+                                .padding(14)
+                            } else {
+                                VStack(spacing: 12) {
+                                    priceMonitorBanner
+                                    inlineQuickAddBar
+                                    statusSegmentedPillBar
+                                    categoryFilterStrip
+                                    listActionsStrip
+                                    categoryGroupsStack
+                                }
+                                .padding(.horizontal, 14)
+                                .padding(.top, 10)
+                                .padding(.bottom, 92)
+                            }
+                        }
+                    }
+                }
+
+                // VividRedCTA Floating Action Button (#EF2B2B)
+                Button {
+                    showAddSheet = true
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "plus")
+                            .font(.system(size: 18, weight: .bold))
+                        Text(l10n.text("新增", "Add"))
+                            .font(.system(size: 16, weight: .bold))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 22)
+                    .frame(minWidth: 56, minHeight: 54)
+                    .background(RBColor.vividRedCTA, in: Capsule())
+                    .shadow(color: RBColor.vividRedCTA.opacity(0.32), radius: 12, x: 0, y: 6)
+                }
+                .padding(.trailing, 18)
+                .padding(.bottom, 18)
+            }
+            .overlay {
+                if let dialog = activeDialog {
+                    dialogOverlay(for: dialog)
+                }
+            }
+            .overlay {
+                if showAddSheet {
+                    addItemModal
+                }
+            }
+            .overlay {
+                if showMoreMenu {
+                    moreMenuOverlay(maxHeight: proxy.size.height)
+                }
+            }
+        }
+    }
+
+    // MARK: - Top Row: 13 Circular Action Icons (1:1 Android ShoppingHomeScreen.kt)
+    private var topIconActionRow: some View {
+        let icons: [(ActiveNavDialog?, String, Color)] = [
+            (.storage, "shippingbox.fill", Color(hex: "#12B5BC")),
+            (.priceCompare, "storefront.fill", RBColor.oceanBlueSolid),
+            (.storeMap, "mappin.circle.fill", RBColor.emeraldSolid),
+            (.aiScan, "photo.badge.magnifyingglass", RBColor.stampRose),
+            (.barcode, "barcode.viewfinder", RBColor.stampIndigo),
+            (.priceMonitor, "bell.fill", RBColor.stampApricot),
+            (.backup, "cloud.fill", RBColor.emeraldSolid),
+            (.presets, "bolt.fill", Color(hex: "#E84C8E")),
+            (.search, "magnifyingglass", RBColor.amberSolid),
+            (.sharedLists, "square.and.arrow.up", RBColor.plumSolid),
+            (.sharedLists, "person.2.fill", RBColor.coralCTA),
+            (nil, "globe", RBColor.burntTerracotta)
+        ]
+
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(Array(icons.enumerated()), id: \.offset) { _, entry in
+                    Button {
+                        if let target = entry.0 {
+                            activeDialog = target
+                        } else {
+                            l10n.language = (l10n.language == .zhHantHK) ? .en : .zhHantHK
+                        }
+                    } label: {
+                        Image(systemName: entry.1)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 28, height: 28)
+                            .background(entry.2, in: Circle())
+                    }
+                    .frame(minWidth: 30, minHeight: 44)
+                }
+
+                Button {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
+                        showMoreMenu.toggle()
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 28, height: 28)
+                        .background(Color(hex: "#868E96"), in: Circle())
+                }
+                .frame(minWidth: 30, minHeight: 44)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+        }
+        .background(Color.white)
+    }
+
+    // MARK: - 1:1 3-Dots Floating Dropdown Menu Overlay
+    private func moreMenuOverlay(maxHeight: CGFloat) -> some View {
+        let menuEntries: [(title: String, symbol: String, color: Color, badge: Int?, action: () -> Void)] = [
+            (l10n.text("物品存放數量", "Storage Inventory"), "shippingbox.fill", Color(hex: "#12B5BC"), nil, { activeDialog = .storage }),
+            (l10n.text("惠康百佳超市格價", "Supermarket Price Check"), "storefront.fill", RBColor.oceanBlueSolid, nil, { activeDialog = .priceCompare }),
+            (l10n.text("百佳惠康分店地圖", "Store Map (HK)"), "mappin.circle.fill", RBColor.emeraldSolid, nil, { activeDialog = .storeMap }),
+            (l10n.text("拍照或上載圖片搜尋", "Photo / Image Search"), "photo.badge.magnifyingglass", RBColor.stampRose, nil, { activeDialog = .aiScan }),
+            (l10n.text("掃描商品條碼", "Scan Product Barcode"), "barcode.viewfinder", RBColor.oceanBlueSolid, nil, { activeDialog = .barcode }),
+            (l10n.text("商品價格追蹤（百佳・惠康特價）", "Price Watch (Deals & Drops)"), "bell.fill", RBColor.stampApricot, vm.priceWatches.count, { activeDialog = .priceMonitor }),
+            (l10n.text("資料備份與還原（手機本機 / 雲端）", "Backup & Restore"), "cloud.fill", RBColor.emeraldSolid, nil, { activeDialog = .backup }),
+            (l10n.text("一鍵常備快捷", "One-Tap Quick Presets"), "bolt.fill", Color(hex: "#E84C8E"), nil, { activeDialog = .presets }),
+            (l10n.text("搜尋商品", "Search Items"), "magnifyingglass", RBColor.amberSolid, nil, { activeDialog = .search }),
+            (l10n.text("分享清單", "Share List"), "square.and.arrow.up", RBColor.plumSolid, nil, { activeDialog = .shareText }),
+            (l10n.text("多人即時協作", "Real-Time Collaboration"), "person.2.fill", RBColor.coralCTA, nil, { activeDialog = .sharedLists }),
+            (l10n.language == .zhHantHK ? "Switch to English (切換英文)" : "切換為繁體中文 (Chinese)", "globe", RBColor.burntTerracotta, nil, {
+                l10n.language = (l10n.language == .zhHantHK) ? .en : .zhHantHK
+            })
+        ]
+
+        return ZStack(alignment: .topTrailing) {
+            Color.black.opacity(0.42)
+                .ignoresSafeArea()
+                .onTapGesture { showMoreMenu = false }
+
+            VStack(spacing: 0) {
+                ScrollView {
+                    VStack(spacing: 2) {
+                        ForEach(Array(menuEntries.enumerated()), id: \.offset) { _, entry in
+                            Button {
+                                showMoreMenu = false
+                                entry.action()
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: entry.symbol)
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(.white)
+                                        .frame(width: 26, height: 26)
+                                        .background(entry.color, in: Circle())
+
+                                    Text(entry.title)
+                                        .font(.system(size: 14, weight: .medium))
+                                        .foregroundStyle(RBColor.warmIvoryText)
+                                        .lineLimit(1)
+
+                                    Spacer()
+
+                                    if let badge = entry.badge, badge > 0 {
+                                        Text("\(badge)")
+                                            .font(.system(size: 11, weight: .bold))
+                                            .foregroundStyle(.white)
+                                            .frame(width: 22, height: 22)
+                                            .background(RBColor.stampApricot, in: Circle())
+                                            .monospacedDigit()
+                                    }
+                                }
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 10)
+                            }
+                        }
+
+                        Divider().overlay(RBColor.darkWarmBorder).padding(.vertical, 4)
+
+                        morePlainRow(title: l10n.text("管理自訂分類", "Manage Categories"), symbol: "bookmark.fill", tint: RBColor.plumSolid) {
+                            activeDialog = .customCategories
+                        }
+                        morePlainRow(title: l10n.text("管理常備快捷項目", "Manage Quick Presets"), symbol: "slider.horizontal.3", tint: RBColor.warmSandSubtext) {
+                            activeDialog = .presets
+                        }
+                        if vm.activeList != nil {
+                            morePlainRow(title: l10n.text("編輯清單名稱／預算", "Edit List"), symbol: "pencil", tint: RBColor.warmSandSubtext) {
+                                activeDialog = .editList
+                            }
+                            morePlainRow(title: l10n.text("清除已購買項目", "Clear Purchased"), symbol: "eraser.fill", tint: RBColor.warmSandSubtext) {
+                                vm.clearPurchasedInActiveList()
+                            }
+                            morePlainRow(title: l10n.text("刪除目前清單", "Delete List"), symbol: "trash.fill", tint: RBColor.crimsonSolid) {
+                                vm.deleteActiveList()
+                            }
+                        }
+                    }
+                    .padding(.vertical, 6)
+                }
+
+                Divider().overlay(RBColor.darkWarmBorder)
+
+                HStack {
+                    Button {
+                        showMoreMenu = false
+                        activeDialog = .about
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "info.circle")
+                                .font(.system(size: 17))
+                                .foregroundStyle(RBColor.coralCTA)
+                            Text(l10n.text("關於", "About"))
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundStyle(RBColor.warmIvoryText)
+                            Text("v54.0")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(RBColor.coralCTA)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(RBColor.coralCTA.opacity(0.12), in: Capsule())
+                        }
+                        .frame(minHeight: 44)
+                    }
+
+                    Spacer()
+
+                    if vm.isSignedIn {
+                        Button {
+                            showMoreMenu = false
+                            vm.isSignedIn = false
+                        } label: {
+                            Label(l10n.text("登出", "Sign Out"), systemImage: "rectangle.portrait.and.arrow.right")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(RBColor.warmSandSubtext)
+                                .frame(minHeight: 44)
+                        }
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 4)
+            }
+            .frame(maxWidth: 340, maxHeight: min(maxHeight * 0.84, 580))
+            .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(RBColor.darkWarmBorder, lineWidth: 1))
+            .shadow(color: .black.opacity(0.18), radius: 18, x: 0, y: 8)
+            .padding(.top, 52)
+            .padding(.trailing, 12)
+        }
+    }
+
+    private func morePlainRow(title: String, symbol: String, tint: Color, action: @escaping () -> Void) -> some View {
+        Button {
+            showMoreMenu = false
+            action()
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: symbol)
+                    .font(.system(size: 15))
+                    .foregroundStyle(tint)
+                    .frame(width: 26, height: 26)
+                Text(title)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(tint == RBColor.crimsonSolid ? RBColor.crimsonSolid : RBColor.warmIvoryText)
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+        }
+    }
+
+    // MARK: - PriceMonitorBanner Carousel
+    private var priceMonitorBanner: some View {
+        let watches = vm.priceWatches
+        let safeIndex = watches.isEmpty ? 0 : watchCarouselIndex % watches.count
+
+        return VStack(spacing: 10) {
+            HStack(spacing: 8) {
+                Capsule().fill(.white).frame(width: 3, height: 18)
+                Image(systemName: "bell")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(RBColor.stampRose)
+                    .frame(width: 28, height: 28)
+                    .background(.white, in: RoundedRectangle(cornerRadius: 8))
+
+                Text(l10n.text("價格追蹤", "Price Watch"))
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.white)
+
+                Text("\(watches.count) 特價")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 3)
+                    .background(.white.opacity(0.24), in: Capsule())
+
+                Spacer()
+
+                Button {
+                    activeDialog = .priceMonitor
+                } label: {
+                    Text("管理 (\(watches.count))")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(.white.opacity(0.22), in: Capsule())
+                        .overlay(Capsule().stroke(.white.opacity(0.65), lineWidth: 1))
+                }
+            }
+
+            if let watch = watches.indices.contains(safeIndex) ? watches[safeIndex] : nil {
+                Button {
+                    activeDialog = .priceMonitor
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "tag.fill")
+                            .foregroundStyle(RBColor.stampApricot)
+                            .frame(width: 44, height: 44)
+                            .background(RBColor.darkCardElevated, in: RoundedRectangle(cornerRadius: 10))
+
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 6) {
+                                Text(watch.productName)
+                                    .font(.system(size: 14, weight: .bold))
+                                    .foregroundStyle(RBColor.warmIvoryText)
+                                    .lineLimit(1)
+                                Text("特價優惠")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .background(RBColor.stampApricot, in: Capsule())
+                            }
+                            if let lowest = watch.lastLowestPrice {
+                                Text("\(watch.lastBestStore ?? "惠康") HK$\(lowest, specifier: "%.1f")")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(RBColor.burntTerracotta)
+                                    .lineLimit(1)
+                            }
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(RBColor.warmSandSubtext)
+                    }
+                    .padding(10)
+                    .background(.white, in: RoundedRectangle(cornerRadius: 14))
+                }
+            }
+
+            HStack {
+                Button {
+                    if !watches.isEmpty { watchCarouselIndex = (safeIndex - 1 + watches.count) % watches.count }
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(RBColor.stampRose)
+                        .frame(width: 26, height: 26)
+                        .background(.white.opacity(0.9), in: Circle())
+                }
+                Spacer()
+                Text("\(watches.isEmpty ? 0 : safeIndex + 1)/\(watches.count)")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 2)
+                    .background(.white.opacity(0.25), in: Capsule())
+                    .monospacedDigit()
+                Spacer()
+                Button {
+                    if !watches.isEmpty { watchCarouselIndex = (safeIndex + 1) % watches.count }
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(RBColor.stampRose)
+                        .frame(width: 26, height: 26)
+                        .background(.white.opacity(0.9), in: Circle())
+                }
+            }
+        }
+        .padding(12)
+        .background(
+            LinearGradient(
+                colors: [RBColor.crimsonSolid, RBColor.stampRose.opacity(0.92)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            ),
+            in: RoundedRectangle(cornerRadius: 20, style: .continuous)
+        )
+        .shadow(color: .black.opacity(0.12), radius: 10, x: 0, y: 4)
+    }
+
+    // MARK: - InlineQuickAddBar
+    private var inlineQuickAddBar: some View {
+        HStack(spacing: 8) {
+            Button { activeDialog = .voice } label: {
+                Image(systemName: "mic.fill")
+                    .foregroundStyle(.white)
+                    .frame(width: 36, height: 36)
+                    .background(RBColor.oceanBlueSolid, in: Circle())
+            }
+            Button { activeDialog = .barcode } label: {
+                Image(systemName: "barcode.viewfinder")
+                    .foregroundStyle(.white)
+                    .frame(width: 36, height: 36)
+                    .background(RBColor.oceanBlueSolid, in: Circle())
+            }
+            TextField(l10n.text("快速新增品項...", "Quick add item..."), text: $quickAddText)
+                .font(.system(size: 14))
+                .foregroundStyle(RBColor.warmIvoryText)
+                .onSubmit { submitQuickAdd() }
+
+            Button(l10n.text("加入", "Add")) {
+                submitQuickAdd()
+            }
+            .font(.system(size: 13, weight: .bold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 36)
+            .background(RBColor.coralCTA, in: Capsule())
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(.white, in: Capsule())
+        .overlay(Capsule().stroke(RBColor.darkWarmBorder, lineWidth: 1))
+        .shadow(color: .black.opacity(0.06), radius: 6, x: 0, y: 2)
+    }
+
+    private func submitQuickAdd() {
+        let trimmed = quickAddText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let cat = vm.selectedCategory == "全部" ? "其他" : vm.selectedCategory
+        vm.addItem(name: trimmed, category: cat)
+        quickAddText = ""
+    }
+
+    // MARK: - StatusSegmentedPillBar
+    private var statusSegmentedPillBar: some View {
+        let allCount = vm.totalCount
+        let pendingCount = vm.totalCount - vm.purchasedCount
+        let boughtCount = vm.purchasedCount
+
+        return HStack(spacing: 6) {
+            ForEach(ItemFilterMode.allCases, id: \.self) { mode in
+                let active = vm.filterMode == mode
+                let count = mode == .all ? allCount : (mode == .pending ? pendingCount : boughtCount)
+                let title = mode == .all ? "全部" : (mode == .pending ? "待購買" : "已購買")
+                Button {
+                    vm.filterMode = mode
+                } label: {
+                    Text("\(title) (\(count))")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(active ? .white : RBColor.warmIvoryText)
+                        .frame(maxWidth: .infinity, minHeight: 38)
+                        .background(active ? RBColor.coralCTA : RBColor.darkButtonNeutral, in: Capsule())
+                        .monospacedDigit()
+                }
+            }
+        }
+        .padding(5)
+        .background(.white, in: Capsule())
+        .overlay(Capsule().stroke(RBColor.darkWarmBorder, lineWidth: 1))
+    }
+
+    // MARK: - Horizontal Category Filter Chips
+    private var categoryFilterStrip: some View {
+        let baseCats = ["全部", "蔬菜", "生果", "肉品", "海鮮", "飲料", "零食", "乾貨", "調味料", "日常用品", "冷凍", "其他"]
+        let customNames = vm.customCategories.map(\.name).filter { !baseCats.contains($0) }
+        let cats = baseCats + customNames
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(cats, id: \.self) { cat in
+                    let palette = CategoryPalette.colors(for: cat)
+                    let isSelected = vm.selectedCategory == cat
+                    Button {
+                        vm.selectedCategory = cat
+                    } label: {
+                        HStack(spacing: 5) {
+                            if cat != "全部" {
+                                Image(systemName: palette.sfSymbol)
+                                    .font(.system(size: 11))
+                            }
+                            Text(cat)
+                                .font(.system(size: 12, weight: .bold))
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 13)
+                        .frame(minHeight: 34)
+                        .background(palette.accent.opacity(isSelected ? 1.0 : 0.85), in: Capsule())
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - List Switcher & Actions Row
+    private var listActionsStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(vm.lists) { list in
+                    let isSelected = list.id == vm.activeList?.id
+                    Button {
+                        vm.activeListId = list.id ?? ""
+                    } label: {
+                        HStack(spacing: 6) {
+                            if isSelected {
+                                Circle().fill(RBColor.warmIvoryText).frame(width: 7, height: 7)
+                            }
+                            Text(list.name)
+                                .font(.system(size: 13, weight: .bold))
+                        }
+                        .foregroundStyle(isSelected ? RBColor.warmIvoryText : .white)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 36)
+                        .background(isSelected ? RBColor.darkButtonNeutral : RBColor.coralCTA, in: Capsule())
+                    }
+                }
+
+                Button {
+                    activeDialog = .newList
+                } label: {
+                    Text("+ 建立新清單")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 36)
+                        .background(RBColor.coralCTA, in: Capsule())
+                }
+
+                Button {
+                    activeDialog = .editList
+                } label: {
+                    Label("編輯清單", systemImage: "pencil")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 36)
+                        .background(RBColor.plumSolid, in: Capsule())
+                }
+
+                Button {
+                    activeDialog = .deleteList
+                } label: {
+                    Label("刪除清單", systemImage: "trash")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 36)
+                        .background(RBColor.crimsonSolid, in: Capsule())
+                }
+
+                Button {
+                    activeDialog = .sharedLists
+                } label: {
+                    Label("多人協力", systemImage: "person.2")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 36)
+                        .background(RBColor.oceanBlueSolid, in: Capsule())
+                }
+            }
+        }
+    }
+
+    // MARK: - CategoryAisleCard Groups
+    private var categoryGroupsStack: some View {
+        LazyVStack(spacing: 12) {
+            ForEach(vm.groupedItems, id: \.category) { group in
+                let palette = CategoryPalette.colors(for: group.category)
+                let isCollapsed = vm.collapsedCategories.contains(group.category)
+                let doneInGroup = group.items.filter(\.isPurchased).count
+
+                VStack(spacing: 0) {
+                    Button {
+                        vm.toggleCategoryCollapse(group.category)
+                    } label: {
+                        HStack(spacing: 10) {
+                            Capsule().fill(.white).frame(width: 3, height: 18)
+                            Image(systemName: palette.sfSymbol)
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(palette.accent)
+                                .frame(width: 30, height: 30)
+                                .background(.white, in: RoundedRectangle(cornerRadius: 9))
+                            Text(group.category)
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundStyle(.white)
+                            Spacer()
+                            Text("\(doneInGroup) / \(group.items.count)")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 3)
+                                .background(.white.opacity(0.22), in: Capsule())
+                                .monospacedDigit()
+                            Image(systemName: isCollapsed ? "chevron.down" : "chevron.up")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(.white)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(palette.accent)
+                    }
+
+                    if !isCollapsed {
+                        ForEach(group.items) { item in
+                            HStack(spacing: 10) {
+                                Button {
+                                    vm.togglePurchased(item)
+                                } label: {
+                                    Image(systemName: item.isPurchased ? "checkmark.circle.fill" : "circle")
+                                        .font(.system(size: 24))
+                                        .foregroundStyle(item.isPurchased ? RBColor.emeraldSolid : palette.accent)
+                                }
+
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text(item.name)
+                                        .font(.system(size: 15, weight: .bold))
+                                        .strikethrough(item.isPurchased)
+                                        .foregroundStyle(item.isPurchased ? RBColor.warmMutedHint : RBColor.warmIvoryText)
+                                        .lineLimit(1)
+
+                                    HStack(spacing: 6) {
+                                        HStack(spacing: 3) {
+                                            Image(systemName: palette.sfSymbol)
+                                                .font(.system(size: 10))
+                                            Text(item.category)
+                                                .font(.system(size: 11, weight: .semibold))
+                                        }
+                                        .foregroundStyle(palette.accent)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 2)
+                                        .background(palette.accent.opacity(0.12), in: Capsule())
+                                        .overlay(Capsule().stroke(palette.border, lineWidth: 1))
+
+                                        Text("\(item.quantity) \(item.unit ?? "個")")
+                                            .font(.system(size: 11, weight: .bold))
+                                            .foregroundStyle(.white)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 2)
+                                            .background(palette.accent, in: Capsule())
+
+                                        if let price = item.price {
+                                            Text("HK$\(price * Double(item.quantity), specifier: "%.0f")")
+                                                .font(.system(size: 12, weight: .bold))
+                                                .foregroundStyle(palette.accent)
+                                                .monospacedDigit()
+                                        }
+                                    }
+                                }
+
+                                Spacer()
+
+                                VStack(alignment: .trailing, spacing: 6) {
+                                    HStack(spacing: 6) {
+                                        Button { } label: {
+                                            Image(systemName: "minus")
+                                                .font(.system(size: 11, weight: .bold))
+                                                .foregroundStyle(RBColor.warmIvoryText)
+                                                .frame(width: 24, height: 24)
+                                                .background(RBColor.darkButtonNeutral, in: Circle())
+                                        }
+                                        Text("\(item.quantity)")
+                                            .font(.system(size: 13, weight: .bold))
+                                            .monospacedDigit()
+                                        Button { } label: {
+                                            Image(systemName: "plus")
+                                                .font(.system(size: 11, weight: .bold))
+                                                .foregroundStyle(.white)
+                                                .frame(width: 24, height: 24)
+                                                .background(palette.accent, in: Circle())
+                                        }
+                                    }
+                                    .padding(3)
+                                    .background(RBColor.darkCardElevated, in: Capsule())
+
+                                    HStack(spacing: 6) {
+                                        Button { activeDialog = .priceCompare } label: {
+                                            Image(systemName: "storefront.fill")
+                                                .font(.system(size: 11))
+                                                .foregroundStyle(.white)
+                                                .frame(width: 26, height: 26)
+                                                .background(RBColor.oceanBlueSolid, in: Circle())
+                                        }
+                                        Button { } label: {
+                                            Image(systemName: "pencil")
+                                                .font(.system(size: 11))
+                                                .foregroundStyle(.white)
+                                                .frame(width: 26, height: 26)
+                                                .background(RBColor.plumSolid, in: Circle())
+                                        }
+                                        Button { } label: {
+                                            Image(systemName: "trash.fill")
+                                                .font(.system(size: 11))
+                                                .foregroundStyle(.white)
+                                                .frame(width: 26, height: 26)
+                                                .background(RBColor.crimsonSolid, in: Circle())
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 12)
+                            .background(RBColor.darkCardSurface)
+
+                            Divider().overlay(RBColor.darkWarmBorder)
+                        }
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .stroke(palette.border, lineWidth: 1.5)
+                )
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func dialogOverlay(for dialog: ActiveNavDialog) -> some View {
+        switch dialog {
+        case .storage:
+            StorageInventoryDialog { activeDialog = nil }
+        case .priceCompare:
+            SupermarketPriceDialog { activeDialog = nil }
+        case .storeMap:
+            SupermarketMapDialog { activeDialog = nil }
+        case .priceMonitor:
+            PriceMonitorDialog { activeDialog = nil }
+        case .sharedLists:
+            SharedListsDialog { activeDialog = nil }
+        case .presets:
+            QuickPresetsDialog { activeDialog = nil }
+        case .backup:
+            BackupDialog { activeDialog = nil }
+        case .aiScan:
+            AIImageSearchDialog(
+                onSearchPrice: { _ in activeDialog = .priceCompare },
+                onDismiss: { activeDialog = nil }
+            )
+        case .barcode:
+            BarcodeScannerDialog(
+                onSearchPrice: { _ in activeDialog = .priceCompare },
+                onDismiss: { activeDialog = nil }
+            )
+        case .search:
+            SearchItemDialog(
+                query: $searchFilterQuery,
+                onDismiss: { activeDialog = nil }
+            )
+        case .voice:
+            VoiceShoppingDialog { activeDialog = nil }
+        case .newList:
+            CreateNewListDialog { name, colorHex, _typeTag, budget in
+                vm.createList(name: name, colorHex: colorHex, budget: budget)
+                activeDialog = nil
+            } onDismiss: {
+                activeDialog = nil
+            }
+        case .editList:
+            EditShoppingListDialog(
+                lists: vm.lists,
+                activeListId: vm.activeListId,
+                onSave: { listId, name, colorHex, _typeTag, budget in
+                    vm.updateList(id: listId, name: name, colorHex: colorHex, budget: budget)
+                    activeDialog = nil
+                },
+                onDismiss: { activeDialog = nil }
+            )
+        case .deleteList:
+            DeleteListsMultiDialog(
+                lists: vm.lists,
+                activeListId: vm.activeListId,
+                onConfirmDelete: { selectedIds in
+                    for targetId in selectedIds {
+                        vm.deleteList(id: targetId)
+                    }
+                    activeDialog = nil
+                },
+                onDismiss: { activeDialog = nil }
+            )
+        default:
+            StandardNavDialog(title: "RememberBuy", systemImage: "sparkles", onDismiss: { activeDialog = nil }) {
+                Text("請參閱 FeatureDialogs.swift 完整視圖實作。")
+                    .foregroundStyle(RBColor.warmSandSubtext)
+            }
+        }
+    }
+
+    // MARK: - 1:1 AddEditItemDialog ('新增購物項目')
+    private var addItemModal: some View {
+        let baseCats = ["蔬菜", "生果", "肉品", "海鮮", "飲料", "零食", "乾貨", "調味料", "日常用品", "冷凍", "其他"]
+        let customNames = vm.customCategories.map(\.name).filter { !baseCats.contains($0) }
+        let cats = baseCats + customNames
+        let effectiveTargets: Set<String> = selectedTargetListIds.isEmpty
+            ? Set([vm.activeList?.id].compactMap { $0 })
+            : selectedTargetListIds
+
+        return ZStack {
+            Color.black.opacity(0.45)
+                .ignoresSafeArea()
+                .onTapGesture { showAddSheet = false }
+
+            VStack(spacing: 0) {
+                HStack {
+                    Text(l10n.text("新增購物項目", "Add Shopping Item"))
+                        .font(.system(size: 21, weight: .medium))
+                        .foregroundStyle(RBColor.warmIvoryText)
+                    Spacer()
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 20)
+                .padding(.bottom, 10)
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        // 1. Product Name Input + Circular Blue Mic Button
+                        HStack(spacing: 8) {
+                            TextField(l10n.text("商品名稱 *", "Item Name *"), text: $newItemName)
+                                .font(.system(size: 15))
+                                .foregroundStyle(RBColor.warmIvoryText)
+                                .onChange(of: newItemName) { _, next in
+                                    if !next.trimmingCharacters(in: .whitespaces).isEmpty {
+                                        newItemNameError = false
+                                    }
+                                }
+                            Button {
+                                showAddSheet = false
+                                activeDialog = .voice
+                            } label: {
+                                Image(systemName: "mic.fill")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 34, height: 34)
+                                    .background(RBColor.oceanBlueSolid, in: Circle())
+                            }
+                        }
+                        .padding(.leading, 14)
+                        .padding(.trailing, 8)
+                        .padding(.vertical, 8)
+                        .background(.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .stroke(newItemNameError ? RBColor.crimsonSolid : RBColor.inputLightGrayBorder, lineWidth: 1)
+                        )
+
+                        // 2. Green HK Supermarket Real-Time Price Card (#18B26B)
+                        Button {
+                            showAddSheet = false
+                            activeDialog = .priceCompare
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: "storefront.fill")
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 32, height: 32)
+                                    .background(.white.opacity(0.22), in: RoundedRectangle(cornerRadius: 9))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(l10n.text("查詢香港惠康與百佳超市即時價錢", "Check HK Wellcome & PARKnSHOP Prices"))
+                                        .font(.system(size: 14, weight: .bold))
+                                        .foregroundStyle(.white)
+                                    Text(l10n.text("香港消委會連線・現價/特價/優惠一鍵套用", "Consumer Council live feed • Apply price & deals"))
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(.white.opacity(0.9))
+                                }
+                                Spacer()
+                                Image(systemName: "magnifyingglass")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(.white)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .background(RBColor.emeraldSolid, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                        }
+
+                        // 3. Blue Scan Barcode Fill Card (#1F8FEB)
+                        Button {
+                            showAddSheet = false
+                            activeDialog = .barcode
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: "barcode.viewfinder")
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 32, height: 32)
+                                    .background(.white.opacity(0.22), in: RoundedRectangle(cornerRadius: 9))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(l10n.text("掃描條碼填入", "Scan Barcode to Auto-Fill"))
+                                        .font(.system(size: 14, weight: .bold))
+                                        .foregroundStyle(.white)
+                                    Text(l10n.text("自動帶入名稱及格價", "Auto-fill product name & HK prices"))
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(.white.opacity(0.9))
+                                }
+                                Spacer()
+                                Image(systemName: "camera")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(.white)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .background(RBColor.oceanBlueSolid, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                        }
+
+                        // 4. Target Lists Multi-Selection
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 6) {
+                                Text(l10n.text("加入清單 *（可多選）", "Add to Lists * (Multi-select)"))
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundStyle(RBColor.warmSandSubtext)
+                                Text(l10n.text("已選 \(effectiveTargets.count) 個", "\(effectiveTargets.count) selected"))
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(RBColor.oceanBlueSolid)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 2)
+                                    .background(RBColor.oceanBlueSolid.opacity(0.14), in: Capsule())
+                                Spacer()
+                            }
+
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(vm.lists) { list in
+                                        let listId = list.id ?? ""
+                                        let checked = effectiveTargets.contains(listId)
+                                        Button {
+                                            var updated = effectiveTargets
+                                            if updated.contains(listId) {
+                                                updated.remove(listId)
+                                            } else {
+                                                updated.insert(listId)
+                                            }
+                                            selectedTargetListIds = updated
+                                        } label: {
+                                            HStack(spacing: 5) {
+                                                if checked {
+                                                    Image(systemName: "checkmark")
+                                                        .font(.system(size: 11, weight: .bold))
+                                                }
+                                                Text(list.name)
+                                                    .font(.system(size: 13, weight: .bold))
+                                            }
+                                            .foregroundStyle(checked ? .white : RBColor.warmIvoryText)
+                                            .padding(.horizontal, 14)
+                                            .frame(minHeight: 34)
+                                            .background(checked ? RBColor.oceanBlueSolid : RBColor.darkButtonNeutral, in: Capsule())
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 5. Category Tags Horizontal Strip
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(l10n.text("分類標籤", "Category"))
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(RBColor.warmSandSubtext)
+
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(cats, id: \.self) { cat in
+                                        let palette = CategoryPalette.colors(for: cat)
+                                        let chosen = newItemCategory == cat
+                                        Button {
+                                            newItemCategory = cat
+                                        } label: {
+                                            HStack(spacing: 5) {
+                                                Image(systemName: palette.sfSymbol)
+                                                    .font(.system(size: 11))
+                                                Text(cat)
+                                                    .font(.system(size: 12, weight: .bold))
+                                            }
+                                            .foregroundStyle(.white)
+                                            .padding(.horizontal, 13)
+                                            .frame(minHeight: 34)
+                                            .background(palette.accent.opacity(chosen ? 1.0 : 0.85), in: Capsule())
+                                            .overlay(
+                                                Capsule().stroke(chosen ? RBColor.warmIvoryText : .clear, lineWidth: 1.5)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 6. Quantity Stepper & Horizontal Unit Picker
+                        HStack(alignment: .top, spacing: 12) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(l10n.text("數量", "Qty"))
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(RBColor.warmSandSubtext)
+                                HStack(spacing: 8) {
+                                    Button {
+                                        if newItemQty > 1 { newItemQty -= 1 }
+                                    } label: {
+                                        Image(systemName: "minus")
+                                            .font(.system(size: 13, weight: .bold))
+                                            .foregroundStyle(RBColor.warmIvoryText)
+                                            .frame(width: 32, height: 32)
+                                            .background(RBColor.darkButtonNeutral, in: Circle())
+                                    }
+                                    Text("\(newItemQty)")
+                                        .font(.system(size: 15, weight: .bold))
+                                        .foregroundStyle(RBColor.warmIvoryText)
+                                        .monospacedDigit()
+                                        .frame(minWidth: 18)
+                                    Button {
+                                        if newItemQty < 999 { newItemQty += 1 }
+                                    } label: {
+                                        Image(systemName: "plus")
+                                            .font(.system(size: 13, weight: .bold))
+                                            .foregroundStyle(.white)
+                                            .frame(width: 32, height: 32)
+                                            .background(RBColor.coralCTA, in: Circle())
+                                    }
+                                }
+                                .padding(4)
+                                .background(RBColor.darkCardElevated, in: Capsule())
+                                .overlay(Capsule().stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
+                            }
+
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(l10n.text("單位", "Unit"))
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(RBColor.warmSandSubtext)
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(spacing: 6) {
+                                        ForEach(commonUnits, id: \.self) { unit in
+                                            let selected = newItemUnit == unit
+                                            Button {
+                                                newItemUnit = unit
+                                            } label: {
+                                                Text(unit)
+                                                    .font(.system(size: 13, weight: selected ? .bold : .medium))
+                                                    .foregroundStyle(selected ? .white : RBColor.warmIvoryText)
+                                                    .padding(.horizontal, 14)
+                                                    .frame(minHeight: 36)
+                                                    .background(selected ? RBColor.coralCTA : RBColor.darkButtonNeutral, in: Capsule())
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 7. Estimated Unit Price (HK$)
+                        TextField(l10n.text("預估單價 (港元 HK$)", "Estimated Price (HK$)"), text: $newItemPrice)
+                            .keyboardType(.decimalPad)
+                            .padding(12)
+                            .background(.white, in: RoundedRectangle(cornerRadius: 14))
+                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
+
+                        // 8. Notes / Preferred Brand
+                        TextField(l10n.text("備註 / 偏好品牌 (選填)", "Notes / Preferred Brand (Optional)"), text: $newItemNotes)
+                            .padding(12)
+                            .background(.white, in: RoundedRectangle(cornerRadius: 14))
+                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
+
+                        // 9. Created Date Row (Opens 1:1 Rose-Pink DatePicker Modal)
+                        Button {
+                            showCreatedDatePicker = true
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: "calendar")
+                                    .font(.system(size: 16))
+                                    .foregroundStyle(RBColor.coralCTA)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(l10n.text("建立日期", "Created Date"))
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(RBColor.warmSandSubtext)
+                                    Text(newItemCreatedDate.formatted(.dateTime.year().month().day().weekday()))
+                                        .font(.system(size: 13, weight: .medium))
+                                        .foregroundStyle(RBColor.warmIvoryText)
+                                }
+                                Spacer()
+                                Text(l10n.text("變更", "Edit"))
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 4)
+                                    .background(RBColor.oceanBlueSolid, in: Capsule())
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .background(.white, in: RoundedRectangle(cornerRadius: 14))
+                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
+                        }
+
+                        // 10. Expiry Date Row (Opens 1:1 Rose-Pink DatePicker Modal)
+                        HStack(spacing: 10) {
+                            Button {
+                                showExpiryDatePicker = true
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Image(systemName: "clock")
+                                        .font(.system(size: 16))
+                                        .foregroundStyle(RBColor.oceanBlueSolid)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(l10n.text("到期 / 提醒日期", "Expiry / Reminder Date"))
+                                            .font(.system(size: 11))
+                                            .foregroundStyle(RBColor.warmSandSubtext)
+                                        Text(newItemExpiryDate?.formatted(.dateTime.year().month().day().weekday()) ?? l10n.text("點擊選擇到期日 (可選)", "Tap to set expiry date"))
+                                            .font(.system(size: 13, weight: .medium))
+                                            .foregroundStyle(RBColor.warmIvoryText)
+                                    }
+                                    Spacer()
+                                }
+                            }
+                            if newItemExpiryDate != nil {
+                                Button(l10n.text("清除", "Clear")) {
+                                    newItemExpiryDate = nil
+                                }
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(RBColor.warmSandSubtext)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(RBColor.darkCardElevated, in: Capsule())
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(.white, in: RoundedRectangle(cornerRadius: 14))
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
+
+                        // 10. Purchased Status Toggle Card
+                        Button {
+                            newItemIsPurchased.toggle()
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: newItemIsPurchased ? "checkmark.square.fill" : "square")
+                                    .font(.system(size: 20))
+                                    .foregroundStyle(newItemIsPurchased ? .white : RBColor.darkButtonNeutral)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(newItemIsPurchased ? "已購買（方格內已加剔號 ✓）" : "尚未購買（點擊在方格內加剔號）")
+                                        .font(.system(size: 14, weight: .bold))
+                                    Text(newItemIsPurchased ? "商品狀態已標記為已購，金額計入累積支出" : "點擊即可直接標記為已購買")
+                                        .font(.system(size: 12))
+                                        .opacity(0.9)
+                                }
+                                Spacer()
+                            }
+                            .foregroundStyle(newItemIsPurchased ? .white : RBColor.warmIvoryText)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 12)
+                            .background(newItemIsPurchased ? RBColor.emeraldSolid : .white, in: RoundedRectangle(cornerRadius: 14))
+                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(newItemIsPurchased ? RBColor.emeraldSolid : RBColor.inputLightGrayBorder, lineWidth: 1))
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 16)
+                }
+
+                Divider().overlay(RBColor.darkWarmBorder)
+
+                HStack(spacing: 10) {
+                    Spacer()
+                    Button(l10n.text("取消", "Cancel")) {
+                        showAddSheet = false
+                    }
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 22)
+                    .frame(minHeight: 48)
+                    .background(RBColor.closeCancelButtonBg, in: Capsule())
+
+                    Button(l10n.text("加入清單", "Add to List")) {
+                        let name = newItemName.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !name.isEmpty else {
+                            newItemNameError = true
+                            return
+                        }
+                        vm.addItem(
+                            name: name,
+                            category: newItemCategory,
+                            quantity: newItemQty,
+                            unit: newItemUnit,
+                            price: Double(newItemPrice),
+                            notes: newItemNotes.isEmpty ? nil : newItemNotes,
+                            isPurchased: newItemIsPurchased,
+                            createdAt: newItemCreatedDate,
+                            expiryDate: newItemExpiryDate,
+                            targetListIds: Array(effectiveTargets)
+                        )
+                        newItemName = ""
+                        newItemPrice = ""
+                        newItemNotes = ""
+                        newItemIsPurchased = false
+                        showAddSheet = false
+                    }
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 22)
+                    .frame(minHeight: 48)
+                    .background(RBColor.coralCTA, in: Capsule())
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+                .background(.white)
+            }
+            .frame(maxWidth: 420)
+            .background(.white, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(RBColor.darkWarmBorder, lineWidth: 1))
+            .shadow(color: .black.opacity(0.22), radius: 22, x: 0, y: 10)
+            .padding(16)
+
+            if showCreatedDatePicker {
+                RoseDatePickerModal(
+                    title: l10n.text("選擇建立日期", "Select Created Date"),
+                    selection: $newItemCreatedDate,
+                    onDismiss: { showCreatedDatePicker = false }
+                )
+            }
+            if showExpiryDatePicker {
+                RoseDatePickerModal(
+                    title: l10n.text("選擇到期日期", "Select Expiry Date"),
+                    selection: Binding(
+                        get: { newItemExpiryDate ?? Date() },
+                        set: { newItemExpiryDate = $0 }
+                    ),
+                    onDismiss: { showExpiryDatePicker = false }
+                )
+            }
+        }
+    }
+}

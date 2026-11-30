@@ -1,0 +1,68 @@
+name: Build Unsigned iOS IPA (iPhone & iPad)
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select latest Xcode
+        run: |
+          XCODE_APP=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$XCODE_APP" ]; then
+            sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          fi
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Restore GoogleService-Info.plist from GitHub Secret (optional)
+        env:
+          PLIST_B64: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST_BASE64 }}
+        run: |
+          if [ -n "$PLIST_B64" ]; then
+            mkdir -p RememberBuy/Resources
+            echo "$PLIST_B64" | base64 --decode > RememberBuy/Resources/GoogleService-Info.plist
+            echo "Decoded GoogleService-Info.plist from secret."
+          elif [ ! -f RememberBuy/Resources/GoogleService-Info.plist ]; then
+            echo "::warning::未找到 GoogleService-Info.plist，建置後的 App 將以離線訪客模式啟動。若需 Firebase 同步與 AI 識貨，請設定 GOOGLE_SERVICE_INFO_PLIST_BASE64。"
+          fi
+
+      - name: Generate Xcode project with XcodeGen
+        run: xcodegen generate
+
+      - name: Resolve Swift Package dependencies
+        run: xcodebuild -resolvePackageDependencies -project RememberBuy.xcodeproj -scheme RememberBuy
+
+      - name: Build unsigned Release archive
+        run: |
+          xcodebuild archive \
+            -project RememberBuy.xcodeproj \
+            -scheme RememberBuy \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath build/RememberBuy.xcarchive \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Package Unsigned IPA
+        run: |
+          mkdir -p build/Payload
+          cp -R build/RememberBuy.xcarchive/Products/Applications/RememberBuy.app build/Payload/
+          cd build
+          zip -qry RememberBuy-Unsigned.ipa Payload
+
+      - name: Upload Unsigned IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RememberBuy-Unsigned-IPA
+          path: build/RememberBuy-Unsigned.ipa
+          retention-days: 30

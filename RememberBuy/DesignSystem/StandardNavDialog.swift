@@ -1,0 +1,118 @@
+import SwiftUI
+
+struct CloseCancelCapsuleButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(RBColor.onCloseCancelButton)
+            .padding(.horizontal, 22)
+            .frame(minWidth: 48, minHeight: 48)
+            .background(RBColor.closeCancelButtonBg, in: Capsule())
+            .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
+            .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
+    }
+}
+
+struct StandardNavDialog<Content: View, FooterActions: View>: View {
+    let title: String
+    let systemImage: String
+    let accentColor: Color
+    let onDismiss: () -> Void
+    @ViewBuilder let content: () -> Content
+    @ViewBuilder let footerActions: () -> FooterActions
+
+    init(
+        title: String,
+        systemImage: String,
+        accentColor: Color = RBColor.coralCTA,
+        onDismiss: @escaping () -> Void,
+        @ViewBuilder content: @escaping () -> Content,
+        @ViewBuilder footerActions: @escaping () -> FooterActions = { EmptyView() }
+    ) {
+        self.title = title
+        self.systemImage = systemImage
+        self.accentColor = accentColor
+        self.onDismiss = onDismiss
+        self.content = content
+        self.footerActions = footerActions
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let isLandscape = proxy.size.width > proxy.size.height
+            let dialogWidth = isLandscape
+                ? min(proxy.size.width * 0.96, 980)
+                : min(proxy.size.width * 0.95, 580)
+            let dialogHeight = isLandscape
+                ? proxy.size.height * 0.94
+                : proxy.size.height * 0.90
+
+            ZStack {
+                Color.black.opacity(0.45)
+                    .ignoresSafeArea()
+                    .onTapGesture { onDismiss() }
+
+                VStack(spacing: 0) {
+                    // Header Row: Icon + Title + 34pt #4B5563 Circular X Button
+                    HStack(spacing: 12) {
+                        Image(systemName: systemImage)
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 36, height: 36)
+                            .background(accentColor, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                        Text(title)
+                            .font(.system(size: 18, weight: .bold))
+                            .foregroundStyle(RBColor.warmIvoryText)
+                            .lineLimit(1)
+
+                        Spacer()
+
+                        Button(action: onDismiss) {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(RBColor.onCloseCancelButton)
+                                .frame(width: 34, height: 34)
+                                .background(RBColor.closeCancelButtonBg, in: Circle())
+                        }
+                        .frame(minWidth: 48, minHeight: 48)
+                        .accessibilityLabel("關閉")
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 10)
+
+                    Divider().overlay(RBColor.darkWarmBorder)
+
+                    // Scrollable Body
+                    ScrollView {
+                        content()
+                            .padding(18)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                    Divider().overlay(RBColor.darkWarmBorder)
+
+                    // Footer Row with Mandatory #4B5563 Close Button
+                    HStack(spacing: 12) {
+                        footerActions()
+                        Spacer()
+                        Button("關閉", action: onDismiss)
+                            .buttonStyle(CloseCancelCapsuleButtonStyle())
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 12)
+                    .background(RBColor.darkCardElevated.opacity(0.6))
+                }
+                .frame(width: dialogWidth, height: dialogHeight)
+                .background(RBColor.darkCardSurface)
+                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .stroke(RBColor.darkWarmBorder, lineWidth: 1)
+                )
+                .shadow(color: .black.opacity(0.18), radius: 24, x: 0, y: 12)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
