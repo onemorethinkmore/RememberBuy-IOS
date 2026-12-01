@@ -11,9 +11,12 @@ enum ActiveNavDialog: Identifiable {
 struct MainShoppingView: View {
     @Environment(ShoppingViewModel.self) private var vm
     @Environment(LocalizationManager.self) private var l10n
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     @State private var activeDialog: ActiveNavDialog?
     @State private var showAddSheet = false
+    @State private var editingItem: ShoppingItem? = nil
+    @State private var priceCompareInitialKeyword = ""
     @State private var showMoreMenu = false
     @State private var quickAddText = ""
     @State private var watchCarouselIndex = 0
@@ -30,14 +33,13 @@ struct MainShoppingView: View {
     @State private var newItemNameError = false
     @State private var showCreatedDatePicker = false
     @State private var showExpiryDatePicker = false
-    @State private var searchFilterQuery = ""
 
     private let commonUnits = ["個", "隻", "排", "包", "瓶", "盒", "份", "克", "斤", "公斤", "磅", "罐", "條", "顆"]
 
     var body: some View {
-        GeometryReader { proxy in
-            let isLandscape = proxy.size.width > proxy.size.height
+        let isLandscape = verticalSizeClass == .compact
 
+        GeometryReader { proxy in
             ZStack(alignment: .bottomTrailing) {
                 RBColor.darkEspressoBg.ignoresSafeArea()
 
@@ -72,8 +74,11 @@ struct MainShoppingView: View {
                                     }
                                     .frame(width: min(proxy.size.width * 0.44, 420))
 
-                                    categoryGroupsStack
-                                        .padding(.bottom, 88)
+                                    VStack(spacing: 10) {
+                                        activeSearchBanner
+                                        categoryGroupsStack
+                                    }
+                                    .padding(.bottom, 88)
                                 }
                                 .padding(14)
                             } else {
@@ -83,6 +88,7 @@ struct MainShoppingView: View {
                                     statusSegmentedPillBar
                                     categoryFilterStrip
                                     listActionsStrip
+                                    activeSearchBanner
                                     categoryGroupsStack
                                 }
                                 .padding(.horizontal, 14)
@@ -95,7 +101,7 @@ struct MainShoppingView: View {
 
                 // VividRedCTA Floating Action Button (#EF2B2B)
                 Button {
-                    showAddSheet = true
+                    openNewItemModal()
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "plus")
@@ -128,6 +134,68 @@ struct MainShoppingView: View {
                 }
             }
         }
+        .ignoresSafeArea(.keyboard)
+    }
+
+    private func openNewItemModal() {
+        editingItem = nil
+        newItemName = ""
+        newItemCategory = vm.selectedCategory == "全部" ? "蔬菜" : vm.selectedCategory
+        newItemQty = 1
+        newItemUnit = "個"
+        newItemPrice = ""
+        newItemNotes = ""
+        newItemCreatedDate = Date()
+        newItemExpiryDate = nil
+        newItemIsPurchased = false
+        newItemNameError = false
+        selectedTargetListIds = Set([vm.activeList?.id].compactMap { $0 })
+        showAddSheet = true
+    }
+
+    private func openEditModal(for item: ShoppingItem) {
+        editingItem = item
+        newItemName = item.name
+        newItemCategory = item.category
+        newItemQty = max(1, item.quantity)
+        newItemUnit = item.unit ?? "個"
+        newItemPrice = item.price.map { String(format: "%.2f", $0).replacingOccurrences(of: ".00", with: "") } ?? ""
+        newItemNotes = item.notes ?? ""
+        newItemCreatedDate = item.createdAt ?? Date()
+        newItemExpiryDate = item.expiryDate
+        newItemIsPurchased = item.isPurchased
+        newItemNameError = false
+        selectedTargetListIds = Set([item.listId])
+        showAddSheet = true
+    }
+
+    @ViewBuilder
+    private var activeSearchBanner: some View {
+        let q = vm.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !q.isEmpty {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(RBColor.amberSolid)
+                Text("搜尋篩選：「\(q)」（共 \(vm.activeItems.count) 項）")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(RBColor.warmIvoryText)
+                    .lineLimit(1)
+                Spacer()
+                Button("清除") {
+                    vm.searchQuery = ""
+                }
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(RBColor.closeCancelButtonBg, in: Capsule())
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(RBColor.amberSolid.opacity(0.6), lineWidth: 1))
+        }
     }
 
     // MARK: - Top Row: 13 Circular Action Icons (1:1 Android ShoppingHomeScreen.kt)
@@ -136,13 +204,13 @@ struct MainShoppingView: View {
             (.storage, "shippingbox.fill", Color(hex: "#12B5BC")),
             (.priceCompare, "storefront.fill", RBColor.oceanBlueSolid),
             (.storeMap, "mappin.circle.fill", RBColor.emeraldSolid),
-            (.aiScan, "photo.badge.magnifyingglass", RBColor.stampRose),
+            (.aiScan, "camera.viewfinder", RBColor.stampRose),
             (.barcode, "barcode.viewfinder", RBColor.stampIndigo),
             (.priceMonitor, "bell.fill", RBColor.stampApricot),
             (.backup, "cloud.fill", RBColor.emeraldSolid),
             (.presets, "bolt.fill", Color(hex: "#E84C8E")),
             (.search, "magnifyingglass", RBColor.amberSolid),
-            (.sharedLists, "square.and.arrow.up", RBColor.plumSolid),
+            (.shareText, "square.and.arrow.up", RBColor.plumSolid),
             (.sharedLists, "person.2.fill", RBColor.coralCTA),
             (nil, "globe", RBColor.burntTerracotta)
         ]
@@ -152,6 +220,7 @@ struct MainShoppingView: View {
                 ForEach(Array(icons.enumerated()), id: \.offset) { _, entry in
                     Button {
                         if let target = entry.0 {
+                            if target == .priceCompare { priceCompareInitialKeyword = "" }
                             activeDialog = target
                         } else {
                             l10n.language = (l10n.language == .zhHantHK) ? .en : .zhHantHK
@@ -189,9 +258,12 @@ struct MainShoppingView: View {
     private func moreMenuOverlay(maxHeight: CGFloat) -> some View {
         let menuEntries: [(title: String, symbol: String, color: Color, badge: Int?, action: () -> Void)] = [
             (l10n.text("物品存放數量", "Storage Inventory"), "shippingbox.fill", Color(hex: "#12B5BC"), nil, { activeDialog = .storage }),
-            (l10n.text("惠康百佳超市格價", "Supermarket Price Check"), "storefront.fill", RBColor.oceanBlueSolid, nil, { activeDialog = .priceCompare }),
+            (l10n.text("惠康百佳超市格價", "Supermarket Price Check"), "storefront.fill", RBColor.oceanBlueSolid, nil, {
+                priceCompareInitialKeyword = ""
+                activeDialog = .priceCompare
+            }),
             (l10n.text("百佳惠康分店地圖", "Store Map (HK)"), "mappin.circle.fill", RBColor.emeraldSolid, nil, { activeDialog = .storeMap }),
-            (l10n.text("拍照或上載圖片搜尋", "Photo / Image Search"), "photo.badge.magnifyingglass", RBColor.stampRose, nil, { activeDialog = .aiScan }),
+            (l10n.text("拍照或上載圖片搜尋", "Photo / Image Search"), "camera.viewfinder", RBColor.stampRose, nil, { activeDialog = .aiScan }),
             (l10n.text("掃描商品條碼", "Scan Product Barcode"), "barcode.viewfinder", RBColor.oceanBlueSolid, nil, { activeDialog = .barcode }),
             (l10n.text("商品價格追蹤（百佳・惠康特價）", "Price Watch (Deals & Drops)"), "bell.fill", RBColor.stampApricot, vm.priceWatches.count, { activeDialog = .priceMonitor }),
             (l10n.text("資料備份與還原（手機本機 / 雲端）", "Backup & Restore"), "cloud.fill", RBColor.emeraldSolid, nil, { activeDialog = .backup }),
@@ -723,49 +795,73 @@ struct MainShoppingView: View {
 
                                 VStack(alignment: .trailing, spacing: 6) {
                                     HStack(spacing: 6) {
-                                        Button { } label: {
+                                        Button {
+                                            withAnimation(.easeOut(duration: 0.15)) {
+                                                vm.adjustItemQuantity(item, delta: -1)
+                                            }
+                                        } label: {
                                             Image(systemName: "minus")
                                                 .font(.system(size: 11, weight: .bold))
                                                 .foregroundStyle(RBColor.warmIvoryText)
-                                                .frame(width: 24, height: 24)
+                                                .frame(width: 26, height: 26)
                                                 .background(RBColor.darkButtonNeutral, in: Circle())
                                         }
+                                        .buttonStyle(.borderless)
                                         Text("\(item.quantity)")
                                             .font(.system(size: 13, weight: .bold))
                                             .monospacedDigit()
-                                        Button { } label: {
+                                        Button {
+                                            withAnimation(.easeOut(duration: 0.15)) {
+                                                vm.adjustItemQuantity(item, delta: 1)
+                                            }
+                                        } label: {
                                             Image(systemName: "plus")
                                                 .font(.system(size: 11, weight: .bold))
                                                 .foregroundStyle(.white)
-                                                .frame(width: 24, height: 24)
+                                                .frame(width: 26, height: 26)
                                                 .background(palette.accent, in: Circle())
                                         }
+                                        .buttonStyle(.borderless)
                                     }
                                     .padding(3)
                                     .background(RBColor.darkCardElevated, in: Capsule())
 
                                     HStack(spacing: 6) {
-                                        Button { activeDialog = .priceCompare } label: {
+                                        Button {
+                                            priceCompareInitialKeyword = item.name
+                                            activeDialog = .priceCompare
+                                        } label: {
                                             Image(systemName: "storefront.fill")
                                                 .font(.system(size: 11))
                                                 .foregroundStyle(.white)
-                                                .frame(width: 26, height: 26)
+                                                .frame(width: 28, height: 28)
                                                 .background(RBColor.oceanBlueSolid, in: Circle())
                                         }
-                                        Button { } label: {
+                                        .buttonStyle(.borderless)
+
+                                        Button {
+                                            openEditModal(for: item)
+                                        } label: {
                                             Image(systemName: "pencil")
                                                 .font(.system(size: 11))
                                                 .foregroundStyle(.white)
-                                                .frame(width: 26, height: 26)
+                                                .frame(width: 28, height: 28)
                                                 .background(RBColor.plumSolid, in: Circle())
                                         }
-                                        Button { } label: {
+                                        .buttonStyle(.borderless)
+
+                                        Button {
+                                            withAnimation(.easeOut(duration: 0.2)) {
+                                                vm.deleteItem(item)
+                                            }
+                                        } label: {
                                             Image(systemName: "trash.fill")
                                                 .font(.system(size: 11))
                                                 .foregroundStyle(.white)
-                                                .frame(width: 26, height: 26)
+                                                .frame(width: 28, height: 28)
                                                 .background(RBColor.crimsonSolid, in: Circle())
                                         }
+                                        .buttonStyle(.borderless)
                                     }
                                 }
                             }
@@ -792,7 +888,13 @@ struct MainShoppingView: View {
         case .storage:
             StorageInventoryDialog { activeDialog = nil }
         case .priceCompare:
-            SupermarketPriceDialog { activeDialog = nil }
+            SupermarketPriceDialog(
+                initialKeyword: priceCompareInitialKeyword,
+                onDismiss: { activeDialog = nil },
+                onOpenPriceMonitor: { activeDialog = .priceMonitor },
+                onTriggerAIScan: { activeDialog = .aiScan },
+                onTriggerBarcodeScan: { activeDialog = .barcode }
+            )
         case .storeMap:
             SupermarketMapDialog { activeDialog = nil }
         case .priceMonitor:
@@ -805,17 +907,26 @@ struct MainShoppingView: View {
             BackupDialog { activeDialog = nil }
         case .aiScan:
             AIImageSearchDialog(
-                onSearchPrice: { _ in activeDialog = .priceCompare },
+                onSearchPrice: { kw in
+                    priceCompareInitialKeyword = kw
+                    activeDialog = .priceCompare
+                },
                 onDismiss: { activeDialog = nil }
             )
         case .barcode:
             BarcodeScannerDialog(
-                onSearchPrice: { _ in activeDialog = .priceCompare },
+                onSearchPrice: { kw in
+                    priceCompareInitialKeyword = kw
+                    activeDialog = .priceCompare
+                },
                 onDismiss: { activeDialog = nil }
             )
         case .search:
             SearchItemDialog(
-                query: $searchFilterQuery,
+                query: Binding(
+                    get: { vm.searchQuery },
+                    set: { vm.searchQuery = $0 }
+                ),
                 onDismiss: { activeDialog = nil }
             )
         case .voice:
@@ -849,15 +960,16 @@ struct MainShoppingView: View {
                 },
                 onDismiss: { activeDialog = nil }
             )
-        default:
-            StandardNavDialog(title: "RememberBuy", systemImage: "sparkles", onDismiss: { activeDialog = nil }) {
-                Text("請參閱 FeatureDialogs.swift 完整視圖實作。")
-                    .foregroundStyle(RBColor.warmSandSubtext)
-            }
+        case .customCategories:
+            CustomCategoriesDialog { activeDialog = nil }
+        case .shareText:
+            ShareListDialog { activeDialog = nil }
+        case .about:
+            AboutDialog { activeDialog = nil }
         }
     }
 
-    // MARK: - 1:1 AddEditItemDialog ('新增購物項目')
+    // MARK: - 1:1 AddEditItemDialog ('新增 / 編輯購物項目')
     private var addItemModal: some View {
         let baseCats = ["蔬菜", "生果", "肉品", "海鮮", "飲料", "零食", "乾貨", "調味料", "日常用品", "冷凍", "其他"]
         let customNames = vm.customCategories.map(\.name).filter { !baseCats.contains($0) }
@@ -865,18 +977,32 @@ struct MainShoppingView: View {
         let effectiveTargets: Set<String> = selectedTargetListIds.isEmpty
             ? Set([vm.activeList?.id].compactMap { $0 })
             : selectedTargetListIds
+        let isEditing = editingItem != nil
 
         return ZStack {
             Color.black.opacity(0.45)
                 .ignoresSafeArea()
-                .onTapGesture { showAddSheet = false }
+                .onTapGesture {
+                    editingItem = nil
+                    showAddSheet = false
+                }
 
             VStack(spacing: 0) {
                 HStack {
-                    Text(l10n.text("新增購物項目", "Add Shopping Item"))
+                    Text(isEditing ? l10n.text("編輯購物項目", "Edit Shopping Item") : l10n.text("新增購物項目", "Add Shopping Item"))
                         .font(.system(size: 21, weight: .medium))
                         .foregroundStyle(RBColor.warmIvoryText)
                     Spacer()
+                    Button {
+                        editingItem = nil
+                        showAddSheet = false
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 30, height: 30)
+                            .background(RBColor.closeCancelButtonBg, in: Circle())
+                    }
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 20)
@@ -916,6 +1042,7 @@ struct MainShoppingView: View {
 
                         // 2. Green HK Supermarket Real-Time Price Card (#18B26B)
                         Button {
+                            priceCompareInitialKeyword = newItemName.trimmingCharacters(in: .whitespacesAndNewlines)
                             showAddSheet = false
                             activeDialog = .priceCompare
                         } label: {
@@ -1224,6 +1351,7 @@ struct MainShoppingView: View {
                 HStack(spacing: 10) {
                     Spacer()
                     Button(l10n.text("取消", "Cancel")) {
+                        editingItem = nil
                         showAddSheet = false
                     }
                     .font(.system(size: 15, weight: .semibold))
@@ -1232,24 +1360,40 @@ struct MainShoppingView: View {
                     .frame(minHeight: 48)
                     .background(RBColor.closeCancelButtonBg, in: Capsule())
 
-                    Button(l10n.text("加入清單", "Add to List")) {
+                    Button(isEditing ? l10n.text("儲存變更", "Save Changes") : l10n.text("加入清單", "Add to List")) {
                         let name = newItemName.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !name.isEmpty else {
                             newItemNameError = true
                             return
                         }
-                        vm.addItem(
-                            name: name,
-                            category: newItemCategory,
-                            quantity: newItemQty,
-                            unit: newItemUnit,
-                            price: Double(newItemPrice),
-                            notes: newItemNotes.isEmpty ? nil : newItemNotes,
-                            isPurchased: newItemIsPurchased,
-                            createdAt: newItemCreatedDate,
-                            expiryDate: newItemExpiryDate,
-                            targetListIds: Array(effectiveTargets)
-                        )
+                        if let existingId = editingItem?.id {
+                            vm.updateItem(
+                                id: existingId,
+                                name: name,
+                                category: newItemCategory,
+                                quantity: newItemQty,
+                                unit: newItemUnit,
+                                price: Double(newItemPrice),
+                                notes: newItemNotes.isEmpty ? nil : newItemNotes,
+                                isPurchased: newItemIsPurchased,
+                                createdAt: newItemCreatedDate,
+                                expiryDate: newItemExpiryDate
+                            )
+                        } else {
+                            vm.addItem(
+                                name: name,
+                                category: newItemCategory,
+                                quantity: newItemQty,
+                                unit: newItemUnit,
+                                price: Double(newItemPrice),
+                                notes: newItemNotes.isEmpty ? nil : newItemNotes,
+                                isPurchased: newItemIsPurchased,
+                                createdAt: newItemCreatedDate,
+                                expiryDate: newItemExpiryDate,
+                                targetListIds: Array(effectiveTargets)
+                            )
+                        }
+                        editingItem = nil
                         newItemName = ""
                         newItemPrice = ""
                         newItemNotes = ""

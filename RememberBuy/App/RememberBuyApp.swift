@@ -9,9 +9,6 @@ final class RememberBuyAppCheckFactory: NSObject, AppCheckProviderFactory {
         #if targetEnvironment(simulator)
         return AppCheckDebugProvider(app: app)
         #else
-        if #available(iOS 14.0, *) {
-            return AppAttestProvider(app: app)
-        }
         return DeviceCheckProvider(app: app)
         #endif
     }

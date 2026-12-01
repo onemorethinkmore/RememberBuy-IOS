@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 import AVFoundation
 import Vision
+import FirebaseCore
 import FirebaseAI
 import UIKit
 
@@ -9,7 +10,7 @@ struct AIRecognizedProduct: Codable {
     let isRecognizable: Bool
     let productName: String
     let searchKeyword: String
-    let fallbackKeywords: [String]
+    let fallbackKeywords: [String]?
     let suggestedCategory: String
     let suggestedUnit: String
 }
@@ -64,6 +65,13 @@ enum BarcodeAndAIService {
 
     // MARK: - Firebase AI Logic (1:1 ProductVisionRecognizer.kt prompt, schema & fallback)
     static func recognizeProduct(from image: UIImage) async throws -> AIRecognizedProduct {
+        guard FirebaseApp.app() != nil else {
+            throw NSError(
+                domain: "RememberBuyFirebase",
+                code: -10,
+                userInfo: [NSLocalizedDescriptionKey: "尚未配置 GoogleService-Info.plist，請加入並啟用 Firebase AI Logic 後再使用 AI 拍照識貨。"]
+            )
+        }
         let resized = resizeImage(image, maxDimension: 1024)
         let prompt = """
         辨識圖片中的香港超市商品，輸出繁體中文 JSON（供惠康／百佳搜價）：
@@ -105,10 +113,13 @@ enum BarcodeAndAIService {
 
     private static func resizeImage(_ image: UIImage, maxDimension: CGFloat) -> UIImage {
         let size = image.size
-        let scale = min(maxDimension / max(size.width, size.height), 1.0)
-        if scale >= 1.0 { return image }
-        let targetSize = CGSize(width: size.width * scale, height: size.height * scale)
-        let renderer = UIGraphicsImageRenderer(size: targetSize)
+        let maxSide = max(size.width, size.height)
+        guard maxSide > 0 else { return image }
+        let scale = min(maxDimension / maxSide, 1.0)
+        let targetSize = CGSize(width: max(1, floor(size.width * scale)), height: max(1, floor(size.height * scale)))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1.0
+        let renderer = UIGraphicsImageRenderer(size: targetSize, format: format)
         return renderer.image { _ in
             image.draw(in: CGRect(origin: .zero, size: targetSize))
         }
@@ -124,6 +135,7 @@ struct CameraImagePicker: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIImagePickerController {
         let picker = UIImagePickerController()
         picker.sourceType = UIImagePickerController.isSourceTypeAvailable(.camera) ? .camera : .photoLibrary
+        picker.allowsEditing = false
         picker.delegate = context.coordinator
         return picker
     }
@@ -135,10 +147,13 @@ struct CameraImagePicker: UIViewControllerRepresentable {
         init(_ parent: CameraImagePicker) { self.parent = parent }
 
         func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
-            if let image = info[.originalImage] as? UIImage {
-                parent.onImagePicked(image)
-            }
+            let picked = (info[.editedImage] as? UIImage) ?? (info[.originalImage] as? UIImage)
             parent.dismiss()
+            if let image = picked {
+                DispatchQueue.main.async {
+                    self.parent.onImagePicked(image)
+                }
+            }
         }
 
         func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {

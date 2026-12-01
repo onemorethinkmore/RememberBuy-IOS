@@ -14,6 +14,7 @@ struct CloseCancelCapsuleButtonStyle: ButtonStyle {
 }
 
 struct StandardNavDialog<Content: View, FooterActions: View>: View {
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     let title: String
     let systemImage: String
     let accentColor: Color
@@ -38,8 +39,9 @@ struct StandardNavDialog<Content: View, FooterActions: View>: View {
     }
 
     var body: some View {
+        let isLandscape = verticalSizeClass == .compact
+
         GeometryReader { proxy in
-            let isLandscape = proxy.size.width > proxy.size.height
             let dialogWidth = isLandscape
                 ? min(proxy.size.width * 0.96, 980)
                 : min(proxy.size.width * 0.95, 580)
@@ -114,5 +116,6 @@ struct StandardNavDialog<Content: View, FooterActions: View>: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .ignoresSafeArea(.keyboard)
     }
 }

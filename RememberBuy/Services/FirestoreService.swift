@@ -148,6 +148,64 @@ final class FirestoreService {
         return try await listRef.getDocument(as: SharedList.self)
     }
 
+    func deleteItem(id: String, userId: String) async throws {
+        let db = try requireDB()
+        try await db.collection("users").document(userId).collection("items").document(id).delete()
+    }
+
+    func deleteList(id: String, userId: String) async throws {
+        let db = try requireDB()
+        try await db.collection("users").document(userId).collection("lists").document(id).delete()
+    }
+
+    func createSharedList(name: String, budget: Double?, user: User) async throws -> SharedList {
+        let db = try requireDB()
+        let chars = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
+        let inviteCode = String((0..<8).map { _ in chars.randomElement()! })
+        let listRef = db.collection("sharedLists").document()
+        var payload: [String: Any] = [
+            "ownerId": user.uid,
+            "ownerName": user.displayName ?? user.email ?? "發起人",
+            "name": String(name.prefix(100)),
+            "colorHex": "#8B5CF6",
+            "iconName": "person.2.fill",
+            "inviteCode": inviteCode,
+            "memberUids": [user.uid],
+            "createdAt": FieldValue.serverTimestamp(),
+            "updatedAt": FieldValue.serverTimestamp()
+        ]
+        if let budget, budget >= 0 { payload["budget"] = budget }
+        try await listRef.setData(payload)
+        try await db.collection("listInvites").document(inviteCode).setData([
+            "listId": listRef.documentID,
+            "ownerId": user.uid,
+            "createdAt": FieldValue.serverTimestamp()
+        ])
+        try await listRef.collection("members").document(user.uid).setData([
+            "uid": user.uid,
+            "displayName": user.displayName ?? user.email ?? "發起人",
+            "role": "owner",
+            "joinedAt": FieldValue.serverTimestamp()
+        ])
+        return try await listRef.getDocument(as: SharedList.self)
+    }
+
+    func fetchSharedLists(userId: String) async throws -> [SharedList] {
+        let db = try requireDB()
+        let snap = try await db.collection("sharedLists")
+            .whereField("memberUids", arrayContains: userId)
+            .getDocuments()
+        return snap.documents.compactMap { try? $0.data(as: SharedList.self) }
+    }
+
+    func leaveSharedList(listId: String, userId: String) async throws {
+        let db = try requireDB()
+        try await db.collection("sharedLists").document(listId).updateData([
+            "memberUids": FieldValue.arrayRemove([userId]),
+            "updatedAt": FieldValue.serverTimestamp()
+        ])
+    }
+
     // MARK: - Merge Offline Guest Lists/Items on Sign-In
     func mergeOfflineData(lists: [ShoppingList], items: [ShoppingItem], userId: String) async throws {
         var idMap: [String: String] = [:]
