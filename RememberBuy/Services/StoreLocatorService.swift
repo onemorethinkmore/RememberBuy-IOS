@@ -31,14 +31,19 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
     var authorizationStatus: CLAuthorizationStatus = .notDetermined
     var locationError: String?
     var isLoading = false
+    var isLocating = false
 
     private let locationManager = CLLocationManager()
+    private var locationTimeoutTask: Task<Void, Never>?
 
     override init() {
         super.init()
         locationManager.delegate = self
-        locationManager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+        locationManager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
         self.authorizationStatus = locationManager.authorizationStatus
+        if let cached = locationManager.location, cached.horizontalAccuracy >= 0 {
+            self.userLocation = cached
+        }
         self.stores = Self.baselineHKStores
     }
 
@@ -49,13 +54,36 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
 
         switch status {
         case .notDetermined:
+            isLocating = true
             locationManager.requestWhenInUseAuthorization()
+            scheduleLocationTimeout()
         case .authorizedWhenInUse, .authorizedAlways:
-            locationManager.requestLocation()
+            if let cached = locationManager.location, cached.horizontalAccuracy >= 0 {
+                userLocation = cached
+            }
+            isLocating = true
+            locationManager.startUpdatingLocation()
+            scheduleLocationTimeout()
         case .denied, .restricted:
+            locationTimeoutTask?.cancel()
+            isLocating = false
             locationError = "請於「設定 > 隱私權與安全性 > 定位服務」開啟位置權限以顯示最近分店。"
         @unknown default:
-            break
+            locationTimeoutTask?.cancel()
+            isLocating = false
+        }
+    }
+
+    private func scheduleLocationTimeout() {
+        locationTimeoutTask?.cancel()
+        locationTimeoutTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(10))
+            guard let self, !Task.isCancelled, self.isLocating else { return }
+            self.isLocating = false
+            self.locationManager.stopUpdatingLocation()
+            if self.userLocation == nil {
+                self.locationError = "定位逾時，請確認 iPhone 已開啟定位服務並移近窗邊或開啟 Wi-Fi 後再試。"
+            }
         }
     }
 
@@ -65,24 +93,47 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
             self.authorizationStatus = status
             if status == .authorizedWhenInUse || status == .authorizedAlways {
                 self.locationError = nil
-                self.locationManager.requestLocation()
+                if let cached = self.locationManager.location, cached.horizontalAccuracy >= 0 {
+                    self.userLocation = cached
+                }
+                self.isLocating = true
+                self.locationManager.startUpdatingLocation()
+                self.scheduleLocationTimeout()
             } else if status == .denied || status == .restricted {
-                self.locationError = "定位權限未開啟，目前顯示預設分店排序。"
+                self.locationTimeoutTask?.cancel()
+                self.isLocating = false
+                self.locationError = "定位權限未開啟，請前往 iPhone「設定 → 隱私權與安全性 → 定位服務」允許記住買存取位置。"
             }
         }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let latest = locations.last else { return }
+        guard let latest = locations.last(where: { $0.horizontalAccuracy >= 0 }) ?? locations.last else { return }
         Task { @MainActor in
+            self.locationTimeoutTask?.cancel()
             self.userLocation = latest
             self.locationError = nil
+            self.isLocating = false
+            self.locationManager.stopUpdatingLocation()
         }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        let message = error.localizedDescription
+        let clError = error as? CLError
+        if clError?.code == .locationUnknown {
+            // CoreLocation 正在取得衛星或 Wi-Fi 定位中，屬於暫時狀態，忽略並繼續等待
+            return
+        }
+        let message: String
+        if clError?.code == .denied {
+            message = "定位權限被拒絕，請前往 iPhone「設定 → 隱私權與安全性 → 定位服務」開啟。"
+        } else {
+            message = "暫時無法取得目前位置，請確認已開啟定位服務及 Wi-Fi／流動網絡。"
+        }
         Task { @MainActor in
+            self.locationTimeoutTask?.cancel()
+            self.isLocating = false
+            self.locationManager.stopUpdatingLocation()
             self.locationError = message
         }
     }

@@ -252,10 +252,16 @@ struct CameraImagePicker: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> UIImagePickerController {
         let picker = UIImagePickerController()
-        let cameraAllowed = UIImagePickerController.isSourceTypeAvailable(.camera)
-            && AVCaptureDevice.authorizationStatus(for: .video) != .denied
-            && AVCaptureDevice.authorizationStatus(for: .video) != .restricted
-        picker.sourceType = cameraAllowed ? .camera : .photoLibrary
+        let hasCamera = UIImagePickerController.isSourceTypeAvailable(.camera)
+            && AVCaptureDevice.default(for: .video) != nil
+        let authStatus = AVCaptureDevice.authorizationStatus(for: .video)
+        let cameraAllowed = hasCamera && (authStatus == .authorized || authStatus == .notDetermined)
+        if cameraAllowed {
+            picker.sourceType = .camera
+            picker.cameraCaptureMode = .photo
+        } else {
+            picker.sourceType = .photoLibrary
+        }
         picker.allowsEditing = false
         picker.delegate = context.coordinator
         return picker
@@ -269,17 +275,21 @@ struct CameraImagePicker: UIViewControllerRepresentable {
 
         func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
             let picked = (info[.editedImage] as? UIImage) ?? (info[.originalImage] as? UIImage)
-            parent.dismiss()
-            if let image = picked {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                    self.parent.onImagePicked(image)
+            DispatchQueue.main.async {
+                self.parent.dismiss()
+                if let image = picked {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                        self.parent.onImagePicked(image)
+                    }
                 }
             }
         }
 
         func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
-            parent.onCancel?()
-            parent.dismiss()
+            DispatchQueue.main.async {
+                self.parent.onCancel?()
+                self.parent.dismiss()
+            }
         }
     }
 }
@@ -295,11 +305,13 @@ struct BarcodeScannerPreview: UIViewControllerRepresentable {
         vc.onDetected = onDetected
         vc.onCameraError = onCameraError
         vc.lastResetToken = resetToken
-        vc.setTorch(enabled: torchEnabled)
+        vc.desiredTorch = torchEnabled
         return vc
     }
 
     func updateUIViewController(_ uiViewController: ScannerVC, context: Context) {
+        uiViewController.onDetected = onDetected
+        uiViewController.onCameraError = onCameraError
         uiViewController.setTorch(enabled: torchEnabled)
         if uiViewController.lastResetToken != resetToken {
             uiViewController.lastResetToken = resetToken
@@ -307,17 +319,25 @@ struct BarcodeScannerPreview: UIViewControllerRepresentable {
         }
     }
 
+    static func dismantleUIViewController(_ uiViewController: ScannerVC, coordinator: ()) {
+        uiViewController.stopSession()
+    }
+
     final class ScannerVC: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
         var onDetected: ((String) -> Void)?
         var onCameraError: ((String) -> Void)?
         var lastResetToken: Int = 0
+        var desiredTorch: Bool = false
+
         private let session = AVCaptureSession()
+        private let sessionQueue = DispatchQueue(label: "com.rememberbuy.barcode.session")
         private var previewLayer: AVCaptureVideoPreviewLayer?
         private var hasEmitted = false
         private var isConfigured = false
 
         override func viewDidLoad() {
             super.viewDidLoad()
+            view.backgroundColor = .black
             let preview = AVCaptureVideoPreviewLayer(session: session)
             preview.frame = view.bounds
             preview.videoGravity = .resizeAspectFill
@@ -328,9 +348,14 @@ struct BarcodeScannerPreview: UIViewControllerRepresentable {
 
         override func viewWillDisappear(_ animated: Bool) {
             super.viewWillDisappear(animated)
-            DispatchQueue.global(qos: .userInitiated).async {
-                if self.session.isRunning {
-                    self.session.stopRunning()
+            stopSession()
+        }
+
+        func stopSession() {
+            let captureSession = session
+            sessionQueue.async {
+                if captureSession.isRunning {
+                    captureSession.stopRunning()
                 }
             }
         }
@@ -341,6 +366,13 @@ struct BarcodeScannerPreview: UIViewControllerRepresentable {
         }
 
         private func checkPermissionAndStart() {
+            guard AVCaptureDevice.default(for: .video) != nil else {
+                DispatchQueue.main.async {
+                    self.onCameraError?("此裝置無法使用相機鏡頭，請改用「相簿圖片掃條碼」或手動輸入")
+                }
+                return
+            }
+
             switch AVCaptureDevice.authorizationStatus(for: .video) {
             case .authorized:
                 configureAndStartSession()
@@ -362,31 +394,46 @@ struct BarcodeScannerPreview: UIViewControllerRepresentable {
         }
 
         private func configureAndStartSession() {
-            DispatchQueue.global(qos: .userInitiated).async {
+            let captureSession = session
+            sessionQueue.async { [weak self] in
+                guard let self else { return }
                 if !self.isConfigured {
-                    self.session.beginConfiguration()
-                    if let device = AVCaptureDevice.default(for: .video),
-                       let input = try? AVCaptureDeviceInput(device: device),
-                       self.session.canAddInput(input) {
-                        self.session.addInput(input)
-                    } else {
-                        self.session.commitConfiguration()
+                    captureSession.beginConfiguration()
+                    if captureSession.canSetSessionPreset(.high) {
+                        captureSession.sessionPreset = .high
+                    }
+
+                    guard let device = AVCaptureDevice.default(for: .video),
+                          let input = try? AVCaptureDeviceInput(device: device),
+                          captureSession.canAddInput(input) else {
+                        captureSession.commitConfiguration()
                         DispatchQueue.main.async {
                             self.onCameraError?("無法啟動相機鏡頭，請使用相簿選圖或手動輸入條碼")
                         }
                         return
                     }
+                    captureSession.addInput(input)
+
                     let output = AVCaptureMetadataOutput()
-                    if self.session.canAddOutput(output) {
-                        self.session.addOutput(output)
+                    if captureSession.canAddOutput(output) {
+                        captureSession.addOutput(output)
                         output.setMetadataObjectsDelegate(self, queue: .main)
-                        output.metadataObjectTypes = [.ean8, .ean13, .upce, .code128, .code39, .itf14, .qr]
+                        let desiredTypes: [AVMetadataObject.ObjectType] = [.ean8, .ean13, .upce, .code128, .code39, .itf14, .qr]
+                        let supportedTypes = desiredTypes.filter { output.availableMetadataObjectTypes.contains($0) }
+                        if !supportedTypes.isEmpty {
+                            output.metadataObjectTypes = supportedTypes
+                        }
                     }
-                    self.session.commitConfiguration()
+
+                    captureSession.commitConfiguration()
                     self.isConfigured = true
                 }
-                if !self.session.isRunning {
-                    self.session.startRunning()
+
+                if !captureSession.isRunning {
+                    captureSession.startRunning()
+                }
+                if self.desiredTorch {
+                    self.applyTorch(enabled: true)
                 }
             }
         }
@@ -397,18 +444,31 @@ struct BarcodeScannerPreview: UIViewControllerRepresentable {
                 checkPermissionAndStart()
                 return
             }
-            DispatchQueue.global(qos: .userInitiated).async {
-                if !self.session.isRunning {
-                    self.session.startRunning()
+            let captureSession = session
+            sessionQueue.async {
+                if !captureSession.isRunning {
+                    captureSession.startRunning()
                 }
             }
         }
 
         func setTorch(enabled: Bool) {
+            desiredTorch = enabled
+            guard isConfigured, AVCaptureDevice.authorizationStatus(for: .video) == .authorized else { return }
+            sessionQueue.async { [weak self] in
+                self?.applyTorch(enabled: enabled)
+            }
+        }
+
+        private func applyTorch(enabled: Bool) {
             guard let device = AVCaptureDevice.default(for: .video), device.hasTorch else { return }
-            try? device.lockForConfiguration()
-            device.torchMode = enabled ? .on : .off
-            device.unlockForConfiguration()
+            do {
+                try device.lockForConfiguration()
+                device.torchMode = enabled ? .on : .off
+                device.unlockForConfiguration()
+            } catch {
+                // Ignore torch lock failures
+            }
         }
 
         func metadataOutput(_ output: AVCaptureMetadataOutput, didOutput metadataObjects: [AVMetadataObject], from connection: AVCaptureConnection) {
@@ -416,9 +476,10 @@ struct BarcodeScannerPreview: UIViewControllerRepresentable {
                   let obj = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
                   let code = obj.stringValue, !code.isEmpty else { return }
             hasEmitted = true
-            DispatchQueue.global(qos: .userInitiated).async {
-                if self.session.isRunning {
-                    self.session.stopRunning()
+            let captureSession = session
+            sessionQueue.async {
+                if captureSession.isRunning {
+                    captureSession.stopRunning()
                 }
             }
             onDetected?(code)

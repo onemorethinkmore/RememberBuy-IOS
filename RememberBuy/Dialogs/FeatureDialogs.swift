@@ -1,6 +1,7 @@
 import SwiftUI
 import MapKit
 import PhotosUI
+import AVFoundation
 import UniformTypeIdentifiers
 
 // MARK: - 1. StorageInventoryDialog (1:1 Android StorageInventoryDialog.kt)
@@ -1080,8 +1081,11 @@ struct SupermarketMapDialog: View {
         .onChange(of: locator.userLocation) { _, loc in
             if shouldCenterOnNextLocation, let loc {
                 shouldCenterOnNextLocation = false
+                if let nearest = filteredStores.first {
+                    selectedStore = nearest
+                }
                 withAnimation(.easeInOut(duration: 0.3)) {
-                    position = .region(MKCoordinateRegion(center: loc.coordinate, span: MKCoordinateSpan(latitudeDelta: 0.018, longitudeDelta: 0.018)))
+                    position = .region(MKCoordinateRegion(center: loc.coordinate, span: MKCoordinateSpan(latitudeDelta: 0.016, longitudeDelta: 0.016)))
                 }
             }
         }
@@ -1245,19 +1249,33 @@ struct SupermarketMapDialog: View {
                         locator.requestLocation()
                         if let loc = locator.userLocation {
                             shouldCenterOnNextLocation = false
+                            if let nearest = filteredStores.first {
+                                selectedStore = nearest
+                            }
                             withAnimation(.easeInOut(duration: 0.3)) {
-                                position = .region(MKCoordinateRegion(center: loc.coordinate, span: MKCoordinateSpan(latitudeDelta: 0.018, longitudeDelta: 0.018)))
+                                position = .region(MKCoordinateRegion(center: loc.coordinate, span: MKCoordinateSpan(latitudeDelta: 0.016, longitudeDelta: 0.016)))
                             }
                         }
                     } label: {
-                        Label(l10n.text("我的位置", "My Location"), systemImage: "location.fill")
-                            .font(.system(size: 11.5, weight: .bold))
-                            .foregroundStyle(RBColor.oceanBlueSolid)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 7)
-                            .background(.white.opacity(0.96), in: Capsule())
-                            .overlay(Capsule().stroke(RBColor.oceanBlueSolid.opacity(0.5), lineWidth: 1))
-                            .shadow(radius: 4)
+                        HStack(spacing: 5) {
+                            if locator.isLocating {
+                                ProgressView()
+                                    .controlSize(.mini)
+                                    .tint(RBColor.oceanBlueSolid)
+                            } else {
+                                Image(systemName: "location.fill")
+                            }
+                            Text(locator.isLocating
+                                ? l10n.text("定位中...", "Locating...")
+                                : l10n.text("我的位置", "My Location"))
+                        }
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundStyle(RBColor.oceanBlueSolid)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(.white.opacity(0.96), in: Capsule())
+                        .overlay(Capsule().stroke(RBColor.oceanBlueSolid.opacity(0.5), lineWidth: 1))
+                        .shadow(radius: 4)
                     }
                 }
             }
@@ -1274,6 +1292,33 @@ struct SupermarketMapDialog: View {
 
     private var detailsAndNearestSection: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if let locError = locator.locationError {
+                HStack(spacing: 8) {
+                    Image(systemName: "location.slash.fill")
+                        .font(.system(size: 13))
+                        .foregroundStyle(RBColor.crimsonSolid)
+                    Text(locError)
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(RBColor.crimsonSolid)
+                    Spacer()
+                    if locator.authorizationStatus == .denied || locator.authorizationStatus == .restricted {
+                        Button(l10n.text("前往設定", "Settings")) {
+                            if let url = URL(string: UIApplication.openSettingsURLString) {
+                                UIApplication.shared.open(url)
+                            }
+                        }
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(RBColor.crimsonSolid, in: Capsule())
+                    }
+                }
+                .padding(10)
+                .background(Color(hex: 0xFFF5F5), in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(RBColor.crimsonSolid.opacity(0.35), lineWidth: 1))
+            }
+
             Text(searchQuery.isEmpty
                 ? l10n.text("已載入全港 18 區 \(locator.stores.count) 間百佳／惠康分店（點擊標記或列表切換）", "Loaded \(locator.stores.count) HK branches across 18 districts")
                 : l10n.text("搜尋「\(searchQuery)」共找到 \(filteredStores.count) 間分店", "Found \(filteredStores.count) branches for \"\(searchQuery)\""))
@@ -2333,6 +2378,23 @@ struct SharedListsDialog: View {
                             }
 
                             if !vm.isSignedIn {
+                                if !vm.hasGooglePlistConfigured {
+                                    Text(!vm.isFirebaseBundled
+                                        ? l10n.text(
+                                            "提示：此建置版本尚未包含 GoogleService-Info.plist（請先放入 RememberBuy/Resources/ 或設定 GitHub Secret GOOGLE_SERVICE_INFO_PLIST_BASE64 後重新編譯）。目前仍可離線建立邀請碼與管理本機清單。",
+                                            "Note: GoogleService-Info.plist is not bundled in this build yet. Add it to RememberBuy/Resources/ (or set GOOGLE_SERVICE_INFO_PLIST_BASE64) and rebuild to enable Google Sign-In."
+                                        )
+                                        : l10n.text(
+                                            "提示：GoogleService-Info.plist 缺少 CLIENT_ID，請在 Firebase Console 啟用 Google 登入後重新下載並建置。",
+                                            "Note: GoogleService-Info.plist is missing CLIENT_ID. Enable Google Sign-In in Firebase Console, re-download the plist, and rebuild."
+                                        ))
+                                        .font(.system(size: 11.5, weight: .medium))
+                                        .foregroundStyle(RBColor.amberSolid)
+                                        .padding(10)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .background(Color(hex: 0xFFFBEB), in: RoundedRectangle(cornerRadius: 12))
+                                }
+
                                 Button {
                                     Task {
                                         isWorking = true
@@ -3084,7 +3146,7 @@ struct AIImageSearchDialog: View {
                             // 1. Coral Camera Button
                             Button {
                                 errorMessage = nil
-                                showCameraPicker = true
+                                openCameraSafely()
                             } label: {
                                 Label(l10n.text("拍照搜尋", "Take Photo to Search"), systemImage: "camera")
                                     .font(.system(size: 15, weight: .bold))
@@ -3182,15 +3244,17 @@ struct AIImageSearchDialog: View {
             .padding(16)
         }
         .ignoresSafeArea(.keyboard)
-        .sheet(isPresented: $showCameraPicker) {
+        .fullScreenCover(isPresented: $showCameraPicker) {
             CameraImagePicker(
                 onImagePicked: { uiImage in
+                    showCameraPicker = false
                     Task { await analyzeImage(uiImage) }
                 },
                 onCancel: {
                     showCameraPicker = false
                 }
             )
+            .ignoresSafeArea()
         }
         .onChange(of: selectedPhotoItem) { _, item in
             guard let item else { return }
@@ -3211,6 +3275,29 @@ struct AIImageSearchDialog: View {
                     errorMessage = error.localizedDescription
                 }
             }
+        }
+    }
+
+    private func openCameraSafely() {
+        guard UIImagePickerController.isSourceTypeAvailable(.camera),
+              AVCaptureDevice.default(for: .video) != nil else {
+            errorMessage = l10n.text("此裝置暫無法開啟相機，請使用下方「從相簿上載圖片」或關鍵字搜尋。", "Camera unavailable on this device. Please upload from album or search by keyword.")
+            return
+        }
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
+            showCameraPicker = true
+        case .notDetermined:
+            Task { @MainActor in
+                let granted = await AVCaptureDevice.requestAccess(for: .video)
+                if granted {
+                    showCameraPicker = true
+                } else {
+                    errorMessage = l10n.text("未允許相機權限，請前往 iPhone「設定 → 記住買」開啟相機，或改用相簿圖片。", "Camera permission denied. Enable camera in iPhone Settings or upload from album.")
+                }
+            }
+        default:
+            errorMessage = l10n.text("相機權限未開啟，請前往 iPhone「設定 → 記住買」開啟相機，或改用「從相簿上載圖片」。", "Camera permission disabled. Enable camera in Settings or upload from album.")
         }
     }
 
@@ -3398,12 +3485,26 @@ struct BarcodeScannerDialog: View {
                 Spacer()
 
                 if let cameraErrorMessage {
-                    Text(cameraErrorMessage)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .multilineTextAlignment(.center)
-                        .padding(10)
-                        .background(Color.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 12))
+                    VStack(spacing: 8) {
+                        Text(cameraErrorMessage)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .multilineTextAlignment(.center)
+                        if AVCaptureDevice.authorizationStatus(for: .video) == .denied || AVCaptureDevice.authorizationStatus(for: .video) == .restricted {
+                            Button(l10n.text("前往設定開啟相機", "Open Settings")) {
+                                if let url = URL(string: UIApplication.openSettingsURLString) {
+                                    UIApplication.shared.open(url)
+                                }
+                            }
+                            .font(.system(size: 11.5, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(RBColor.oceanBlueSolid, in: Capsule())
+                        }
+                    }
+                    .padding(10)
+                    .background(Color.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 12))
                 } else {
                     ZStack {
                         RoundedRectangle(cornerRadius: 12)

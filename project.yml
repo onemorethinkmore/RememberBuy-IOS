@@ -32,14 +32,18 @@ targets:
       - path: RememberBuy
         excludes:
           - "**/*.md"
-    info:
-      path: RememberBuy/App/Info.plist
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.rememberbuy.ios
         PRODUCT_NAME: RememberBuy
         INFOPLIST_FILE: RememberBuy/App/Info.plist
         GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: "記住買"
+        INFOPLIST_KEY_NSCameraUsageDescription: "用於條碼掃描與 AI 拍照識貨比價"
+        INFOPLIST_KEY_NSPhotoLibraryUsageDescription: "用於上傳商品圖片進行 AI 搜價"
+        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "用於顯示「最近百佳／惠康分店推薦」與計算分店距離"
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "用於語音快速新增購物項目"
+        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: "用於即時辨識廣東話或英文購物清單語音輸入"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SUPPORTS_MACCATALYST: NO
     dependencies:
