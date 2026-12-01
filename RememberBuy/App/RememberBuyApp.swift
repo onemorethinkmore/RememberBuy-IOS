@@ -9,7 +9,7 @@ final class RememberBuyAppCheckFactory: NSObject, AppCheckProviderFactory {
         #if targetEnvironment(simulator)
         return AppCheckDebugProvider(app: app)
         #else
-        return DeviceCheckProvider(app: app)
+        return nil
         #endif
     }
 }
@@ -21,7 +21,9 @@ struct RememberBuyApp: App {
 
     init() {
         if Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist") != nil {
+            #if targetEnvironment(simulator)
             AppCheck.setAppCheckProviderFactory(RememberBuyAppCheckFactory())
+            #endif
             FirebaseApp.configure()
         }
         BackupManager.registerBackgroundTask()

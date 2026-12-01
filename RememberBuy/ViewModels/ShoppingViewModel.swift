@@ -28,13 +28,24 @@ final class ShoppingViewModel {
     var isSignedIn: Bool = false
 
     private let firestore = FirestoreService()
-    private let guestFileURL = FileManager.default
-        .urls(for: .documentDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("rememberbuy_guest_backup.json")
+    private let docsDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    private var guestFileURL: URL { docsDir.appendingPathComponent("rememberbuy_guest_backup.json") }
+    private var watchesFileURL: URL { docsDir.appendingPathComponent("rb_price_watches.json") }
+    private var sharedFileURL: URL { docsDir.appendingPathComponent("rb_shared_lists.json") }
+    private var storageFileURL: URL { docsDir.appendingPathComponent("rb_storage_items.json") }
+    private var presetsFileURL: URL { docsDir.appendingPathComponent("rb_quick_presets.json") }
+    private var categoriesFileURL: URL { docsDir.appendingPathComponent("rb_custom_categories.json") }
+
     private let presetsDefaultsKey = "rb_quick_presets_v1"
     private let watchesDefaultsKey = "rb_price_watches_v1"
     private let categoriesDefaultsKey = "rb_custom_categories_v1"
     private let sharedDefaultsKey = "rb_shared_lists_v1"
+    private let storageDefaultsKey = "rb_storage_items_v1"
+
+    init() {
+        loadGuestFallback()
+        loadAuxLocalStores()
+    }
 
     static let defaultHKPresets: [QuickPresetItem] = [
         .init(id: "preset-1", name: "菜心", category: "蔬菜", unit: "斤", defaultPrice: 14),
@@ -109,8 +120,8 @@ final class ShoppingViewModel {
     }
 
     func bootstrap() async {
-        loadGuestFallback()
-        loadAuxLocalStores()
+        if lists.isEmpty { loadGuestFallback() }
+        if quickPresets.isEmpty { loadAuxLocalStores() }
         if let user = firestore.currentUser {
             isSignedIn = true
             currentUserEmail = user.email ?? user.displayName ?? "Google 帳戶"
@@ -239,17 +250,20 @@ final class ShoppingViewModel {
             updatedAt: Date()
         )
         storageItems.insert(item, at: 0)
+        persistStorageItems()
     }
 
     func adjustStorageQuantity(_ storage: StorageItem, delta: Int) {
         guard let idx = storageItems.firstIndex(where: { $0.id == storage.id }) else { return }
         storageItems[idx].quantity = max(0, storageItems[idx].quantity + delta)
         storageItems[idx].updatedAt = Date()
+        persistStorageItems()
     }
 
     func deleteStorageItem(_ id: String?) {
         guard let id else { return }
         storageItems.removeAll { $0.id == id }
+        persistStorageItems()
     }
 
     func toggleCategoryCollapse(_ category: String) {
@@ -422,6 +436,22 @@ final class ShoppingViewModel {
         persistPriceWatches()
     }
 
+    func updatePriceWatch(id: String?, productName: String, searchKeyword: String, targetPrice: Double?) {
+        guard let id, let idx = priceWatches.firstIndex(where: { $0.id == id }) else { return }
+        let trimmedName = productName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedKw = searchKeyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedName.isEmpty { priceWatches[idx].productName = trimmedName }
+        if !trimmedKw.isEmpty { priceWatches[idx].searchKeyword = trimmedKw }
+        priceWatches[idx].targetPrice = targetPrice
+        if let target = targetPrice, let lowest = priceWatches[idx].lastLowestPrice {
+            priceWatches[idx].hasPriceDrop = lowest <= target
+        } else {
+            priceWatches[idx].hasPriceDrop = false
+        }
+        priceWatches[idx].updatedAt = Date()
+        persistPriceWatches()
+    }
+
     func deletePriceWatch(id: String?) {
         guard let id else { return }
         priceWatches.removeAll { $0.id == id }
@@ -446,13 +476,49 @@ final class ShoppingViewModel {
         currentUserEmail = "本機離線訪客"
     }
 
+    func upgradeActiveListToShared() async throws -> SharedList {
+        guard let current = activeList else {
+            return try await createSharedList(name: "日常購物", budget: nil)
+        }
+        if let existing = sharedLists.first(where: { $0.name == current.name }) {
+            return existing
+        }
+        let currentItems = items.filter { $0.listId == current.id }
+        if let user = firestore.currentUser {
+            let created = try await firestore.createSharedList(name: current.name, budget: current.budget, items: currentItems, user: user)
+            sharedLists.insert(created, at: 0)
+            persistSharedLists()
+            return created
+        } else {
+            let chars = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
+            let code = String((0..<8).map { _ in chars.randomElement()! })
+            let localShared = SharedList(
+                id: UUID().uuidString,
+                ownerId: "guest_user",
+                ownerName: currentUserEmail,
+                name: current.name,
+                colorHex: current.colorHex,
+                iconName: "person.2.fill",
+                budget: current.budget,
+                inviteCode: code,
+                memberUids: ["guest_user"],
+                joinCodeAttempt: nil,
+                createdAt: Date(),
+                updatedAt: Date()
+            )
+            sharedLists.insert(localShared, at: 0)
+            persistSharedLists()
+            return localShared
+        }
+    }
+
     func createSharedList(name: String, budget: Double?) async throws -> SharedList {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             throw NSError(domain: "SharedList", code: 400, userInfo: [NSLocalizedDescriptionKey: "請輸入協作清單名稱"])
         }
         if let user = firestore.currentUser {
-            let created = try await firestore.createSharedList(name: trimmed, budget: budget, user: user)
+            let created = try await firestore.createSharedList(name: trimmed, budget: budget, items: [], user: user)
             sharedLists.insert(created, at: 0)
             persistSharedLists()
             return created
@@ -485,7 +551,7 @@ final class ShoppingViewModel {
             throw NSError(domain: "SharedList", code: 400, userInfo: [NSLocalizedDescriptionKey: "請輸入 6 至 12 位大寫英數邀請碼"])
         }
         guard let user = firestore.currentUser else {
-            throw NSError(domain: "SharedList", code: 401, userInfo: [NSLocalizedDescriptionKey: "加入他人雲端協作清單前，請先於上方登入 Google 帳戶（並確認已配置 Firebase）"])
+            throw NSError(domain: "SharedList", code: 401, userInfo: [NSLocalizedDescriptionKey: "加入他人雲端協作清單前，請先於下方登入 Google 帳戶（並確認已配置 Firebase）"])
         }
         let joined = try await firestore.joinSharedList(inviteCode: normalized, user: user)
         if !sharedLists.contains(where: { $0.id == joined.id }) {
@@ -504,68 +570,103 @@ final class ShoppingViewModel {
         persistSharedLists()
     }
 
-    func activeListShareText() -> String {
-        let listName = activeList?.name ?? "購物清單"
+    func activeListShareText(isEnglish: Bool = false) -> String {
+        let listName = activeList?.name ?? (isEnglish ? "Shopping List" : "購物清單")
         let currentItems = items.filter { $0.listId == activeList?.id }
         if currentItems.isEmpty {
-            return "【記住買 RememberBuy】\(listName)（目前尚未有項目）"
+            return isEnglish ? "[RememberBuy] \(listName) (No items yet)" : "【記住買 RememberBuy】\(listName)（目前尚未有項目）"
         }
         let lines = currentItems.map { item in
             let status = item.isPurchased ? "✅" : "⬜"
             let priceText = item.price.map { String(format: " (HK$%.1f)", $0) } ?? ""
-            return "\(status) \(item.name) × \(item.quantity)\(item.unit ?? "個")\(priceText)"
+            return "\(status) \(item.name) × \(item.quantity)\(item.unit ?? (isEnglish ? " pcs" : "個"))\(priceText)"
         }
-        return "【記住買 RememberBuy】\(listName)\n" + lines.joined(separator: "\n")
+        let prefix = isEnglish ? "[RememberBuy] \(listName)" : "【記住買 RememberBuy】\(listName)"
+        return prefix + "\n" + lines.joined(separator: "\n")
     }
 
-    // MARK: - Local Persistence Helpers
+    func restoreFromBackupPayload(_ payload: ShoppingBackupPayload) {
+        guard !payload.lists.isEmpty else { return }
+        self.lists = payload.lists.map {
+            ShoppingList(id: $0.id, userId: payload.userId, name: $0.name, colorHex: $0.colorHex, iconName: $0.iconName, budget: $0.budget)
+        }
+        self.items = payload.items.map {
+            ShoppingItem(
+                id: $0.id,
+                userId: payload.userId,
+                listId: $0.listId,
+                name: $0.name,
+                category: $0.category,
+                quantity: $0.quantity,
+                unit: $0.unit,
+                price: $0.price,
+                isPurchased: $0.isPurchased,
+                notes: $0.notes,
+                expiryDate: $0.expiryDateMillis.map { Date(timeIntervalSince1970: Double($0) / 1000) }
+            )
+        }
+        self.activeListId = lists.first?.id ?? ""
+        saveGuestSnapshot()
+    }
+
+    // MARK: - Local Persistence Helpers (Dual UserDefaults + Documents JSON)
+    private func decodeStore<T: Decodable>(_ type: T.Type, fileURL: URL, defaultsKey: String) -> T? {
+        if let data = try? Data(contentsOf: fileURL),
+           let decoded = try? JSONDecoder().decode(T.self, from: data) {
+            return decoded
+        }
+        if let data = UserDefaults.standard.data(forKey: defaultsKey),
+           let decoded = try? JSONDecoder().decode(T.self, from: data) {
+            return decoded
+        }
+        return nil
+    }
+
+    private func encodeStore<T: Encodable>(_ value: T, fileURL: URL, defaultsKey: String) {
+        if let data = try? JSONEncoder().encode(value) {
+            UserDefaults.standard.set(data, forKey: defaultsKey)
+            try? data.write(to: fileURL, options: .atomic)
+        }
+    }
+
     private func loadAuxLocalStores() {
-        if let data = UserDefaults.standard.data(forKey: presetsDefaultsKey),
-           let decoded = try? JSONDecoder().decode([QuickPresetItem].self, from: data),
-           !decoded.isEmpty {
+        if let decoded = decodeStore([QuickPresetItem].self, fileURL: presetsFileURL, defaultsKey: presetsDefaultsKey), !decoded.isEmpty {
             self.quickPresets = decoded
         } else {
             self.quickPresets = Self.defaultHKPresets
         }
-
-        if let data = UserDefaults.standard.data(forKey: watchesDefaultsKey),
-           let decoded = try? JSONDecoder().decode([PriceWatch].self, from: data) {
+        if let decoded = decodeStore([PriceWatch].self, fileURL: watchesFileURL, defaultsKey: watchesDefaultsKey) {
             self.priceWatches = decoded
         }
-
-        if let data = UserDefaults.standard.data(forKey: categoriesDefaultsKey),
-           let decoded = try? JSONDecoder().decode([CustomCategory].self, from: data) {
+        if let decoded = decodeStore([CustomCategory].self, fileURL: categoriesFileURL, defaultsKey: categoriesDefaultsKey) {
             self.customCategories = decoded
         }
-
-        if let data = UserDefaults.standard.data(forKey: sharedDefaultsKey),
-           let decoded = try? JSONDecoder().decode([SharedList].self, from: data) {
+        if let decoded = decodeStore([SharedList].self, fileURL: sharedFileURL, defaultsKey: sharedDefaultsKey) {
             self.sharedLists = decoded
+        }
+        if let decoded = decodeStore([StorageItem].self, fileURL: storageFileURL, defaultsKey: storageDefaultsKey) {
+            self.storageItems = decoded
         }
     }
 
     private func persistPresets() {
-        if let data = try? JSONEncoder().encode(quickPresets) {
-            UserDefaults.standard.set(data, forKey: presetsDefaultsKey)
-        }
+        encodeStore(quickPresets, fileURL: presetsFileURL, defaultsKey: presetsDefaultsKey)
     }
 
     private func persistPriceWatches() {
-        if let data = try? JSONEncoder().encode(priceWatches) {
-            UserDefaults.standard.set(data, forKey: watchesDefaultsKey)
-        }
+        encodeStore(priceWatches, fileURL: watchesFileURL, defaultsKey: watchesDefaultsKey)
     }
 
     private func persistCustomCategories() {
-        if let data = try? JSONEncoder().encode(customCategories) {
-            UserDefaults.standard.set(data, forKey: categoriesDefaultsKey)
-        }
+        encodeStore(customCategories, fileURL: categoriesFileURL, defaultsKey: categoriesDefaultsKey)
     }
 
     private func persistSharedLists() {
-        if let data = try? JSONEncoder().encode(sharedLists) {
-            UserDefaults.standard.set(data, forKey: sharedDefaultsKey)
-        }
+        encodeStore(sharedLists, fileURL: sharedFileURL, defaultsKey: sharedDefaultsKey)
+    }
+
+    private func persistStorageItems() {
+        encodeStore(storageItems, fileURL: storageFileURL, defaultsKey: storageDefaultsKey)
     }
 
     private func loadGuestFallback() {
@@ -592,7 +693,7 @@ final class ShoppingViewModel {
             }
             self.activeListId = lists.first?.id ?? ""
         } else {
-            let defaultList = ShoppingList(id: "default-hk", userId: "guest_user", name: "日常買餸清單", colorHex: "#FF6B4A", iconName: "cart.fill", budget: 600)
+            let defaultList = ShoppingList(id: "default-hk", userId: "guest_user", name: "日常購物", colorHex: "#FF6B4A", iconName: "cart.fill", budget: 600)
             self.lists = [defaultList]
             self.activeListId = defaultList.id ?? ""
         }
@@ -606,7 +707,7 @@ final class ShoppingViewModel {
             userEmail: currentUserEmail
         )
         if let data = try? JSONEncoder().encode(payload) {
-            try? data.write(to: guestFileURL)
+            try? data.write(to: guestFileURL, options: .atomic)
         }
     }
 }

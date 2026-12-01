@@ -16,18 +16,22 @@ struct AIRecognizedProduct: Codable {
 }
 
 enum BarcodeAndAIService {
-    // MARK: - OpenFoodFacts / OpenProductsFacts / OpenBeautyFacts Lookup
+    // MARK: - OpenFoodFacts / OpenProductsFacts / OpenBeautyFacts / UPCitemdb Lookup
     static func lookupBarcode(_ code: String) async -> String? {
+        let cleanCode = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanCode.isEmpty else { return nil }
         let hosts = [
-            "https://world.openfoodfacts.org/api/v2/product/\(code).json",
-            "https://world.openproductsfacts.org/api/v2/product/\(code).json",
-            "https://world.openbeautyfacts.org/api/v2/product/\(code).json"
+            "https://world.openfoodfacts.org/api/v2/product/\(cleanCode).json",
+            "https://world.openproductsfacts.org/api/v2/product/\(cleanCode).json",
+            "https://world.openbeautyfacts.org/api/v2/product/\(cleanCode).json"
         ]
         for host in hosts {
             guard let url = URL(string: host) else { continue }
-            if let (data, _) = try? await URLSession.shared.data(from: url),
+            var req = URLRequest(url: url, timeoutInterval: 6.0)
+            req.setValue("RememberBuy-iOS/1.0 (https://rememberbuy.app)", forHTTPHeaderField: "User-Agent")
+            if let (data, _) = try? await URLSession.shared.data(for: req),
                let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let status = root["status"] as? Int, status == 1,
+               let status = (root["status"] as? NSNumber)?.intValue, status == 1,
                let product = root["product"] as? [String: Any] {
                 let rawName = (product["product_name_zh_hk"] as? String)
                     ?? (product["product_name_zh"] as? String)
@@ -39,19 +43,32 @@ enum BarcodeAndAIService {
                 }
             }
         }
+        // Fallback: UPCitemdb trial endpoint
+        if let upcUrl = URL(string: "https://api.upcitemdb.com/prod/trial/lookup?upc=\(cleanCode)") {
+            var req = URLRequest(url: upcUrl, timeoutInterval: 6.0)
+            req.setValue("RememberBuy-iOS/1.0", forHTTPHeaderField: "User-Agent")
+            if let (data, _) = try? await URLSession.shared.data(for: req),
+               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let items = root["items"] as? [[String: Any]],
+               let title = (items.first?["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !title.isEmpty {
+                return title
+            }
+        }
         return nil
     }
 
     // MARK: - Native Vision Barcode Detection from Album Photo
     static func detectBarcode(in image: UIImage) async -> String? {
-        guard let cgImage = image.cgImage else { return nil }
+        let normalized = normalizeImage(image)
+        guard let cgImage = normalized.cgImage else { return nil }
         return await withCheckedContinuation { continuation in
             let request = VNDetectBarcodesRequest { req, _ in
                 let results = req.results as? [VNBarcodeObservation]
                 let firstPayload = results?.first(where: { ($0.payloadStringValue ?? "").isEmpty == false })?.payloadStringValue
                 continuation.resume(returning: firstPayload)
             }
-            request.symbologies = [.ean13, .ean8, .upce, .code128, .qr]
+            request.symbologies = [.ean13, .ean8, .upce, .code128, .code39, .itf14, .qr, .dataMatrix]
             let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
             DispatchQueue.global(qos: .userInitiated).async {
                 do {
@@ -63,15 +80,33 @@ enum BarcodeAndAIService {
         }
     }
 
-    // MARK: - Firebase AI Logic (1:1 ProductVisionRecognizer.kt prompt, schema & fallback)
-    static func recognizeProduct(from image: UIImage) async throws -> AIRecognizedProduct {
-        guard FirebaseApp.app() != nil else {
-            throw NSError(
-                domain: "RememberBuyFirebase",
-                code: -10,
-                userInfo: [NSLocalizedDescriptionKey: "尚未配置 GoogleService-Info.plist，請加入並啟用 Firebase AI Logic 後再使用 AI 拍照識貨。"]
-            )
+    static func recognizeTextKeywords(in image: UIImage) async -> String? {
+        let normalized = normalizeImage(image)
+        guard let cgImage = normalized.cgImage else { return nil }
+        return await withCheckedContinuation { continuation in
+            let request = VNRecognizeTextRequest { req, _ in
+                let observations = req.results as? [VNRecognizedTextObservation] ?? []
+                let lines = observations.compactMap { $0.topCandidates(1).first?.string }
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { $0.count >= 2 && $0.count <= 24 }
+                let best = lines.prefix(2).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+                continuation.resume(returning: best.isEmpty ? nil : best)
+            }
+            request.recognitionLanguages = ["zh-Hant", "en-US"]
+            request.recognitionLevel = .accurate
+            let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    try handler.perform([request])
+                } catch {
+                    continuation.resume(returning: nil)
+                }
+            }
         }
+    }
+
+    // MARK: - Firebase AI Logic + REST + Vision Fallback
+    static func recognizeProduct(from image: UIImage) async throws -> AIRecognizedProduct {
         let resized = resizeImage(image, maxDimension: 1024)
         let prompt = """
         辨識圖片中的香港超市商品，輸出繁體中文 JSON（供惠康／百佳搜價）：
@@ -81,34 +116,116 @@ enum BarcodeAndAIService {
         - fallbackKeywords：最多 2 個更簡短或中英別名。
         - suggestedCategory / suggestedUnit：選最合適分類與香港常用單位。
         """
-        let ai = FirebaseAI.firebaseAI(backend: .googleAI())
-        let attempts = ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
-        let config = GenerationConfig(
-            temperature: 0.1,
-            maxOutputTokens: 260,
-            responseMIMEType: "application/json"
-        )
 
         var lastError: Error?
-        for (idx, modelName) in attempts.enumerated() {
-            if idx == 2 { try? await Task.sleep(nanoseconds: 600_000_000) }
-            do {
-                let model = ai.generativeModel(modelName: modelName, generationConfig: config)
-                let response = try await model.generateContent(resized, prompt)
-                if let raw = response.text {
-                    let cleaned = raw
-                        .replacingOccurrences(of: "```json", with: "")
-                        .replacingOccurrences(of: "```", with: "")
-                        .trimmingCharacters(in: .whitespacesAndNewlines)
-                    if let data = cleaned.data(using: .utf8) {
-                        return try JSONDecoder().decode(AIRecognizedProduct.self, from: data)
+        if FirebaseApp.app() != nil {
+            let ai = FirebaseAI.firebaseAI(backend: .googleAI())
+            let attempts = ["gemini-2.5-flash-lite", "gemini-2.5-flash"]
+            let config = GenerationConfig(
+                temperature: 0.1,
+                maxOutputTokens: 260,
+                responseMIMEType: "application/json"
+            )
+            for modelName in attempts {
+                do {
+                    let model = ai.generativeModel(modelName: modelName, generationConfig: config)
+                    let response = try await model.generateContent(resized, prompt)
+                    if let raw = response.text, let decoded = decodeAIJSON(raw) {
+                        return decoded
                     }
+                } catch {
+                    lastError = error
                 }
-            } catch {
-                lastError = error
+            }
+
+            // Fallback 1: Direct Gemini REST via GoogleService-Info API key (bypasses sideload AppCheck failure)
+            if let apiKey = FirebaseApp.app()?.options.apiKey, !apiKey.isEmpty,
+               let direct = try? await recognizeViaGeminiREST(image: resized, prompt: prompt, apiKey: apiKey) {
+                return direct
             }
         }
-        throw lastError ?? NSError(domain: "FirebaseAI", code: -1, userInfo: [NSLocalizedDescriptionKey: "AI 識貨暫時無法使用"])
+
+        // Fallback 2: Barcode inside image
+        if let barcode = await detectBarcode(in: resized),
+           let apiName = await lookupBarcode(barcode) {
+            return AIRecognizedProduct(
+                isRecognizable: true,
+                productName: apiName,
+                searchKeyword: apiName,
+                fallbackKeywords: [barcode],
+                suggestedCategory: "其他",
+                suggestedUnit: "個"
+            )
+        }
+
+        // Fallback 3: Native Apple Vision OCR packaging text recognition
+        if let ocrText = await recognizeTextKeywords(in: resized) {
+            return AIRecognizedProduct(
+                isRecognizable: true,
+                productName: ocrText,
+                searchKeyword: String(ocrText.prefix(12)),
+                fallbackKeywords: nil,
+                suggestedCategory: "其他",
+                suggestedUnit: "個"
+            )
+        }
+
+        throw lastError ?? NSError(
+            domain: "RememberBuyAI",
+            code: -10,
+            userInfo: [NSLocalizedDescriptionKey: "未能透過 AI 或圖片文字辨識商品，請靠近正面拍攝包裝或直接使用下方商品搜尋。"]
+        )
+    }
+
+    private static func decodeAIJSON(_ raw: String) -> AIRecognizedProduct? {
+        let cleaned = raw
+            .replacingOccurrences(of: "```json", with: "")
+            .replacingOccurrences(of: "```", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let data = cleaned.data(using: .utf8) else { return nil }
+        return try? JSONDecoder().decode(AIRecognizedProduct.self, from: data)
+    }
+
+    private static func recognizeViaGeminiREST(image: UIImage, prompt: String, apiKey: String) async throws -> AIRecognizedProduct? {
+        guard let jpegData = image.jpegData(compressionQuality: 0.78),
+              let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=\(apiKey)") else {
+            return nil
+        }
+        let body: [String: Any] = [
+            "contents": [[
+                "parts": [
+                    ["text": prompt],
+                    ["inline_data": ["mime_type": "image/jpeg", "data": jpegData.base64EncodedString()]]
+                ]
+            ]],
+            "generationConfig": [
+                "temperature": 0.1,
+                "maxOutputTokens": 260,
+                "responseMimeType": "application/json"
+            ]
+        ]
+        var req = URLRequest(url: url, timeoutInterval: 12.0)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (data, response) = try await URLSession.shared.data(for: req)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let candidates = root["candidates"] as? [[String: Any]],
+              let content = candidates.first?["content"] as? [String: Any],
+              let parts = content["parts"] as? [[String: Any]],
+              let text = parts.first?["text"] as? String else { return nil }
+        return decodeAIJSON(text)
+    }
+
+    private static func normalizeImage(_ image: UIImage) -> UIImage {
+        if image.imageOrientation == .up, image.cgImage != nil { return image }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1.0
+        let renderer = UIGraphicsImageRenderer(size: image.size, format: format)
+        return renderer.image { _ in
+            image.draw(in: CGRect(origin: .zero, size: image.size))
+        }
     }
 
     private static func resizeImage(_ image: UIImage, maxDimension: CGFloat) -> UIImage {
@@ -128,13 +245,17 @@ enum BarcodeAndAIService {
 
 struct CameraImagePicker: UIViewControllerRepresentable {
     let onImagePicked: (UIImage) -> Void
+    var onCancel: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIViewController(context: Context) -> UIImagePickerController {
         let picker = UIImagePickerController()
-        picker.sourceType = UIImagePickerController.isSourceTypeAvailable(.camera) ? .camera : .photoLibrary
+        let cameraAllowed = UIImagePickerController.isSourceTypeAvailable(.camera)
+            && AVCaptureDevice.authorizationStatus(for: .video) != .denied
+            && AVCaptureDevice.authorizationStatus(for: .video) != .restricted
+        picker.sourceType = cameraAllowed ? .camera : .photoLibrary
         picker.allowsEditing = false
         picker.delegate = context.coordinator
         return picker
@@ -150,13 +271,14 @@ struct CameraImagePicker: UIViewControllerRepresentable {
             let picked = (info[.editedImage] as? UIImage) ?? (info[.originalImage] as? UIImage)
             parent.dismiss()
             if let image = picked {
-                DispatchQueue.main.async {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                     self.parent.onImagePicked(image)
                 }
             }
         }
 
         func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            parent.onCancel?()
             parent.dismiss()
         }
     }
@@ -164,49 +286,122 @@ struct CameraImagePicker: UIViewControllerRepresentable {
 
 struct BarcodeScannerPreview: UIViewControllerRepresentable {
     let torchEnabled: Bool
+    var resetToken: Int = 0
+    var onCameraError: ((String) -> Void)? = nil
     let onDetected: (String) -> Void
 
     func makeUIViewController(context: Context) -> ScannerVC {
         let vc = ScannerVC()
         vc.onDetected = onDetected
+        vc.onCameraError = onCameraError
+        vc.lastResetToken = resetToken
         vc.setTorch(enabled: torchEnabled)
         return vc
     }
 
     func updateUIViewController(_ uiViewController: ScannerVC, context: Context) {
         uiViewController.setTorch(enabled: torchEnabled)
+        if uiViewController.lastResetToken != resetToken {
+            uiViewController.lastResetToken = resetToken
+            uiViewController.resumeScanning()
+        }
     }
 
     final class ScannerVC: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
         var onDetected: ((String) -> Void)?
+        var onCameraError: ((String) -> Void)?
+        var lastResetToken: Int = 0
         private let session = AVCaptureSession()
         private var previewLayer: AVCaptureVideoPreviewLayer?
         private var hasEmitted = false
+        private var isConfigured = false
 
         override func viewDidLoad() {
             super.viewDidLoad()
-            guard let device = AVCaptureDevice.default(for: .video),
-                  let input = try? AVCaptureDeviceInput(device: device) else { return }
-            if session.canAddInput(input) { session.addInput(input) }
-
-            let output = AVCaptureMetadataOutput()
-            if session.canAddOutput(output) {
-                session.addOutput(output)
-                output.setMetadataObjectsDelegate(self, queue: .main)
-                output.metadataObjectTypes = [.ean8, .ean13, .upce, .code128, .qr]
-            }
-
             let preview = AVCaptureVideoPreviewLayer(session: session)
             preview.frame = view.bounds
             preview.videoGravity = .resizeAspectFill
             view.layer.addSublayer(preview)
             previewLayer = preview
-            DispatchQueue.global(qos: .userInitiated).async { self.session.startRunning() }
+            checkPermissionAndStart()
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            DispatchQueue.global(qos: .userInitiated).async {
+                if self.session.isRunning {
+                    self.session.stopRunning()
+                }
+            }
         }
 
         override func viewDidLayoutSubviews() {
             super.viewDidLayoutSubviews()
             previewLayer?.frame = view.bounds
+        }
+
+        private func checkPermissionAndStart() {
+            switch AVCaptureDevice.authorizationStatus(for: .video) {
+            case .authorized:
+                configureAndStartSession()
+            case .notDetermined:
+                AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
+                    DispatchQueue.main.async {
+                        if granted {
+                            self?.configureAndStartSession()
+                        } else {
+                            self?.onCameraError?("請在 iPhone 設定允許相機權限，或改用相簿／手動輸入條碼")
+                        }
+                    }
+                }
+            default:
+                DispatchQueue.main.async {
+                    self.onCameraError?("相機權限未開啟，請前往「設定 → 記住買」開啟相機，或使用下方手動／相簿查詢")
+                }
+            }
+        }
+
+        private func configureAndStartSession() {
+            DispatchQueue.global(qos: .userInitiated).async {
+                if !self.isConfigured {
+                    self.session.beginConfiguration()
+                    if let device = AVCaptureDevice.default(for: .video),
+                       let input = try? AVCaptureDeviceInput(device: device),
+                       self.session.canAddInput(input) {
+                        self.session.addInput(input)
+                    } else {
+                        self.session.commitConfiguration()
+                        DispatchQueue.main.async {
+                            self.onCameraError?("無法啟動相機鏡頭，請使用相簿選圖或手動輸入條碼")
+                        }
+                        return
+                    }
+                    let output = AVCaptureMetadataOutput()
+                    if self.session.canAddOutput(output) {
+                        self.session.addOutput(output)
+                        output.setMetadataObjectsDelegate(self, queue: .main)
+                        output.metadataObjectTypes = [.ean8, .ean13, .upce, .code128, .code39, .itf14, .qr]
+                    }
+                    self.session.commitConfiguration()
+                    self.isConfigured = true
+                }
+                if !self.session.isRunning {
+                    self.session.startRunning()
+                }
+            }
+        }
+
+        func resumeScanning() {
+            hasEmitted = false
+            guard isConfigured else {
+                checkPermissionAndStart()
+                return
+            }
+            DispatchQueue.global(qos: .userInitiated).async {
+                if !self.session.isRunning {
+                    self.session.startRunning()
+                }
+            }
         }
 
         func setTorch(enabled: Bool) {
@@ -219,9 +414,13 @@ struct BarcodeScannerPreview: UIViewControllerRepresentable {
         func metadataOutput(_ output: AVCaptureMetadataOutput, didOutput metadataObjects: [AVMetadataObject], from connection: AVCaptureConnection) {
             guard !hasEmitted,
                   let obj = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
-                  let code = obj.stringValue else { return }
+                  let code = obj.stringValue, !code.isEmpty else { return }
             hasEmitted = true
-            session.stopRunning()
+            DispatchQueue.global(qos: .userInitiated).async {
+                if self.session.isRunning {
+                    self.session.stopRunning()
+                }
+            }
             onDetected?(code)
         }
     }

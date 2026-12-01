@@ -4,7 +4,7 @@ import MapKit
 import UIKit
 import Observation
 
-enum StoreBrand: String, Codable {
+enum StoreBrand: String, Codable, CaseIterable {
     case parknshop = "百佳"
     case wellcome = "惠康"
 }
@@ -16,17 +16,20 @@ struct SupermarketStore: Identifiable, Hashable {
     let district: String
     let address: String
     let coordinate: CLLocationCoordinate2D
-    let openingHours: String?
-    let phone: String?
+    var openingHours: String?
+    var phone: String?
 
     static func == (lhs: SupermarketStore, rhs: SupermarketStore) -> Bool { lhs.id == rhs.id }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }
 
+@MainActor
 @Observable
 final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
     var stores: [SupermarketStore] = []
     var userLocation: CLLocation?
+    var authorizationStatus: CLAuthorizationStatus = .notDetermined
+    var locationError: String?
     var isLoading = false
 
     private let locationManager = CLLocationManager()
@@ -35,19 +38,54 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
         super.init()
         locationManager.delegate = self
         locationManager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+        self.authorizationStatus = locationManager.authorizationStatus
         self.stores = Self.baselineHKStores
     }
 
     func requestLocation() {
-        locationManager.requestWhenInUseAuthorization()
-        locationManager.requestLocation()
+        let status = locationManager.authorizationStatus
+        authorizationStatus = status
+        locationError = nil
+
+        switch status {
+        case .notDetermined:
+            locationManager.requestWhenInUseAuthorization()
+        case .authorizedWhenInUse, .authorizedAlways:
+            locationManager.requestLocation()
+        case .denied, .restricted:
+            locationError = "請於「設定 > 隱私權與安全性 > 定位服務」開啟位置權限以顯示最近分店。"
+        @unknown default:
+            break
+        }
     }
 
-    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        userLocation = locations.last
+    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        let status = manager.authorizationStatus
+        Task { @MainActor in
+            self.authorizationStatus = status
+            if status == .authorizedWhenInUse || status == .authorizedAlways {
+                self.locationError = nil
+                self.locationManager.requestLocation()
+            } else if status == .denied || status == .restricted {
+                self.locationError = "定位權限未開啟，目前顯示預設分店排序。"
+            }
+        }
     }
 
-    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) { }
+    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard let latest = locations.last else { return }
+        Task { @MainActor in
+            self.userLocation = latest
+            self.locationError = nil
+        }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        let message = error.localizedDescription
+        Task { @MainActor in
+            self.locationError = message
+        }
+    }
 
     func distanceMeters(to store: SupermarketStore) -> CLLocationDistance? {
         guard let userLocation else { return nil }
@@ -56,143 +94,335 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
 
     func loadAllHKBranches(forceRefresh: Bool = false) async {
         if stores.isEmpty {
-            await MainActor.run { self.stores = Self.baselineHKStores }
+            self.stores = Self.baselineHKStores
         }
         guard forceRefresh || stores.count <= Self.baselineHKStores.count else { return }
-        await MainActor.run { isLoading = true }
-        defer { Task { @MainActor in self.isLoading = false } }
+
+        isLoading = true
+        defer { isLoading = false }
 
         let loaded = await withTaskGroup(of: [SupermarketStore].self) { group in
-            group.addTask { await self.fetchParknShopStores() }
-            group.addTask { await self.fetchWellcomeStores(endpoint: "https://www.wellcome.com.hk/api/index/storeLocator/location") }
-            group.addTask { await self.fetchWellcomeStores(endpoint: "https://www.marketplacehk.com/api/index/storeLocator/location") }
-            group.addTask { await self.fetchOverpassHKStores() }
+            group.addTask { await Self.fetchParknShopStores() }
+            group.addTask { await Self.fetchWellcomeStores(endpoint: "https://www.wellcome.com.hk/api/index/storeLocator/location") }
+            group.addTask { await Self.fetchWellcomeStores(endpoint: "https://www.marketplacehk.com/api/index/storeLocator/location") }
+            group.addTask { await Self.fetchOverpassHKStores() }
 
             var combined = Self.baselineHKStores
             for await batch in group {
                 for item in batch {
-                    let isDup = combined.contains {
-                        abs($0.coordinate.latitude - item.coordinate.latitude) < 0.0008 &&
-                        abs($0.coordinate.longitude - item.coordinate.longitude) < 0.0008 &&
-                        $0.brand == item.brand
+                    if let existingIndex = combined.firstIndex(where: { Self.isSameBranch($0, item) }) {
+                        // 保留預設完整地區命名，同時補齊線上 API 提供的電話與營業時間
+                        if combined[existingIndex].phone == nil, let phone = item.phone, !phone.isEmpty {
+                            combined[existingIndex].phone = phone
+                        }
+                        if combined[existingIndex].openingHours == nil, let hours = item.openingHours, !hours.isEmpty {
+                            combined[existingIndex].openingHours = hours
+                        }
+                    } else if !combined.contains(where: { $0.id == item.id }) {
+                        combined.append(item)
                     }
-                    if !isDup { combined.append(item) }
                 }
             }
             return combined
         }
 
-        await MainActor.run {
-            self.stores = loaded
-        }
+        self.stores = loaded
     }
 
-    private func fetchOverpassHKStores() async -> [SupermarketStore] {
-        guard let url = URL(string: "https://overpass-api.de/api/interpreter") else { return [] }
-        let ql = #"[out:json][timeout:10];(node[shop=supermarket][name~"百佳|PARKnSHOP|TASTE|FUSION|惠康|Wellcome|Market Place",i](22.15,113.83,22.56,114.44);way[shop=supermarket][name~"百佳|PARKnSHOP|TASTE|FUSION|惠康|Wellcome|Market Place",i](22.15,113.83,22.56,114.44););out center 180;"#
-        var req = URLRequest(url: url, timeoutInterval: 8.0)
-        req.httpMethod = "POST"
-        req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        req.setValue("RememberBuy-iOS/1.0", forHTTPHeaderField: "User-Agent")
-        req.httpBody = ("data=" + (ql.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")).data(using: .utf8)
-        do {
-            let (data, _) = try await URLSession.shared.data(for: req)
-            guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let elements = root["elements"] as? [[String: Any]] else { return [] }
-            return elements.compactMap { el in
-                let tags = el["tags"] as? [String: Any] ?? [:]
-                guard let name = (tags["name:zh"] as? String) ?? (tags["name"] as? String) else { return nil }
-                let center = el["center"] as? [String: Any]
-                guard let lat = (el["lat"] as? Double) ?? (center?["lat"] as? Double),
-                      let lng = (el["lon"] as? Double) ?? (center?["lon"] as? Double) else { return nil }
-                let lower = name.lowercased()
-                let isPns = lower.contains("百佳") || lower.contains("parknshop") || lower.contains("taste") || lower.contains("fusion")
-                let brand: StoreBrand = isPns ? .parknshop : .wellcome
-                let district = (tags["addr:district"] as? String) ?? (tags["addr:suburb"] as? String) ?? "香港"
-                let street = (tags["addr:street"] as? String) ?? ""
-                let housenumber = (tags["addr:housenumber"] as? String) ?? ""
-                let addr = "\(district) \(street)\(housenumber)".trimmingCharacters(in: .whitespaces)
-                return SupermarketStore(
-                    id: "osm-\(el["id"] ?? UUID().uuidString)",
-                    brand: brand,
-                    name: name,
-                    district: district,
-                    address: addr.isEmpty ? name : addr,
-                    coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lng),
-                    openingHours: tags["opening_hours"] as? String,
-                    phone: tags["phone"] as? String
-                )
-            }
-        } catch {
-            return []
+    private nonisolated static func isSameBranch(_ a: SupermarketStore, _ b: SupermarketStore) -> Bool {
+        if a.id == b.id { return true }
+        guard a.brand == b.brand else { return false }
+        let dLat = abs(a.coordinate.latitude - b.coordinate.latitude)
+        let dLng = abs(a.coordinate.longitude - b.coordinate.longitude)
+        // 約 55 公尺內同品牌視為同一分店
+        if dLat < 0.0005 && dLng < 0.0005 {
+            return true
         }
+        // 若在 110 公尺內且店名核心字眼高度重疊（例如商場入口與中心座標誤差），亦視為同一分店
+        if dLat < 0.0010 && dLng < 0.0010 {
+            let coreA = normalizeStoreName(a.name)
+            let coreB = normalizeStoreName(b.name)
+            if !coreA.isEmpty && !coreB.isEmpty && (coreA.contains(coreB) || coreB.contains(coreA)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private nonisolated static func normalizeStoreName(_ name: String) -> String {
+        let prefixes = ["百佳超級市場", "惠康超級市場", "taste by parknshop", "market place by jasons", "market place", "parknshop", "wellcome", "taste", "fusion", "fresh", "great"]
+        var result = name.lowercased()
+        for prefix in prefixes {
+            result = result.replacingOccurrences(of: prefix, with: "")
+        }
+        return result.trimmingCharacters(in: CharacterSet(charactersIn: "（）() /-_　"))
+    }
+
+    private nonisolated static func fetchOverpassHKStores() async -> [SupermarketStore] {
+        let mirrors = [
+            "https://overpass-api.de/api/interpreter",
+            "https://overpass.kumi.systems/api/interpreter",
+            "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
+        ]
+        let ql = #"[out:json][timeout:18];(node[shop~"supermarket|convenience|department_store"][name~"百佳|PARKnSHOP|TASTE|FUSION|FOOD LE PARC|GREAT|FRESH|惠康|Wellcome|Market Place|3hreesixty|Oliver",i](22.15,113.82,22.56,114.44);way[shop~"supermarket|convenience|department_store"][name~"百佳|PARKnSHOP|TASTE|FUSION|FOOD LE PARC|GREAT|FRESH|惠康|Wellcome|Market Place|3hreesixty|Oliver",i](22.15,113.82,22.56,114.44););out center 800;"#
+
+        for endpoint in mirrors {
+            guard let url = URL(string: endpoint) else { continue }
+            var req = URLRequest(url: url, timeoutInterval: 12.0)
+            req.httpMethod = "POST"
+            req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+            req.setValue("RememberBuy-iOS/1.0", forHTTPHeaderField: "User-Agent")
+            req.httpBody = ("data=" + (ql.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")).data(using: .utf8)
+
+            do {
+                let (data, response) = try await URLSession.shared.data(for: req)
+                if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                    continue
+                }
+                guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let elements = root["elements"] as? [[String: Any]],
+                      !elements.isEmpty else { continue }
+
+                var seenIDs = Set<String>()
+                return elements.compactMap { el in
+                    let tags = el["tags"] as? [String: Any] ?? [:]
+                    guard let name = (tags["name:zh"] as? String) ?? (tags["name"] as? String) else { return nil }
+                    let center = el["center"] as? [String: Any]
+                    guard let lat = (el["lat"] as? Double) ?? (center?["lat"] as? Double),
+                          let lng = (el["lon"] as? Double) ?? (center?["lon"] as? Double) else { return nil }
+
+                    guard let brand = classifyBrand(name: name) else { return nil }
+
+                    let osmID: String
+                    if let rawID = el["id"] as? Int64 {
+                        osmID = "osm-\(rawID)"
+                    } else if let rawID = el["id"] as? Int {
+                        osmID = "osm-\(rawID)"
+                    } else {
+                        osmID = "osm-\(String(format: "%.5f-%.5f", lat, lng))"
+                    }
+                    guard seenIDs.insert(osmID).inserted else { return nil }
+
+                    let rawDistrict = (tags["addr:district"] as? String) ?? (tags["addr:suburb"] as? String)
+                    let district = (rawDistrict?.isEmpty == false ? rawDistrict! : inferHKDistrict(lat: lat, lng: lng))
+                    let street = (tags["addr:street"] as? String) ?? ""
+                    let housenumber = (tags["addr:housenumber"] as? String) ?? ""
+                    let addr = "\(district) \(street)\(housenumber)".trimmingCharacters(in: .whitespaces)
+
+                    return SupermarketStore(
+                        id: osmID,
+                        brand: brand,
+                        name: name,
+                        district: district,
+                        address: addr.isEmpty ? name : addr,
+                        coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lng),
+                        openingHours: tags["opening_hours"] as? String,
+                        phone: tags["phone"] as? String
+                    )
+                }
+            } catch {
+                continue
+            }
+        }
+        return []
+    }
+
+    private nonisolated static func classifyBrand(name: String) -> StoreBrand? {
+        let lower = name.lowercased()
+        let pnsKeywords = ["百佳", "parknshop", "taste", "fusion", "food le parc", "great food hall", "international by parknshop", "新鮮生活"]
+        if pnsKeywords.contains(where: { lower.contains($0) }) || lower == "great" || lower.hasPrefix("great ") {
+            return .parknshop
+        }
+        let wellcomeKeywords = ["惠康", "wellcome", "market place", "3hreesixty", "oliver's", "olivers", "jasons"]
+        if wellcomeKeywords.contains(where: { lower.contains($0) }) {
+            return .wellcome
+        }
+        return nil
+    }
+
+    private nonisolated static func inferHKDistrict(lat: Double, lng: Double) -> String {
+        if lat >= 22.48 { return "北區" }
+        if lat >= 22.42 && lng < 114.07 { return "元朗區" }
+        if lat >= 22.36 && lng < 114.02 { return "屯門區" }
+        if lat >= 22.43 && lng >= 114.13 { return "大埔區" }
+        if lat >= 22.36 && lng >= 114.17 && lng < 114.25 { return "沙田區" }
+        if lat >= 22.29 && lng >= 114.25 { return "西貢區" }
+        if lat >= 22.34 && lng >= 114.08 && lng < 114.14 { return "荃灣區" }
+        if lng < 114.07 { return "離島區" }
+        if lat >= 22.30 && lat < 22.35 {
+            if lng < 114.165 { return "深水埗區" }
+            if lng < 114.182 { return "油尖旺區" }
+            if lng < 114.205 { return "九龍城區" }
+            return "觀塘區"
+        }
+        if lat < 22.30 {
+            if lat < 22.26 { return "南區" }
+            if lng < 114.168 { return "中西區" }
+            if lng < 114.192 { return "灣仔區" }
+            return "東區"
+        }
+        return "香港"
     }
 
     private static let baselineHKStores: [SupermarketStore] = [
+        // 北區（上水 / 粉嶺）
         .init(id: "hk-1", brand: .parknshop, name: "百佳超級市場（上水廣場）", district: "北區 上水", address: "新界上水龍琛路39號上水廣場4樓", coordinate: .init(latitude: 22.5028, longitude: 114.1281), openingHours: "08:00-22:30", phone: nil),
         .init(id: "hk-2", brand: .wellcome, name: "惠康超級市場（上水名都）", district: "北區 上水", address: "新界上水智昌路9號上水名都商場2樓", coordinate: .init(latitude: 22.5015, longitude: 114.1304), openingHours: "07:30-23:00", phone: nil),
         .init(id: "hk-3", brand: .parknshop, name: "TASTE by PARKnSHOP（粉嶺名都）", district: "北區 粉嶺", address: "新界粉嶺車站路18號粉嶺名都廣場2樓", coordinate: .init(latitude: 22.4922, longitude: 114.1394), openingHours: "08:00-22:30", phone: nil),
+        .init(id: "hk-39", brand: .wellcome, name: "惠康超級市場（上水彩園廣場）", district: "北區 上水", address: "新界上水彩園邨彩園廣場3樓", coordinate: .init(latitude: 22.5008, longitude: 114.1257), openingHours: "07:30-23:00", phone: nil),
+        .init(id: "hk-40", brand: .parknshop, name: "百佳超級市場（上水天平邨）", district: "北區 上水", address: "新界上水天平邨天平商場地下", coordinate: .init(latitude: 22.5042, longitude: 114.1342), openingHours: "08:00-22:00", phone: nil),
+        .init(id: "hk-41", brand: .wellcome, name: "惠康超級市場（粉嶺花都廣場）", district: "北區 粉嶺", address: "新界粉嶺百和路88號花都廣場地下", coordinate: .init(latitude: 22.4856, longitude: 114.1407), openingHours: "07:30-23:00", phone: nil),
+        .init(id: "hk-42", brand: .parknshop, name: "百佳超級市場（粉嶺碧湖花園）", district: "北區 粉嶺", address: "新界粉嶺一鳴路15號碧湖商場地下", coordinate: .init(latitude: 22.4871, longitude: 114.1453), openingHours: "08:00-22:00", phone: nil),
+        // 元朗 / 天水圍
         .init(id: "hk-4", brand: .wellcome, name: "惠康超級市場（天水圍銀座）", district: "元朗區 天水圍", address: "新界天水圍天恩路12-18號+WOO嘉湖", coordinate: .init(latitude: 22.4576, longitude: 114.0036), openingHours: "08:00-23:00", phone: nil),
         .init(id: "hk-5", brand: .parknshop, name: "百佳超級市場（天瑞商場）", district: "元朗區 天水圍", address: "新界天水圍天瑞邨天瑞商場1樓", coordinate: .init(latitude: 22.4547, longitude: 113.9987), openingHours: "08:00-22:00", phone: nil),
+        .init(id: "hk-43", brand: .wellcome, name: "惠康超級市場（天澤商場）", district: "元朗區 天水圍", address: "新界天水圍天瑞路77號天澤商場2樓", coordinate: .init(latitude: 22.4673, longitude: 113.9982), openingHours: "07:30-23:00", phone: nil),
+        .init(id: "hk-44", brand: .parknshop, name: "TASTE（天水圍 T Town）", district: "元朗區 天水圍", address: "新界天水圍天華路30-33號T Town South 1樓", coordinate: .init(latitude: 22.4619, longitude: 113.9977), openingHours: "08:00-22:30", phone: nil),
+        .init(id: "hk-45", brand: .wellcome, name: "惠康超級市場（天耀廣場）", district: "元朗區 天水圍", address: "新界天水圍天湖路2號天耀廣場地下", coordinate: .init(latitude: 22.4501, longitude: 114.0029), openingHours: "07:30-23:00", phone: nil),
         .init(id: "hk-6", brand: .parknshop, name: "TASTE（元朗千色匯）", district: "元朗區 元朗", address: "新界元朗教育路1號千色匯B1層", coordinate: .init(latitude: 22.4437, longitude: 114.0273), openingHours: "08:00-22:30", phone: nil),
         .init(id: "hk-7", brand: .wellcome, name: "惠康超級市場（元朗形點 YOHO）", district: "元朗區 元朗", address: "新界元朗朗日路9號形點I期", coordinate: .init(latitude: 22.4454, longitude: 114.0358), openingHours: "08:00-23:00", phone: nil),
+        .init(id: "hk-46", brand: .parknshop, name: "百佳超級市場（元朗廣場）", district: "元朗區 元朗", address: "新界元朗青山公路249-251號元朗廣場B1", coordinate: .init(latitude: 22.4451, longitude: 114.0235), openingHours: "08:00-22:30", phone: nil),
+        .init(id: "hk-47", brand: .wellcome, name: "惠康超級市場（元朗大馬路）", district: "元朗區 元朗", address: "新界元朗青山公路123號地下", coordinate: .init(latitude: 22.4446, longitude: 114.0289), openingHours: "07:30-23:00", phone: nil),
+        .init(id: "hk-48", brand: .parknshop, name: "百佳超級市場（洪水橋洪福商場）", district: "元朗區 洪水橋", address: "新界洪水橋洪福邨洪福商場地下", coordinate: .init(latitude: 22.4337, longitude: 113.9970), openingHours: "08:00-22:00", phone: nil),
+        // 屯門
         .init(id: "hk-8", brand: .parknshop, name: "TASTE（屯門市廣場）", district: "屯門區 屯門", address: "新界屯門屯順街1號屯門市廣場2期2樓", coordinate: .init(latitude: 22.3929, longitude: 113.9765), openingHours: "08:00-22:30", phone: nil),
         .init(id: "hk-9", brand: .wellcome, name: "惠康超級市場（屯門時代廣場）", district: "屯門區 屯門", address: "新界屯門屯合街2號時代廣場南翼", coordinate: .init(latitude: 22.3910, longitude: 113.9752), openingHours: "08:00-23:00", phone: nil),
+        .init(id: "hk-49", brand: .parknshop, name: "百佳超級市場（屯門 V city）", district: "屯門區 屯門", address: "新界屯門鄉事會路83號V city MTR層", coordinate: .init(latitude: 22.3949, longitude: 113.9735), openingHours: "08:00-22:30", phone: nil),
+        .init(id: "hk-50", brand: .wellcome, name: "惠康超級市場（屯門良景廣場）", district: "屯門區 屯門", address: "新界屯門田景路31號良景廣場3樓", coordinate: .init(latitude: 22.4066, longitude: 113.9639), openingHours: "07:30-23:00", phone: nil),
+        .init(id: "hk-51", brand: .parknshop, name: "百佳超級市場（屯門蝴蝶廣場）", district: "屯門區 屯門", address: "新界屯門湖翠路1號蝴蝶廣場L2", coordinate: .init(latitude: 22.3759, longitude: 113.9620), openingHours: "08:00-22:00", phone: nil),
+        .init(id: "hk-52", brand: .wellcome, name: "惠康超級市場（屯門海趣坊）", district: "屯門區 屯門", address: "新界屯門湖翠路168-236號海趣坊", coordinate: .init(latitude: 22.3718, longitude: 113.9665), openingHours: "08:00-22:30", phone: nil),
+        // 大埔
         .init(id: "hk-10", brand: .parknshop, name: "百佳超級市場（大埔超級城）", district: "大埔區 大埔", address: "新界大埔安邦路9號大埔超級城C區", coordinate: .init(latitude: 22.4513, longitude: 114.1695), openingHours: "08:00-22:30", phone: nil),
         .init(id: "hk-11", brand: .wellcome, name: "惠康超級市場（大埔太和廣場）", district: "大埔區 大埔", address: "新界大埔太和路12號太和廣場東翼", coordinate: .init(latitude: 22.4508, longitude: 114.1610), openingHours: "07:30-23:00", phone: nil),
+        .init(id: "hk-53", brand: .wellcome, name: "惠康超級市場（大埔新達廣場）", district: "大埔區 大埔", address: "新界大埔南運路9號新達廣場1樓", coordinate: .init(latitude: 22.4449, longitude: 114.1698), openingHours: "08:00-23:00", phone: nil),
+        .init(id: "hk-54", brand: .parknshop, name: "百佳超級市場（大埔富善商場）", district: "大埔區 大埔", address: "新界大埔安埔路12號富善商場1樓", coordinate: .init(latitude: 22.4547, longitude: 114.1753), openingHours: "08:00-22:00", phone: nil),
+        // 沙田 / 大圍 / 馬鞍山
         .init(id: "hk-12", brand: .parknshop, name: "TASTE（沙田好運中心）", district: "沙田區 沙田", address: "新界沙田橫壆街1-15號好運中心3樓", coordinate: .init(latitude: 22.3827, longitude: 114.1904), openingHours: "08:00-22:30", phone: nil),
         .init(id: "hk-13", brand: .wellcome, name: "惠康超級市場（沙田新城市廣場）", district: "沙田區 沙田", address: "新界沙田沙田正街18號新城市廣場", coordinate: .init(latitude: 22.3814, longitude: 114.1883), openingHours: "08:00-23:00", phone: nil),
+        .init(id: "hk-55", brand: .parknshop, name: "百佳超級市場（沙田第一城）", district: "沙田區 沙田", address: "新界沙田銀城街1-2號置富第一城", coordinate: .init(latitude: 22.3870, longitude: 114.2036), openingHours: "08:00-22:30", phone: nil),
+        .init(id: "hk-56", brand: .wellcome, name: "惠康超級市場（沙田瀝源廣場）", district: "沙田區 沙田", address: "新界沙田瀝源街6號瀝源廣場2樓", coordinate: .init(latitude: 22.3849, longitude: 114.1912), openingHours: "07:30-23:00", phone: nil),
+        .init(id: "hk-57", brand: .wellcome, name: "惠康超級市場（大圍金禧花園）", district: "沙田區 大圍", address: "新界大圍積輝街2-12號金禧商場", coordinate: .init(latitude: 22.3742, longitude: 114.1778), openingHours: "07:30-23:00", phone: nil),
+        .init(id: "hk-58", brand: .parknshop, name: "TASTE（大圍圍方 The Wai）", district: "沙田區 大圍", address: "新界大圍車公廟路18號圍方B2", coordinate: .init(latitude: 22.3728, longitude: 114.1790), openingHours: "08:00-22:30", phone: nil),
         .init(id: "hk-14", brand: .parknshop, name: "百佳超級市場（馬鞍山廣場）", district: "沙田區 馬鞍山", address: "新界馬鞍山西沙路608號馬鞍山廣場3樓", coordinate: .init(latitude: 22.4244, longitude: 114.2319), openingHours: "08:00-22:30", phone: nil),
         .init(id: "hk-15", brand: .wellcome, name: "惠康超級市場（新港城中心）", district: "沙田區 馬鞍山", address: "新界馬鞍山鞍祿街18號MOSTown 2樓", coordinate: .init(latitude: 22.4242, longitude: 114.2334), openingHours: "08:00-23:00", phone: nil),
+        .init(id: "hk-59", brand: .parknshop, name: "百佳超級市場（馬鞍山頌安商場）", district: "沙田區 馬鞍山", address: "新界馬鞍山西沙路632號頌安商場1樓", coordinate: .init(latitude: 22.4202, longitude: 114.2266), openingHours: "08:00-22:00", phone: nil),
+        // 將軍澳 / 西貢
         .init(id: "hk-16", brand: .parknshop, name: "百佳超級市場（將軍澳廣場）", district: "西貢區 將軍澳", address: "新界將軍澳唐德街1號將軍澳廣場2樓", coordinate: .init(latitude: 22.3081, longitude: 114.2624), openingHours: "08:00-22:30", phone: nil),
-        .init(id: "hk-17", brand: .wellcome, name: "惠康超級市場（PopCorn / 寶琳）", district: "西貢區 將軍澳", address: "新界將軍澳欣景路8號新都城中心二期", coordinate: .init(latitude: 22.3228, longitude: 114.2582), openingHours: "08:00-23:00", phone: nil),
+        .init(id: "hk-17", brand: .wellcome, name: "惠康超級市場（寶琳新都城中心）", district: "西貢區 將軍澳", address: "新界將軍澳欣景路8號新都城中心二期", coordinate: .init(latitude: 22.3228, longitude: 114.2582), openingHours: "08:00-23:00", phone: nil),
+        .init(id: "hk-60", brand: .parknshop, name: "TASTE（坑口東港城）", district: "西貢區 將軍澳", address: "新界將軍澳重華路8號東港城2樓", coordinate: .init(latitude: 22.3167, longitude: 114.2647), openingHours: "08:00-22:30", phone: nil),
+        .init(id: "hk-61", brand: .wellcome, name: "惠康超級市場（將軍澳 TKO Spot）", district: "西貢區 將軍澳", address: "新界將軍澳唐明街2號TKO Spot 2樓", coordinate: .init(latitude: 22.3106, longitude: 114.2584), openingHours: "07:30-23:00", phone: nil),
+        .init(id: "hk-62", brand: .parknshop, name: "FRESH / 百佳（日出康城 The LOHAS）", district: "西貢區 將軍澳", address: "新界將軍澳康城路1號The LOHAS康城2樓", coordinate: .init(latitude: 22.2957, longitude: 114.2704), openingHours: "08:00-22:30", phone: nil),
+        .init(id: "hk-63", brand: .wellcome, name: "惠康超級市場（西貢親民街）", district: "西貢區 西貢", address: "新界西貢親民街16號西貢花園地下", coordinate: .init(latitude: 22.3822, longitude: 114.2720), openingHours: "07:30-22:30", phone: nil),
+        // 荃灣 / 葵青
         .init(id: "hk-18", brand: .parknshop, name: "TASTE（荃灣綠楊坊）", district: "荃灣區 荃灣", address: "新界荃灣蕙荃路22-66號綠楊坊1樓", coordinate: .init(latitude: 22.3736, longitude: 114.1190), openingHours: "08:00-22:30", phone: nil),
         .init(id: "hk-19", brand: .wellcome, name: "惠康超級市場（荃灣千色匯）", district: "荃灣區 荃灣", address: "新界荃灣眾安街68號荃灣千色匯I期", coordinate: .init(latitude: 22.3712, longitude: 114.1180), openingHours: "07:30-23:00", phone: nil),
+        .init(id: "hk-64", brand: .parknshop, name: "百佳超級市場（荃灣愉景新城）", district: "荃灣區 荃灣", address: "新界荃灣青山公路398號愉景新城1樓", coordinate: .init(latitude: 22.3766, longitude: 114.1120), openingHours: "08:00-22:30", phone: nil),
+        .init(id: "hk-65", brand: .wellcome, name: "惠康超級市場（荃灣海之戀商場）", district: "荃灣區 荃灣", address: "新界荃灣大河道100號海之戀商場", coordinate: .init(latitude: 22.3683, longitude: 114.1103), openingHours: "08:00-23:00", phone: nil),
+        .init(id: "hk-66", brand: .parknshop, name: "百佳超級市場（葵芳新都會廣場）", district: "葵青區 葵芳", address: "新界葵芳興芳路223號新都會廣場4樓", coordinate: .init(latitude: 22.3574, longitude: 114.1268), openingHours: "08:00-22:30", phone: nil),
+        .init(id: "hk-67", brand: .wellcome, name: "惠康超級市場（葵涌廣場）", district: "葵青區 葵芳", address: "新界葵芳葵富路7-11號葵涌廣場1樓", coordinate: .init(latitude: 22.3583, longitude: 114.1277), openingHours: "07:30-23:00", phone: nil),
+        .init(id: "hk-68", brand: .parknshop, name: "TASTE（青衣城）", district: "葵青區 青衣", address: "新界青衣青敬路33號青衣城3樓", coordinate: .init(latitude: 22.3586, longitude: 114.1074), openingHours: "08:00-22:30", phone: nil),
+        .init(id: "hk-69", brand: .wellcome, name: "惠康超級市場（青衣長發廣場）", district: "葵青區 青衣", address: "新界青衣担杆山路6號長發廣場2樓", coordinate: .init(latitude: 22.3626, longitude: 114.1029), openingHours: "07:30-23:00", phone: nil),
+        // 油尖旺（旺角 / 太子 / 油麻地 / 佐敦 / 尖沙咀）
         .init(id: "hk-20", brand: .parknshop, name: "百佳超級市場（旺角朗豪坊）", district: "油尖旺區 旺角", address: "九龍旺角亞皆老街8號朗豪坊地庫2層", coordinate: .init(latitude: 22.3182, longitude: 114.1686), openingHours: "08:30-23:00", phone: nil),
         .init(id: "hk-21", brand: .wellcome, name: "惠康超級市場（旺角彌敦道）", district: "油尖旺區 旺角", address: "九龍旺角彌敦道628號瓊華中心地庫", coordinate: .init(latitude: 22.3175, longitude: 114.1695), openingHours: "08:00-23:30", phone: nil),
+        .init(id: "hk-70", brand: .parknshop, name: "百佳超級市場（旺角新世紀廣場 MOKO）", district: "油尖旺區 旺角", address: "九龍旺角太子道西193號MOKO新世紀廣場", coordinate: .init(latitude: 22.3229, longitude: 114.1726), openingHours: "08:00-22:30", phone: nil),
+        .init(id: "hk-71", brand: .wellcome, name: "惠康超級市場（太子始創中心）", district: "油尖旺區 太子", address: "九龍旺角彌敦道750號始創中心地庫", coordinate: .init(latitude: 22.3228, longitude: 114.1685), openingHours: "07:30-23:00", phone: nil),
+        .init(id: "hk-72", brand: .wellcome, name: "惠康超級市場（油麻地彌敦道）", district: "油尖旺區 油麻地", address: "九龍油麻地彌敦道494-496號地下", coordinate: .init(latitude: 22.3121, longitude: 114.1707), openingHours: "24 小時營業", phone: nil),
+        .init(id: "hk-73", brand: .parknshop, name: "百佳超級市場（佐敦德成街）", district: "油尖旺區 佐敦", address: "九龍佐敦彌敦道221號同昇大廈地庫", coordinate: .init(latitude: 22.3046, longitude: 114.1717), openingHours: "08:00-22:30", phone: nil),
+        .init(id: "hk-38", brand: .parknshop, name: "TASTE（尖沙咀 iSQUARE 國際廣場）", district: "油尖旺區 尖沙咀", address: "九龍尖沙咀彌敦道63號iSQUARE國際廣場LG層", coordinate: .init(latitude: 22.2966, longitude: 114.1720), openingHours: "08:30-22:30", phone: nil),
+        .init(id: "hk-74", brand: .wellcome, name: "Market Place（尖沙咀 K11 Art Mall）", district: "油尖旺區 尖沙咀", address: "九龍尖沙咀河內道18號K11購物藝術館B2", coordinate: .init(latitude: 22.2977, longitude: 114.1742), openingHours: "08:30-22:30", phone: nil),
+        .init(id: "hk-75", brand: .wellcome, name: "惠康超級市場（尖沙咀加連威老道）", district: "油尖旺區 尖沙咀", address: "九龍尖沙咀加連威老道96號希爾頓大廈", coordinate: .init(latitude: 22.3005, longitude: 114.1770), openingHours: "07:30-23:00", phone: nil),
+        // 深水埗 / 長沙灣 / 荔枝角 / 美孚
         .init(id: "hk-22", brand: .parknshop, name: "TASTE（深水埗 V Walk）", district: "深水埗區 深水埗", address: "九龍深水埗深旺道28號V Walk 2樓", coordinate: .init(latitude: 22.3266, longitude: 114.1538), openingHours: "08:00-22:30", phone: nil),
         .init(id: "hk-23", brand: .wellcome, name: "惠康超級市場（深水埗西九龍中心）", district: "深水埗區 深水埗", address: "九龍深水埗欽州街37K號西九龍中心", coordinate: .init(latitude: 22.3312, longitude: 114.1597), openingHours: "07:30-23:00", phone: nil),
+        .init(id: "hk-76", brand: .parknshop, name: "百佳超級市場（長沙灣麗閣商場）", district: "深水埗區 長沙灣", address: "九龍長沙灣東京街12號麗閣商場1樓", coordinate: .init(latitude: 22.3335, longitude: 114.1563), openingHours: "08:00-22:00", phone: nil),
+        .init(id: "hk-77", brand: .wellcome, name: "惠康超級市場（荔枝角昇悅居）", district: "深水埗區 荔枝角", address: "九龍荔枝角荔枝角道833號昇悅商場1樓", coordinate: .init(latitude: 22.3365, longitude: 114.1476), openingHours: "07:30-23:00", phone: nil),
+        .init(id: "hk-78", brand: .parknshop, name: "百佳超級市場（美孚新邨）", district: "深水埗區 美孚", address: "九龍美孚新邨百老匯街61-65號", coordinate: .init(latitude: 22.3374, longitude: 114.1394), openingHours: "08:00-22:30", phone: nil),
+        // 九龍城 / 紅磡 / 黃大仙
+        .init(id: "hk-79", brand: .parknshop, name: "TASTE（紅磡黃埔花園）", district: "九龍城區 紅磡", address: "九龍紅磡黃埔花園聚寶坊地庫B1", coordinate: .init(latitude: 22.3046, longitude: 114.1897), openingHours: "08:00-22:30", phone: nil),
+        .init(id: "hk-80", brand: .wellcome, name: "惠康超級市場（紅磡湖光街）", district: "九龍城區 紅磡", address: "九龍紅磡湖光街1-7號聯成大廈地下", coordinate: .init(latitude: 22.3075, longitude: 114.1869), openingHours: "07:30-23:00", phone: nil),
+        .init(id: "hk-81", brand: .parknshop, name: "百佳超級市場（九龍城廣場）", district: "九龍城區 九龍城", address: "九龍九龍城賈炳達道128號九龍城廣場B1", coordinate: .init(latitude: 22.3310, longitude: 114.1887), openingHours: "08:00-22:30", phone: nil),
+        .init(id: "hk-82", brand: .wellcome, name: "惠康超級市場（土瓜灣馬頭圍道）", district: "九龍城區 土瓜灣", address: "九龍土瓜灣馬頭圍道222號地下", coordinate: .init(latitude: 22.3170, longitude: 114.1881), openingHours: "07:30-23:00", phone: nil),
+        .init(id: "hk-83", brand: .parknshop, name: "百佳超級市場（樂富廣場）", district: "黃大仙區 樂富", address: "九龍樂富聯合道198號樂富廣場3樓", coordinate: .init(latitude: 22.3379, longitude: 114.1872), openingHours: "08:00-22:30", phone: nil),
+        .init(id: "hk-84", brand: .wellcome, name: "惠康超級市場（黃大仙中心北館）", district: "黃大仙區 黃大仙", address: "九龍黃大仙龍翔道136號黃大仙中心北館", coordinate: .init(latitude: 22.3422, longitude: 114.1943), openingHours: "07:30-23:00", phone: nil),
+        .init(id: "hk-85", brand: .parknshop, name: "TASTE（鑽石山荷里活廣場）", district: "黃大仙區 鑽石山", address: "九龍鑽石山龍蟠街3號荷里活廣場4樓", coordinate: .init(latitude: 22.3407, longitude: 114.2020), openingHours: "08:00-22:30", phone: nil),
+        .init(id: "hk-86", brand: .wellcome, name: "惠康超級市場（慈雲山中心）", district: "黃大仙區 慈雲山", address: "九龍慈雲山毓華街23號慈雲山中心3樓", coordinate: .init(latitude: 22.3478, longitude: 114.2007), openingHours: "07:30-23:00", phone: nil),
+        // 觀塘 / 九龍灣 / 藍田 / 油塘
         .init(id: "hk-24", brand: .parknshop, name: "TASTE（九龍灣淘大商場）", district: "觀塘區 九龍灣", address: "九龍九龍灣牛頭角道77號淘大商場3期", coordinate: .init(latitude: 22.3247, longitude: 114.2162), openingHours: "08:00-22:30", phone: nil),
         .init(id: "hk-25", brand: .wellcome, name: "惠康超級市場（九龍灣德福廣場）", district: "觀塘區 九龍灣", address: "九龍九龍灣偉業街33號德福廣場2期", coordinate: .init(latitude: 22.3227, longitude: 114.2134), openingHours: "08:00-23:00", phone: nil),
+        .init(id: "hk-87", brand: .parknshop, name: "FUSION（九龍灣 MegaBox）", district: "觀塘區 九龍灣", address: "九龍九龍灣宏照道38號MegaBox L1", coordinate: .init(latitude: 22.3199, longitude: 114.2087), openingHours: "09:00-22:30", phone: nil),
         .init(id: "hk-26", brand: .parknshop, name: "FUSION（觀塘 apm）", district: "觀塘區 觀塘", address: "九龍觀塘觀塘道418號創紀之城五期 apm", coordinate: .init(latitude: 22.3122, longitude: 114.2252), openingHours: "08:00-23:00", phone: nil),
         .init(id: "hk-27", brand: .wellcome, name: "惠康超級市場（觀塘裕民坊）", district: "觀塘區 觀塘", address: "九龍觀塘協和街33號裕民坊YM2", coordinate: .init(latitude: 22.3131, longitude: 114.2266), openingHours: "08:00-23:00", phone: nil),
-        .init(id: "hk-28", brand: .wellcome, name: "惠康超級市場（銅鑼灣記利佐治街）", district: "灣仔區 銅鑼灣", address: "香港銅鑼灣記利佐治街25-29號百德大廈地庫", coordinate: .init(latitude: 22.2804, longitude: 114.1856), openingHours: "24 小時營業", phone: nil),
-        .init(id: "hk-29", brand: .parknshop, name: "FUSION（銅鑼灣禮頓中心）", district: "灣仔區 銅鑼灣", address: "香港銅鑼灣禮頓道77號禮頓中心地庫", coordinate: .init(latitude: 22.2775, longitude: 114.1835), openingHours: "08:00-22:30", phone: nil),
-        .init(id: "hk-30", brand: .parknshop, name: "FUSION（灣仔合和中心）", district: "灣仔區 灣仔", address: "香港灣仔皇后大道東183號合和中心", coordinate: .init(latitude: 22.2747, longitude: 114.1717), openingHours: "08:00-22:30", phone: nil),
-        .init(id: "hk-31", brand: .wellcome, name: "惠康超級市場（灣仔軒尼詩道）", district: "灣仔區 灣仔", address: "香港灣仔軒尼詩道288號英皇集團中心", coordinate: .init(latitude: 22.2777, longitude: 114.1782), openingHours: "07:30-23:00", phone: nil),
+        .init(id: "hk-88", brand: .parknshop, name: "百佳超級市場（藍田麗港城）", district: "觀塘區 藍田", address: "九龍藍田茶果嶺道88號麗港城商場B1", coordinate: .init(latitude: 22.3065, longitude: 114.2292), openingHours: "08:00-22:30", phone: nil),
+        .init(id: "hk-89", brand: .wellcome, name: "惠康超級市場（油塘大本型）", district: "觀塘區 油塘", address: "九龍油塘高超道38號大本型G樓", coordinate: .init(latitude: 22.2957, longitude: 114.2377), openingHours: "07:30-23:00", phone: nil),
+        // 港島（堅尼地城 / 西營盤 / 中環 / 灣仔 / 銅鑼灣 / 北角 / 太古 / 柴灣 / 香港仔）
+        .init(id: "hk-90", brand: .wellcome, name: "惠康超級市場（堅尼地城西環）", district: "中西區 堅尼地城", address: "香港堅尼地城卑路乍街8號西寶城B1", coordinate: .init(latitude: 22.2862, longitude: 114.1355), openingHours: "07:30-23:00", phone: nil),
+        .init(id: "hk-91", brand: .parknshop, name: "TASTE（堅尼地城寶翠園）", district: "中西區 堅尼地城", address: "香港西環薄扶林道89號寶翠園商場L2", coordinate: .init(latitude: 22.2858, longitude: 114.1362), openingHours: "08:00-22:30", phone: nil),
+        .init(id: "hk-92", brand: .wellcome, name: "惠康超級市場（西營盤正街）", district: "中西區 西營盤", address: "香港西營盤德輔道西246號東慈商業中心", coordinate: .init(latitude: 22.2874, longitude: 114.1422), openingHours: "07:30-23:00", phone: nil),
         .init(id: "hk-32", brand: .parknshop, name: "FUSION（中環長江中心）", district: "中西區 中環", address: "香港中環皇后大道中2號長江集團中心B2", coordinate: .init(latitude: 22.2797, longitude: 114.1605), openingHours: "08:00-22:00", phone: nil),
         .init(id: "hk-33", brand: .wellcome, name: "Market Place by Jasons（中環威靈頓街）", district: "中西區 中環", address: "香港中環威靈頓街97號威利大廈地庫", coordinate: .init(latitude: 22.2830, longitude: 114.1544), openingHours: "08:00-22:30", phone: nil),
+        .init(id: "hk-93", brand: .parknshop, name: "GREAT（金鐘太古廣場）", district: "中西區 金鐘", address: "香港金鐘道88號太古廣場LG1", coordinate: .init(latitude: 22.2775, longitude: 114.1654), openingHours: "09:00-22:00", phone: nil),
+        .init(id: "hk-30", brand: .parknshop, name: "FUSION（灣仔合和中心）", district: "灣仔區 灣仔", address: "香港灣仔皇后大道東183號合和中心", coordinate: .init(latitude: 22.2747, longitude: 114.1717), openingHours: "08:00-22:30", phone: nil),
+        .init(id: "hk-31", brand: .wellcome, name: "惠康超級市場（灣仔軒尼詩道）", district: "灣仔區 灣仔", address: "香港灣仔軒尼詩道288號英皇集團中心", coordinate: .init(latitude: 22.2777, longitude: 114.1782), openingHours: "07:30-23:00", phone: nil),
+        .init(id: "hk-28", brand: .wellcome, name: "惠康超級市場（銅鑼灣記利佐治街）", district: "灣仔區 銅鑼灣", address: "香港銅鑼灣記利佐治街25-29號百德大廈地庫", coordinate: .init(latitude: 22.2804, longitude: 114.1856), openingHours: "24 小時營業", phone: nil),
+        .init(id: "hk-29", brand: .parknshop, name: "FUSION（銅鑼灣禮頓中心）", district: "灣仔區 銅鑼灣", address: "香港銅鑼灣禮頓道77號禮頓中心地庫", coordinate: .init(latitude: 22.2775, longitude: 114.1835), openingHours: "08:00-22:30", phone: nil),
+        .init(id: "hk-94", brand: .wellcome, name: "Market Place（銅鑼灣時代廣場）", district: "灣仔區 銅鑼灣", address: "香港銅鑼灣勿地臣街1號時代廣場B1", coordinate: .init(latitude: 22.2783, longitude: 114.1823), openingHours: "09:00-22:30", phone: nil),
         .init(id: "hk-34", brand: .parknshop, name: "百佳超級市場（北角和富中心）", district: "東區 北角", address: "香港北角和富道21-53號和富中心地庫", coordinate: .init(latitude: 22.2929, longitude: 114.1982), openingHours: "08:00-22:30", phone: nil),
         .init(id: "hk-35", brand: .wellcome, name: "惠康超級市場（北角健威坊）", district: "東區 北角", address: "香港北角英皇道560號健威坊低層", coordinate: .init(latitude: 22.2916, longitude: 114.2036), openingHours: "08:00-23:00", phone: nil),
+        .init(id: "hk-95", brand: .wellcome, name: "惠康超級市場（鰂魚涌康怡廣場）", district: "東區 太古", address: "香港鰂魚涌康山道1號康怡廣場M1", coordinate: .init(latitude: 22.2845, longitude: 114.2164), openingHours: "08:00-23:00", phone: nil),
+        .init(id: "hk-96", brand: .parknshop, name: "TASTE（太古城中心）", district: "東區 太古", address: "香港太古城太古城道18號太古城中心", coordinate: .init(latitude: 22.2862, longitude: 114.2175), openingHours: "08:30-22:30", phone: nil),
+        .init(id: "hk-97", brand: .wellcome, name: "惠康超級市場（筲箕灣愛東商場）", district: "東區 筲箕灣", address: "香港筲箕灣愛賢街18號愛東商場1樓", coordinate: .init(latitude: 22.2797, longitude: 114.2279), openingHours: "07:30-23:00", phone: nil),
+        .init(id: "hk-98", brand: .parknshop, name: "百佳超級市場（柴灣新翠商場）", district: "東區 柴灣", address: "香港柴灣柴灣道233號新翠商場4樓", coordinate: .init(latitude: 22.2646, longitude: 114.2367), openingHours: "08:00-22:30", phone: nil),
+        .init(id: "hk-99", brand: .wellcome, name: "惠康超級市場（小西灣藍灣廣場）", district: "東區 柴灣", address: "香港小西灣小西灣道28號藍灣廣場1樓", coordinate: .init(latitude: 22.2662, longitude: 114.2498), openingHours: "07:30-23:00", phone: nil),
+        .init(id: "hk-100", brand: .parknshop, name: "百佳超級市場（香港仔中心）", district: "南區 香港仔", address: "香港仔南寧街6-12號香港仔中心4期", coordinate: .init(latitude: 22.2484, longitude: 114.1558), openingHours: "08:00-22:30", phone: nil),
+        .init(id: "hk-101", brand: .wellcome, name: "惠康超級市場（鴨脷洲利東商場）", district: "南區 鴨脷洲", address: "香港鴨脷洲利東邨利東商場1期", coordinate: .init(latitude: 22.2415, longitude: 114.1563), openingHours: "07:30-22:30", phone: nil),
+        .init(id: "hk-102", brand: .parknshop, name: "TASTE（赤柱廣場）", district: "南區 赤柱", address: "香港赤柱佳美道23號赤柱廣場2樓", coordinate: .init(latitude: 22.2189, longitude: 114.2102), openingHours: "08:30-22:00", phone: nil),
+        // 離島（東涌 / 愉景灣 / 馬灣）
         .init(id: "hk-36", brand: .parknshop, name: "TASTE（東涌東薈城）", district: "離島區 東涌", address: "大嶼山東涌達東路20號東薈城名店倉B1", coordinate: .init(latitude: 22.2896, longitude: 113.9410), openingHours: "08:00-22:30", phone: nil),
         .init(id: "hk-37", brand: .wellcome, name: "惠康超級市場（東涌逸東商場）", district: "離島區 東涌", address: "大嶼山東涌逸東街8號逸東商場地下", coordinate: .init(latitude: 22.2818, longitude: 113.9362), openingHours: "07:30-23:00", phone: nil),
-        .init(id: "hk-38", brand: .parknshop, name: "TASTE（尖沙咀 K11 / iSQUARE）", district: "油尖旺區 尖沙咀", address: "九龍尖沙咀彌敦道63號iSQUARE國際廣場LG層", coordinate: .init(latitude: 22.2966, longitude: 114.1720), openingHours: "08:30-22:30", phone: nil)
+        .init(id: "hk-103", brand: .wellcome, name: "Market Place（愉景灣廣場）", district: "離島區 愉景灣", address: "大嶼山愉景灣愉景廣場C座地下", coordinate: .init(latitude: 22.2974, longitude: 114.0173), openingHours: "08:00-22:00", phone: nil),
+        .init(id: "hk-104", brand: .parknshop, name: "百佳超級市場（馬灣珀麗灣）", district: "荃灣區 馬灣", address: "新界馬灣珀麗路8號珀麗灣商場", coordinate: .init(latitude: 22.3502, longitude: 114.0609), openingHours: "08:00-22:00", phone: nil)
     ]
 
-    private func fetchParknShopStores() async -> [SupermarketStore] {
-        guard let url = URL(string: "https://api.pns.hk/api/v2/pnshk/stores?fields=FULL&pageSize=400&lang=zh_HK") else { return [] }
+    private nonisolated static func fetchParknShopStores() async -> [SupermarketStore] {
+        guard let url = URL(string: "https://api.pns.hk/api/v2/pnshk/stores?fields=FULL&pageSize=500&lang=zh_HK&curr=HKD") else { return [] }
         do {
-            var req = URLRequest(url: url, timeoutInterval: 6.0)
-            req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X)", forHTTPHeaderField: "User-Agent")
-            let (data, _) = try await URLSession.shared.data(for: req)
+            var req = URLRequest(url: url, timeoutInterval: 8.0)
+            req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
+            req.setValue("application/json", forHTTPHeaderField: "Accept")
+            req.setValue("https://www.pns.hk", forHTTPHeaderField: "Origin")
+            req.setValue("https://www.pns.hk/", forHTTPHeaderField: "Referer")
+            let (data, response) = try await URLSession.shared.data(for: req)
+            if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                return []
+            }
             guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let list = root["stores"] as? [[String: Any]] else { return [] }
+
+            var seenIDs = Set<String>()
             return list.compactMap { item in
-                guard let name = item["displayName"] as? String ?? item["name"] as? String,
+                guard let name = (item["displayName"] as? String) ?? (item["name"] as? String),
                       let geo = item["geoPoint"] as? [String: Any],
-                      let lat = geo["latitude"] as? Double,
-                      let lng = geo["longitude"] as? Double else { return nil }
-                let addr = (item["address"] as? [String: Any])?["formattedAddress"] as? String ?? ""
-                let district = (item["address"] as? [String: Any])?["town"] as? String ?? "香港"
+                      let lat = (geo["latitude"] as? NSNumber)?.doubleValue ?? Double("\(geo["latitude"] ?? "")"),
+                      let lng = (geo["longitude"] as? NSNumber)?.doubleValue ?? Double("\(geo["longitude"] ?? "")") else { return nil }
+
+                let storeID = "pns-\(name)-\(String(format: "%.5f,%.5f", lat, lng))"
+                guard seenIDs.insert(storeID).inserted else { return nil }
+
+                let addressDict = item["address"] as? [String: Any]
+                let addr = addressDict?["formattedAddress"] as? String ?? ""
+                let rawDistrict = addressDict?["town"] as? String
+                let district = (rawDistrict?.isEmpty == false ? rawDistrict! : inferHKDistrict(lat: lat, lng: lng))
+
                 return SupermarketStore(
-                    id: "pns-\(name)-\(lat)",
+                    id: storeID,
                     brand: .parknshop,
                     name: name,
                     district: district,
                     address: addr,
                     coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lng),
                     openingHours: nil,
-                    phone: (item["address"] as? [String: Any])?["phone"] as? String
+                    phone: addressDict?["phone"] as? String
                 )
             }
         } catch {
@@ -200,23 +430,36 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
         }
     }
 
-    private func fetchWellcomeStores(endpoint: String) async -> [SupermarketStore] {
+    private nonisolated static func fetchWellcomeStores(endpoint: String) async -> [SupermarketStore] {
         guard let url = URL(string: endpoint) else { return [] }
         do {
-            var req = URLRequest(url: url, timeoutInterval: 6.0)
-            req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X)", forHTTPHeaderField: "User-Agent")
-            let (data, _) = try await URLSession.shared.data(for: req)
+            var req = URLRequest(url: url, timeoutInterval: 8.0)
+            req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
+            req.setValue("application/json", forHTTPHeaderField: "Accept")
+            let (data, response) = try await URLSession.shared.data(for: req)
+            if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                return []
+            }
             guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let list = root["data"] as? [[String: Any]] else { return [] }
+
+            var seenIDs = Set<String>()
             return list.compactMap { item in
-                guard let name = item["storeName"] as? String,
-                      let lat = Double("\(item["latitude"] ?? "")"),
-                      let lng = Double("\(item["longitude"] ?? "")") else { return nil }
+                guard let name = (item["storeName"] as? String) ?? (item["name"] as? String),
+                      let lat = (item["latitude"] as? NSNumber)?.doubleValue ?? Double("\(item["latitude"] ?? "")") ?? Double("\(item["lat"] ?? "")"),
+                      let lng = (item["longitude"] as? NSNumber)?.doubleValue ?? Double("\(item["longitude"] ?? "")") ?? Double("\(item["lng"] ?? "")") else { return nil }
+
+                let storeID = "wlc-\(name)-\(String(format: "%.5f,%.5f", lat, lng))"
+                guard seenIDs.insert(storeID).inserted else { return nil }
+
+                let rawDistrict = item["district"] as? String
+                let district = (rawDistrict?.isEmpty == false ? rawDistrict! : inferHKDistrict(lat: lat, lng: lng))
+
                 return SupermarketStore(
-                    id: "wlc-\(name)-\(lat)",
+                    id: storeID,
                     brand: .wellcome,
                     name: name,
-                    district: (item["district"] as? String) ?? "香港",
+                    district: district,
                     address: (item["address"] as? String) ?? "",
                     coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lng),
                     openingHours: item["openingHours"] as? String,
@@ -228,17 +471,24 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
         }
     }
 
-    @MainActor
     static func openInExternalMaps(store: SupermarketStore) {
         let lat = store.coordinate.latitude
         let lng = store.coordinate.longitude
-        if let googleURL = URL(string: "comgooglemaps://?q=\(lat),\(lng)&center=\(lat),\(lng)"),
+        let encodedName = store.name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "\(lat),\(lng)"
+
+        if let googleURL = URL(string: "comgooglemaps://?q=\(encodedName)&center=\(lat),\(lng)&zoom=17"),
            UIApplication.shared.canOpenURL(googleURL) {
             UIApplication.shared.open(googleURL)
             return
         }
-        let item = MKMapItem(placemark: MKPlacemark(coordinate: store.coordinate))
-        item.name = store.name
-        item.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeWalking])
+
+        let mapItem: MKMapItem
+        if #available(iOS 26.0, *) {
+            mapItem = MKMapItem(location: CLLocation(latitude: lat, longitude: lng), address: nil)
+        } else {
+            mapItem = MKMapItem(placemark: MKPlacemark(coordinate: store.coordinate))
+        }
+        mapItem.name = store.name
+        mapItem.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeWalking])
     }
 }

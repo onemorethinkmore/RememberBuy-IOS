@@ -145,7 +145,9 @@ final class FirestoreService {
             "joinedAt": FieldValue.serverTimestamp()
         ], merge: true)
 
-        return try await listRef.getDocument(as: SharedList.self)
+        var joined = try await listRef.getDocument(as: SharedList.self)
+        joined.id = listRef.documentID
+        return joined
     }
 
     func deleteItem(id: String, userId: String) async throws {
@@ -158,7 +160,7 @@ final class FirestoreService {
         try await db.collection("users").document(userId).collection("lists").document(id).delete()
     }
 
-    func createSharedList(name: String, budget: Double?, user: User) async throws -> SharedList {
+    func createSharedList(name: String, budget: Double?, items: [ShoppingItem] = [], user: User) async throws -> SharedList {
         let db = try requireDB()
         let chars = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
         let inviteCode = String((0..<8).map { _ in chars.randomElement()! })
@@ -187,7 +189,25 @@ final class FirestoreService {
             "role": "owner",
             "joinedAt": FieldValue.serverTimestamp()
         ])
-        return try await listRef.getDocument(as: SharedList.self)
+        for item in items {
+            var itemPayload: [String: Any] = [
+                "userId": user.uid,
+                "listId": listRef.documentID,
+                "name": String(item.name.prefix(100)),
+                "category": String(item.category.prefix(50)),
+                "quantity": min(max(item.quantity, 1), 99999),
+                "isPurchased": item.isPurchased,
+                "createdAt": FieldValue.serverTimestamp(),
+                "updatedAt": FieldValue.serverTimestamp()
+            ]
+            if let unit = item.unit, !unit.isEmpty { itemPayload["unit"] = String(unit.prefix(20)) }
+            if let price = item.price, price >= 0 { itemPayload["price"] = price }
+            if let notes = item.notes, !notes.isEmpty { itemPayload["notes"] = String(notes.prefix(500)) }
+            try await listRef.collection("items").document(item.id ?? UUID().uuidString).setData(itemPayload)
+        }
+        var created = try await listRef.getDocument(as: SharedList.self)
+        created.id = listRef.documentID
+        return created
     }
 
     func fetchSharedLists(userId: String) async throws -> [SharedList] {
@@ -195,7 +215,11 @@ final class FirestoreService {
         let snap = try await db.collection("sharedLists")
             .whereField("memberUids", arrayContains: userId)
             .getDocuments()
-        return snap.documents.compactMap { try? $0.data(as: SharedList.self) }
+        return snap.documents.compactMap { doc in
+            guard var parsed = try? doc.data(as: SharedList.self) else { return nil }
+            parsed.id = doc.documentID
+            return parsed
+        }
     }
 
     func leaveSharedList(listId: String, userId: String) async throws {

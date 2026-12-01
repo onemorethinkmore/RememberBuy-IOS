@@ -15,6 +15,7 @@ struct CloseCancelCapsuleButtonStyle: ButtonStyle {
 
 struct StandardNavDialog<Content: View, FooterActions: View>: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(LocalizationManager.self) private var l10n
     let title: String
     let systemImage: String
     let accentColor: Color
@@ -78,7 +79,7 @@ struct StandardNavDialog<Content: View, FooterActions: View>: View {
                                 .background(RBColor.closeCancelButtonBg, in: Circle())
                         }
                         .frame(minWidth: 48, minHeight: 48)
-                        .accessibilityLabel("關閉")
+                        .accessibilityLabel(l10n.text("關閉", "Close"))
                     }
                     .padding(.horizontal, 18)
                     .padding(.vertical, 10)
@@ -98,7 +99,7 @@ struct StandardNavDialog<Content: View, FooterActions: View>: View {
                     HStack(spacing: 12) {
                         footerActions()
                         Spacer()
-                        Button("關閉", action: onDismiss)
+                        Button(l10n.text("關閉", "Close"), action: onDismiss)
                             .buttonStyle(CloseCancelCapsuleButtonStyle())
                     }
                     .padding(.horizontal, 18)

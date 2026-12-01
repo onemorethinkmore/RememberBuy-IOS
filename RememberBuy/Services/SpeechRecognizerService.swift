@@ -19,61 +19,92 @@ final class SpeechRecognizerService {
     private let audioEngine = AVAudioEngine()
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
+    private var isStoppingIntentionally = false
 
     @MainActor
-    func startListening(localeIdentifier: String = "zh-HK") async throws {
+    func startListening(localeIdentifier: String = "zh-HK") async {
         errorMessage = nil
         let micGranted = await AVAudioApplication.requestRecordPermission()
         guard micGranted else {
-            errorMessage = "請在系統設定允許麥克風權限"
+            errorMessage = "請在 iPhone「設定 → 記住買」允許麥克風權限"
             return
         }
         let authStatus = await withCheckedContinuation { continuation in
             SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
         }
         guard authStatus == .authorized else {
-            errorMessage = "請在系統設定允許語音辨識權限"
+            errorMessage = "請在 iPhone「設定 → 記住買」允許語音辨識權限"
             return
         }
 
         stopListening()
-        let recognizer = SFSpeechRecognizer(locale: Locale(identifier: localeIdentifier))
-        let audioSession = AVAudioSession.sharedInstance()
-        try audioSession.setCategory(.record, mode: .measurement, options: .duckOthers)
-        try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
+        isStoppingIntentionally = false
 
-        request = SFSpeechAudioBufferRecognitionRequest()
-        guard let request else { return }
-        request.shouldReportPartialResults = true
-
-        let inputNode = audioEngine.inputNode
-        let format = inputNode.outputFormat(forBus: 0)
-        inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
-            request.append(buffer)
+        let candidateLocales = [localeIdentifier, "zh-HK", "zh-Hant-HK", "zh-TW", "en-US"]
+        guard let recognizer = candidateLocales.compactMap({ SFSpeechRecognizer(locale: Locale(identifier: $0)) }).first(where: { $0.isAvailable })
+            ?? SFSpeechRecognizer(locale: Locale(identifier: localeIdentifier)) else {
+            errorMessage = "語音辨識尚未就緒，請確認 iPhone 已啟用「設定 → 一般 → 鍵盤 → 啟用聽寫」並保持網絡連線"
+            return
         }
 
-        audioEngine.prepare()
-        try audioEngine.start()
-        isRecording = true
+        do {
+            let audioSession = AVAudioSession.sharedInstance()
+            try audioSession.setCategory(.playAndRecord, mode: .measurement, options: [.duckOthers, .defaultToSpeaker])
+            try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
 
-        recognitionTask = recognizer?.recognitionTask(with: request) { [weak self] result, error in
-            Task { @MainActor in
-                if let result {
-                    self?.transcript = result.bestTranscription.formattedString
-                }
-                if error != nil || (result?.isFinal ?? false) {
-                    self?.stopListening()
+            audioEngine.stop()
+            audioEngine.reset()
+            let inputNode = audioEngine.inputNode
+            inputNode.removeTap(onBus: 0)
+
+            let req = SFSpeechAudioBufferRecognitionRequest()
+            req.shouldReportPartialResults = true
+            self.request = req
+
+            let hwFormat = inputNode.outputFormat(forBus: 0)
+            let tapFormat: AVAudioFormat? = (hwFormat.sampleRate > 0 && hwFormat.channelCount > 0) ? hwFormat : nil
+            inputNode.installTap(onBus: 0, bufferSize: 1024, format: tapFormat) { [weak req] buffer, _ in
+                req?.append(buffer)
+            }
+
+            audioEngine.prepare()
+            try audioEngine.start()
+            isRecording = true
+
+            recognitionTask = recognizer.recognitionTask(with: req) { [weak self] result, error in
+                Task { @MainActor in
+                    guard let self else { return }
+                    if let result {
+                        self.transcript = result.bestTranscription.formattedString
+                    }
+                    if let error {
+                        if !self.isStoppingIntentionally && self.transcript.isEmpty {
+                            self.errorMessage = "語音辨識失敗：\(error.localizedDescription)（請確認已開啟網路與聽寫）"
+                        }
+                        self.stopListening()
+                    } else if result?.isFinal ?? false {
+                        self.stopListening()
+                    }
                 }
             }
+        } catch {
+            errorMessage = "無法啟動語音錄音：\(error.localizedDescription)"
+            stopListening()
         }
     }
 
     func stopListening() {
-        audioEngine.stop()
+        isStoppingIntentionally = true
+        if audioEngine.isRunning {
+            audioEngine.stop()
+        }
         audioEngine.inputNode.removeTap(onBus: 0)
         request?.endAudio()
+        request = nil
         recognitionTask?.cancel()
+        recognitionTask = nil
         isRecording = false
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
     // MARK: - 1:1 VoiceGroceryParser.kt Cantonese/English Quantity & Unit Parser

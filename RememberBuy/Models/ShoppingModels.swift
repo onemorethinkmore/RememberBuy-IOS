@@ -31,7 +31,7 @@ struct ShoppingItem: Identifiable, Codable, Hashable {
 }
 
 struct StorageItem: Identifiable, Codable, Hashable {
-    @DocumentID var id: String?
+    var id: String?
     var userId: String
     var name: String
     var category: String
@@ -43,7 +43,7 @@ struct StorageItem: Identifiable, Codable, Hashable {
 }
 
 struct PriceWatch: Identifiable, Codable, Hashable {
-    @DocumentID var id: String?
+    var id: String?
     var userId: String
     var productName: String
     var searchKeyword: String
@@ -71,7 +71,7 @@ struct PriceWatch: Identifiable, Codable, Hashable {
 }
 
 struct SharedList: Identifiable, Codable, Hashable {
-    @DocumentID var id: String?
+    var id: String?
     var ownerId: String
     var ownerName: String
     var name: String

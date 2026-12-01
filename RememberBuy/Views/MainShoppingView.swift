@@ -177,12 +177,12 @@ struct MainShoppingView: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(RBColor.amberSolid)
-                Text("搜尋篩選：「\(q)」（共 \(vm.activeItems.count) 項）")
+                Text(l10n.text("搜尋篩選：「\(q)」（共 \(vm.activeItems.count) 項）", "Filter: \"\(q)\" (\(vm.activeItems.count) items)"))
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(RBColor.warmIvoryText)
                     .lineLimit(1)
                 Spacer()
-                Button("清除") {
+                Button(l10n.text("清除", "Clear")) {
                     vm.searchQuery = ""
                 }
                 .font(.system(size: 12, weight: .bold))
@@ -369,7 +369,7 @@ struct MainShoppingView: View {
                     if vm.isSignedIn {
                         Button {
                             showMoreMenu = false
-                            vm.isSignedIn = false
+                            vm.signOut()
                         } label: {
                             Label(l10n.text("登出", "Sign Out"), systemImage: "rectangle.portrait.and.arrow.right")
                                 .font(.system(size: 12, weight: .medium))
@@ -428,7 +428,7 @@ struct MainShoppingView: View {
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(.white)
 
-                Text("\(watches.count) 特價")
+                Text(l10n.text("\(watches.count) 特價", "\(watches.count) Deals"))
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 9)
@@ -440,7 +440,7 @@ struct MainShoppingView: View {
                 Button {
                     activeDialog = .priceMonitor
                 } label: {
-                    Text("管理 (\(watches.count))")
+                    Text(l10n.text("管理 (\(watches.count))", "Manage (\(watches.count))"))
                         .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 10)
@@ -466,15 +466,19 @@ struct MainShoppingView: View {
                                     .font(.system(size: 14, weight: .bold))
                                     .foregroundStyle(RBColor.warmIvoryText)
                                     .lineLimit(1)
-                                Text("特價優惠")
+                                Text(watch.hasActivePromo ? l10n.text("特價優惠", "Promo") : l10n.text("追蹤中", "Watching"))
                                     .font(.system(size: 10, weight: .bold))
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 7)
                                     .padding(.vertical, 2)
-                                    .background(RBColor.stampApricot, in: Capsule())
+                                    .background(watch.hasActivePromo ? RBColor.stampApricot : RBColor.oceanBlueSolid, in: Capsule())
                             }
                             if let lowest = watch.lastLowestPrice {
-                                Text("\(watch.lastBestStore ?? "惠康") HK$\(lowest, specifier: "%.1f")")
+                                let rawStore = watch.lastBestStore ?? "惠康"
+                                let storeLabel = l10n.language == .en
+                                    ? (rawStore.contains("百佳") ? "PARKnSHOP" : "Wellcome")
+                                    : rawStore
+                                Text("\(storeLabel) HK$\(lowest, specifier: "%.1f")")
                                     .font(.system(size: 12, weight: .medium))
                                     .foregroundStyle(RBColor.burntTerracotta)
                                     .lineLimit(1)
@@ -487,6 +491,24 @@ struct MainShoppingView: View {
                     }
                     .padding(10)
                     .background(.white, in: RoundedRectangle(cornerRadius: 14))
+                }
+            } else {
+                Button {
+                    activeDialog = .priceMonitor
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "bell.badge")
+                            .font(.system(size: 14))
+                            .foregroundStyle(.white)
+                        Text(l10n.text("尚未設定追蹤商品，點此加入百佳／惠康特價監控", "No tracked items yet — tap to add Price Watch"))
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.95))
+                            .lineLimit(1)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .background(.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 12))
                 }
             }
 
@@ -586,7 +608,9 @@ struct MainShoppingView: View {
             ForEach(ItemFilterMode.allCases, id: \.self) { mode in
                 let active = vm.filterMode == mode
                 let count = mode == .all ? allCount : (mode == .pending ? pendingCount : boughtCount)
-                let title = mode == .all ? "全部" : (mode == .pending ? "待購買" : "已購買")
+                let title = mode == .all
+                    ? l10n.text("全部", "All")
+                    : (mode == .pending ? l10n.text("待購買", "Pending") : l10n.text("已購買", "Bought"))
                 Button {
                     vm.filterMode = mode
                 } label: {
@@ -622,7 +646,7 @@ struct MainShoppingView: View {
                                 Image(systemName: palette.sfSymbol)
                                     .font(.system(size: 11))
                             }
-                            Text(cat)
+                            Text(l10n.category(cat))
                                 .font(.system(size: 12, weight: .bold))
                         }
                         .foregroundStyle(.white)
@@ -641,6 +665,7 @@ struct MainShoppingView: View {
             HStack(spacing: 8) {
                 ForEach(vm.lists) { list in
                     let isSelected = list.id == vm.activeList?.id
+                    let displayName = (l10n.language == .en && (list.name == "日常買餸清單" || list.name == "日常購物")) ? "Daily Groceries" : list.name
                     Button {
                         vm.activeListId = list.id ?? ""
                     } label: {
@@ -648,7 +673,7 @@ struct MainShoppingView: View {
                             if isSelected {
                                 Circle().fill(RBColor.warmIvoryText).frame(width: 7, height: 7)
                             }
-                            Text(list.name)
+                            Text(displayName)
                                 .font(.system(size: 13, weight: .bold))
                         }
                         .foregroundStyle(isSelected ? RBColor.warmIvoryText : .white)
@@ -661,7 +686,7 @@ struct MainShoppingView: View {
                 Button {
                     activeDialog = .newList
                 } label: {
-                    Text("+ 建立新清單")
+                    Text(l10n.text("+ 建立新清單", "+ New List"))
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 14)
@@ -672,7 +697,7 @@ struct MainShoppingView: View {
                 Button {
                     activeDialog = .editList
                 } label: {
-                    Label("編輯清單", systemImage: "pencil")
+                    Label(l10n.text("編輯清單", "Edit"), systemImage: "pencil")
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 14)
@@ -683,7 +708,7 @@ struct MainShoppingView: View {
                 Button {
                     activeDialog = .deleteList
                 } label: {
-                    Label("刪除清單", systemImage: "trash")
+                    Label(l10n.text("刪除清單", "Delete"), systemImage: "trash")
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 14)
@@ -694,7 +719,7 @@ struct MainShoppingView: View {
                 Button {
                     activeDialog = .sharedLists
                 } label: {
-                    Label("多人協力", systemImage: "person.2")
+                    Label(l10n.text("多人協力", "Share"), systemImage: "person.2")
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 14)
@@ -708,6 +733,25 @@ struct MainShoppingView: View {
     // MARK: - CategoryAisleCard Groups
     private var categoryGroupsStack: some View {
         LazyVStack(spacing: 12) {
+            if vm.groupedItems.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "cart.badge.plus")
+                        .font(.system(size: 30))
+                        .foregroundStyle(RBColor.coralCTA)
+                    Text(l10n.text("此清單暫未有購物項目", "No shopping items here yet"))
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(RBColor.warmIvoryText)
+                    Text(l10n.text("可使用上方快速輸入條、語音、掃碼或點右下角「+ 新增」加入項目", "Use quick add, voice, barcode, or tap + Add below"))
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(RBColor.warmSandSubtext)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(24)
+                .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(RBColor.darkWarmBorder, lineWidth: 1))
+            }
+
             ForEach(vm.groupedItems, id: \.category) { group in
                 let palette = CategoryPalette.colors(for: group.category)
                 let isCollapsed = vm.collapsedCategories.contains(group.category)
@@ -724,7 +768,7 @@ struct MainShoppingView: View {
                                 .foregroundStyle(palette.accent)
                                 .frame(width: 30, height: 30)
                                 .background(.white, in: RoundedRectangle(cornerRadius: 9))
-                            Text(group.category)
+                            Text(l10n.category(group.category))
                                 .font(.system(size: 15, weight: .bold))
                                 .foregroundStyle(.white)
                             Spacer()
@@ -766,7 +810,7 @@ struct MainShoppingView: View {
                                         HStack(spacing: 3) {
                                             Image(systemName: palette.sfSymbol)
                                                 .font(.system(size: 10))
-                                            Text(item.category)
+                                            Text(l10n.category(item.category))
                                                 .font(.system(size: 11, weight: .semibold))
                                         }
                                         .foregroundStyle(palette.accent)
@@ -775,7 +819,7 @@ struct MainShoppingView: View {
                                         .background(palette.accent.opacity(0.12), in: Capsule())
                                         .overlay(Capsule().stroke(palette.border, lineWidth: 1))
 
-                                        Text("\(item.quantity) \(item.unit ?? "個")")
+                                        Text("\(item.quantity) \(l10n.unit(item.unit ?? "個"))")
                                             .font(.system(size: 11, weight: .bold))
                                             .foregroundStyle(.white)
                                             .padding(.horizontal, 8)
@@ -898,7 +942,13 @@ struct MainShoppingView: View {
         case .storeMap:
             SupermarketMapDialog { activeDialog = nil }
         case .priceMonitor:
-            PriceMonitorDialog { activeDialog = nil }
+            PriceMonitorDialog(
+                onComparePrice: { kw in
+                    priceCompareInitialKeyword = kw
+                    activeDialog = .priceCompare
+                },
+                onDismiss: { activeDialog = nil }
+            )
         case .sharedLists:
             SharedListsDialog { activeDialog = nil }
         case .presets:
@@ -930,7 +980,17 @@ struct MainShoppingView: View {
                 onDismiss: { activeDialog = nil }
             )
         case .voice:
-            VoiceShoppingDialog { activeDialog = nil }
+            VoiceShoppingDialog(
+                onSearchPrice: { kw in
+                    priceCompareInitialKeyword = kw
+                    activeDialog = .priceCompare
+                },
+                onSearchList: { kw in
+                    vm.searchQuery = kw
+                    activeDialog = nil
+                },
+                onDismiss: { activeDialog = nil }
+            )
         case .newList:
             CreateNewListDialog { name, colorHex, _typeTag, budget in
                 vm.createList(name: name, colorHex: colorHex, budget: budget)
@@ -1163,7 +1223,7 @@ struct MainShoppingView: View {
                                             HStack(spacing: 5) {
                                                 Image(systemName: palette.sfSymbol)
                                                     .font(.system(size: 11))
-                                                Text(cat)
+                                                Text(l10n.category(cat))
                                                     .font(.system(size: 12, weight: .bold))
                                             }
                                             .foregroundStyle(.white)
@@ -1226,7 +1286,7 @@ struct MainShoppingView: View {
                                             Button {
                                                 newItemUnit = unit
                                             } label: {
-                                                Text(unit)
+                                                Text(l10n.unit(unit))
                                                     .font(.system(size: 13, weight: selected ? .bold : .medium))
                                                     .foregroundStyle(selected ? .white : RBColor.warmIvoryText)
                                                     .padding(.horizontal, 14)
@@ -1327,9 +1387,13 @@ struct MainShoppingView: View {
                                     .font(.system(size: 20))
                                     .foregroundStyle(newItemIsPurchased ? .white : RBColor.darkButtonNeutral)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(newItemIsPurchased ? "已購買（方格內已加剔號 ✓）" : "尚未購買（點擊在方格內加剔號）")
+                                    Text(newItemIsPurchased
+                                        ? l10n.text("已購買（方格內已加剔號 ✓）", "Purchased (Checked ✓)")
+                                        : l10n.text("尚未購買（點擊在方格內加剔號）", "Not Purchased (Tap to check)"))
                                         .font(.system(size: 14, weight: .bold))
-                                    Text(newItemIsPurchased ? "商品狀態已標記為已購，金額計入累積支出" : "點擊即可直接標記為已購買")
+                                    Text(newItemIsPurchased
+                                        ? l10n.text("商品狀態已標記為已購，金額計入累積支出", "Marked as purchased and included in total")
+                                        : l10n.text("點擊即可直接標記為已購買", "Tap to mark as purchased"))
                                         .font(.system(size: 12))
                                         .opacity(0.9)
                                 }
