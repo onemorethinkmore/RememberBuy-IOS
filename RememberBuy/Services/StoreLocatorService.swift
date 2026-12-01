@@ -89,7 +89,7 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
 
     private func fetchOverpassHKStores() async -> [SupermarketStore] {
         guard let url = URL(string: "https://overpass-api.de/api/interpreter") else { return [] }
-        let ql = "[out:json][timeout:10];(node[shop=supermarket][name~"百佳|PARKnSHOP|TASTE|FUSION|惠康|Wellcome|Market Place",i](22.15,113.83,22.56,114.44);way[shop=supermarket][name~"百佳|PARKnSHOP|TASTE|FUSION|惠康|Wellcome|Market Place",i](22.15,113.83,22.56,114.44););out center 180;"
+        let ql = #"[out:json][timeout:10];(node[shop=supermarket][name~"百佳|PARKnSHOP|TASTE|FUSION|惠康|Wellcome|Market Place",i](22.15,113.83,22.56,114.44);way[shop=supermarket][name~"百佳|PARKnSHOP|TASTE|FUSION|惠康|Wellcome|Market Place",i](22.15,113.83,22.56,114.44););out center 180;"#
         var req = URLRequest(url: url, timeoutInterval: 8.0)
         req.httpMethod = "POST"
         req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
