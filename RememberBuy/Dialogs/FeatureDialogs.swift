@@ -1,8 +1,97 @@
 import SwiftUI
 import MapKit
 import PhotosUI
-import AVFoundation
 import UniformTypeIdentifiers
+import AVFoundation
+import FirebaseCore
+import GoogleSignIn
+
+// MARK: - Google OAuth Client ID Helper (Prevents "Missing GoogleService-Info.plist clientID" & URL scheme crashes)
+enum GoogleOAuthClientHelper {
+    private static let customClientIDKey = "rb_custom_google_client_id"
+
+    static var savedCustomClientID: String {
+        get { UserDefaults.standard.string(forKey: customClientIDKey) ?? "" }
+        set {
+            let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty {
+                UserDefaults.standard.removeObject(forKey: customClientIDKey)
+            } else {
+                UserDefaults.standard.set(trimmed, forKey: customClientIDKey)
+            }
+        }
+    }
+
+    static func resolveClientID() -> String? {
+        // 1. FirebaseOptions.clientID
+        if let fbClientID = FirebaseApp.app()?.options.clientID?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !fbClientID.isEmpty, !fbClientID.contains("YOUR_") {
+            return fbClientID
+        }
+        // 2. Existing GIDSignIn configuration
+        if let gidClientID = GIDSignIn.sharedInstance.configuration?.clientID.trimmingCharacters(in: .whitespacesAndNewlines),
+           !gidClientID.isEmpty {
+            return gidClientID
+        }
+        // 3. GoogleService-Info.plist in Bundle
+        if let plistPath = Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist"),
+           let dict = NSDictionary(contentsOfFile: plistPath) as? [String: Any],
+           let plistClientID = (dict["CLIENT_ID"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !plistClientID.isEmpty, !plistClientID.contains("YOUR_") {
+            return plistClientID
+        }
+        // 4. Info.plist GIDClientID
+        if let infoClientID = (Bundle.main.object(forInfoDictionaryKey: "GIDClientID") as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !infoClientID.isEmpty {
+            return infoClientID
+        }
+        // 5. Reconstruct from Info.plist CFBundleURLTypes (com.googleusercontent.apps.<id>)
+        for scheme in registeredURLSchemes() {
+            let prefix = "com.googleusercontent.apps."
+            if scheme.lowercased().hasPrefix(prefix) {
+                let suffix = String(scheme.dropFirst(prefix.count))
+                if !suffix.isEmpty {
+                    return "\(suffix).apps.googleusercontent.com"
+                }
+            }
+        }
+        // 6. User-saved Client ID fallback
+        let saved = savedCustomClientID.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !saved.isEmpty {
+            return saved
+        }
+        return nil
+    }
+
+    static func reversedClientID(from clientID: String) -> String {
+        let trimmed = clientID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.contains(".") else { return trimmed }
+        return trimmed.split(separator: ".").reversed().joined(separator: ".")
+    }
+
+    static func registeredURLSchemes() -> [String] {
+        guard let urlTypes = Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]] else {
+            return []
+        }
+        return urlTypes.flatMap { ($0["CFBundleURLSchemes"] as? [String]) ?? [] }
+    }
+
+    static func hasRegisteredReversedScheme(for clientID: String) -> Bool {
+        let expected = reversedClientID(from: clientID).lowercased()
+        return registeredURLSchemes().contains { $0.lowercased() == expected }
+    }
+
+    @MainActor
+    static func applyClientID(_ clientID: String) {
+        let trimmed = clientID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if let options = FirebaseApp.app()?.options,
+           (options.clientID ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            options.clientID = trimmed
+        }
+        GIDSignIn.sharedInstance.configuration = GIDConfiguration(clientID: trimmed)
+    }
+}
 
 // MARK: - 1. StorageInventoryDialog (1:1 Android StorageInventoryDialog.kt)
 struct StorageInventoryDialog: View {
@@ -134,229 +223,229 @@ struct StorageInventoryDialog: View {
                 // Category Filter Capsules
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
-                                    ForEach(categories, id: \.self) { cat in
-                                        let palette = CategoryPalette.colors(for: cat)
-                                        let isSelected = selectedCategory == cat
-                                        Button {
-                                            selectedCategory = cat
-                                        } label: {
-                                            HStack(spacing: 5) {
-                                                if cat != "全部" {
-                                                    Image(systemName: palette.sfSymbol)
-                                                        .font(.system(size: 11))
-                                                }
-                                                Text(l10n.category(cat))
-                                                    .font(.system(size: 13, weight: isSelected ? .bold : .semibold))
-                                            }
-                                            .foregroundStyle(.white)
-                                            .padding(.horizontal, 14)
-                                            .frame(minHeight: 34)
-                                            .background(isSelected ? palette.accent : palette.solidDeep, in: Capsule())
-                                        }
+                        ForEach(categories, id: \.self) { cat in
+                            let palette = CategoryPalette.colors(for: cat)
+                            let isSelected = selectedCategory == cat
+                            Button {
+                                selectedCategory = cat
+                            } label: {
+                                HStack(spacing: 5) {
+                                    if cat != "全部" {
+                                        Image(systemName: palette.sfSymbol)
+                                            .font(.system(size: 11))
                                     }
+                                    Text(l10n.category(cat))
+                                        .font(.system(size: 13, weight: isSelected ? .bold : .semibold))
                                 }
-                            }
-
-                            // Scrollable Body or Empty State
-                            if groupedItems.isEmpty {
-                                Spacer()
-                                VStack(spacing: 10) {
-                                    Image(systemName: isFilteredEmpty ? "magnifyingglass" : "shippingbox.fill")
-                                        .font(.system(size: 28))
-                                        .foregroundStyle(isFilteredEmpty ? Color(hex: "#6B7280") : .white)
-                                        .frame(width: 64, height: 64)
-                                        .background(isFilteredEmpty ? Color(hex: "#E5E7EB") : Color(hex: "#12B5BC"), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-
-                                    Text(isFilteredEmpty ? l10n.text("找不到相符項目", "No matching items") : l10n.text("尚未記錄任何存放物品", "No storage items recorded yet"))
-                                        .font(.system(size: 17, weight: .bold))
-                                        .foregroundStyle(RBColor.warmIvoryText)
-
-                                    Text(l10n.text("點擊下方「新增物品」開始記錄家中存貨數量！", "Tap Add Item below to start tracking home stock!"))
-                                        .font(.system(size: 13))
-                                        .foregroundStyle(RBColor.warmSandSubtext)
-                                        .multilineTextAlignment(.center)
-                                }
-                                .padding(.horizontal, 20)
-                                Spacer()
-                            } else {
-                                ScrollView {
-                                    LazyVStack(spacing: 12) {
-                                        ForEach(groupedItems, id: \.category) { group in
-                                            let palette = CategoryPalette.colors(for: group.category)
-                                            let catQty = group.items.reduce(0) { $0 + $1.quantity }
-
-                                            VStack(spacing: 0) {
-                                                HStack {
-                                                    Image(systemName: palette.sfSymbol)
-                                                        .foregroundStyle(palette.solidDeep)
-                                                        .frame(width: 28, height: 28)
-                                                        .background(.white.opacity(0.95), in: RoundedRectangle(cornerRadius: 8))
-                                                    Text(l10n.category(group.category))
-                                                        .font(.system(size: 15, weight: .bold))
-                                                        .foregroundStyle(.white)
-                                                    Spacer()
-                                                    Text(l10n.text("\(group.items.count) 款 · 共 \(catQty)", "\(group.items.count) items · \(catQty) total"))
-                                                        .font(.system(size: 12, weight: .bold))
-                                                        .foregroundStyle(.white)
-                                                        .padding(.horizontal, 10)
-                                                        .padding(.vertical, 4)
-                                                        .background(.white.opacity(0.22), in: Capsule())
-                                                        .monospacedDigit()
-                                                }
-                                                .padding(.horizontal, 14)
-                                                .padding(.vertical, 10)
-                                                .background(palette.solidDeep)
-
-                                                ForEach(group.items) { item in
-                                                    HStack(spacing: 8) {
-                                                        VStack(alignment: .leading, spacing: 3) {
-                                                            Text(item.name)
-                                                                .font(.system(size: 15, weight: .bold))
-                                                                .foregroundStyle(item.quantity == 0 ? RBColor.warmSandSubtext : RBColor.warmIvoryText)
-                                                                .lineLimit(1)
-                                                            Text("\(l10n.unit(item.unit ?? "個"))\(item.notes.map { " · \($0)" } ?? "")")
-                                                                .font(.system(size: 12))
-                                                                .foregroundStyle(RBColor.warmSandSubtext)
-                                                                .lineLimit(1)
-                                                        }
-                                                        Spacer()
-                                                        HStack(spacing: 5) {
-                                                            Button { vm.adjustStorageQuantity(item, delta: -1) } label: {
-                                                                Image(systemName: "minus")
-                                                                    .font(.system(size: 11, weight: .bold))
-                                                                    .foregroundStyle(RBColor.warmIvoryText)
-                                                                    .frame(width: 26, height: 26)
-                                                                    .background(RBColor.darkButtonNeutral, in: Circle())
-                                                            }
-                                                            Text("\(item.quantity)")
-                                                                .font(.system(size: 14, weight: .heavy))
-                                                                .foregroundStyle(item.quantity == 0 ? RBColor.crimsonSolid : RBColor.warmIvoryText)
-                                                                .monospacedDigit()
-                                                                .frame(minWidth: 18)
-                                                            Button { vm.adjustStorageQuantity(item, delta: 1) } label: {
-                                                                Image(systemName: "plus")
-                                                                    .font(.system(size: 11, weight: .bold))
-                                                                    .foregroundStyle(.white)
-                                                                    .frame(width: 26, height: 26)
-                                                                    .background(palette.accent, in: Circle())
-                                                            }
-                                                        }
-                                                        .padding(3)
-                                                        .background(RBColor.darkCardElevated, in: Capsule())
-
-                                                        Button {
-                                                            vm.moveStorageItemToShoppingList(item)
-                                                        } label: {
-                                                            Image(systemName: "cart.badge.plus")
-                                                                .font(.system(size: 12, weight: .bold))
-                                                                .foregroundStyle(.white)
-                                                                .frame(width: 28, height: 28)
-                                                                .background(RBColor.emeraldSolid, in: Circle())
-                                                        }
-
-                                                        Button {
-                                                            vm.deleteStorageItem(item.id)
-                                                        } label: {
-                                                            Image(systemName: "trash.fill")
-                                                                .font(.system(size: 11, weight: .bold))
-                                                                .foregroundStyle(.white)
-                                                                .frame(width: 28, height: 28)
-                                                                .background(RBColor.crimsonSolid, in: Circle())
-                                                        }
-                                                    }
-                                                    .padding(.horizontal, 12)
-                                                    .padding(.vertical, 10)
-                                                }
-                                            }
-                                            .background(.white, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                                            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(RBColor.darkWarmBorder, lineWidth: 1))
-                                        }
-                                    }
-                                }
-                            }
-
-                            Divider().overlay(RBColor.darkWarmBorder)
-
-                            // Footer Actions (關閉 + 新增物品)
-                            HStack(spacing: 10) {
-                                Button(l10n.text("關閉", "Close")) {
-                                    onDismiss()
-                                }
-                                .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(.white)
-                                .padding(.horizontal, 22)
-                                .frame(minHeight: 48)
-                                .background(RBColor.closeCancelButtonBg, in: Capsule())
-
-                                Button {
-                                    showAddStorageSheet = true
-                                } label: {
-                                    Label(l10n.text("新增物品", "Add Item"), systemImage: "plus")
-                                        .font(.system(size: 15, weight: .bold))
-                                        .foregroundStyle(.white)
-                                        .frame(maxWidth: .infinity, minHeight: 48)
-                                        .background(RBColor.vividRedCTA, in: Capsule())
-                                }
-                            }
-                        }
-                        .padding(16)
-                        .frame(maxWidth: 420, maxHeight: 720)
-                        .background(.white, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(RBColor.darkWarmBorder, lineWidth: 1))
-                        .shadow(color: .black.opacity(0.22), radius: 22, x: 0, y: 10)
-                        .padding(16)
-                        .sheet(isPresented: $showAddStorageSheet) {
-                            NavigationStack {
-                                Form {
-                                    TextField(l10n.text("物品名稱 *", "Item Name *"), text: $draftName)
-                                    Picker(l10n.text("分類", "Category"), selection: $draftCategory) {
-                                        ForEach(categories.filter { $0 != "全部" }, id: \.self) { cat in
-                                            Text(l10n.category(cat)).tag(cat)
-                                        }
-                                    }
-                                    Stepper(l10n.text("數量：\(draftQty)", "Qty: \(draftQty)"), value: $draftQty, in: 0...999)
-                                    TextField(l10n.text("單位（個／瓶／盒）", "Unit (pcs / btl / box)"), text: $draftUnit)
-                                    TextField(l10n.text("存放位置／備註", "Location / Notes"), text: $draftNotes)
-                                }
-                                .navigationTitle(l10n.text("新增存放物品", "Add Storage Item"))
-                                .toolbar {
-                                    ToolbarItem(placement: .cancellationAction) {
-                                        Button(l10n.text("取消", "Cancel")) { showAddStorageSheet = false }
-                                    }
-                                    ToolbarItem(placement: .confirmationAction) {
-                                        Button(l10n.text("儲存", "Save")) {
-                                            let name = draftName.trimmingCharacters(in: .whitespacesAndNewlines)
-                                            guard !name.isEmpty else { return }
-                                            vm.addStorageItem(name: name, category: draftCategory, quantity: draftQty, unit: draftUnit, notes: draftNotes.isEmpty ? nil : draftNotes)
-                                            draftName = ""
-                                            draftNotes = ""
-                                            showAddStorageSheet = false
-                                        }
-                                    }
-                                }
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: 34)
+                                .background(isSelected ? palette.accent : palette.solidDeep, in: Capsule())
                             }
                         }
                     }
-                    .ignoresSafeArea(.keyboard)
                 }
 
-                private func statTile(title: String, value: String, color: Color) -> some View {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(title)
-                            .font(.system(size: 11))
-                            .foregroundStyle(.white.opacity(0.92))
-                            .lineLimit(1)
-                        Text(value)
+                // Scrollable Body or Empty State
+                if groupedItems.isEmpty {
+                    Spacer()
+                    VStack(spacing: 10) {
+                        Image(systemName: isFilteredEmpty ? "magnifyingglass" : "shippingbox.fill")
+                            .font(.system(size: 28))
+                            .foregroundStyle(isFilteredEmpty ? Color(hex: "#6B7280") : .white)
+                            .frame(width: 64, height: 64)
+                            .background(isFilteredEmpty ? Color(hex: "#E5E7EB") : Color(hex: "#12B5BC"), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+
+                        Text(isFilteredEmpty ? l10n.text("找不到相符項目", "No matching items") : l10n.text("尚未記錄任何存放物品", "No storage items recorded yet"))
                             .font(.system(size: 17, weight: .bold))
-                            .foregroundStyle(.white)
-                            .monospacedDigit()
+                            .foregroundStyle(RBColor.warmIvoryText)
+
+                        Text(l10n.text("點擊下方「新增物品」開始記錄家中存貨數量！", "Tap Add Item below to start tracking home stock!"))
+                            .font(.system(size: 13))
+                            .foregroundStyle(RBColor.warmSandSubtext)
+                            .multilineTextAlignment(.center)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                    .background(color, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .padding(.horizontal, 20)
+                    Spacer()
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 12) {
+                            ForEach(groupedItems, id: \.category) { group in
+                                let palette = CategoryPalette.colors(for: group.category)
+                                let catQty = group.items.reduce(0) { $0 + $1.quantity }
+
+                                VStack(spacing: 0) {
+                                    HStack {
+                                        Image(systemName: palette.sfSymbol)
+                                            .foregroundStyle(palette.solidDeep)
+                                            .frame(width: 28, height: 28)
+                                            .background(.white.opacity(0.95), in: RoundedRectangle(cornerRadius: 8))
+                                        Text(l10n.category(group.category))
+                                            .font(.system(size: 15, weight: .bold))
+                                            .foregroundStyle(.white)
+                                        Spacer()
+                                        Text(l10n.text("\(group.items.count) 款 · 共 \(catQty)", "\(group.items.count) items · \(catQty) total"))
+                                            .font(.system(size: 12, weight: .bold))
+                                            .foregroundStyle(.white)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 4)
+                                            .background(.white.opacity(0.22), in: Capsule())
+                                            .monospacedDigit()
+                                    }
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 10)
+                                    .background(palette.solidDeep)
+
+                                    ForEach(group.items) { item in
+                                        HStack(spacing: 8) {
+                                            VStack(alignment: .leading, spacing: 3) {
+                                                Text(item.name)
+                                                    .font(.system(size: 15, weight: .bold))
+                                                    .foregroundStyle(item.quantity == 0 ? RBColor.warmSandSubtext : RBColor.warmIvoryText)
+                                                    .lineLimit(1)
+                                                Text("\(l10n.unit(item.unit ?? "個"))\(item.notes.map { " · \($0)" } ?? "")")
+                                                    .font(.system(size: 12))
+                                                    .foregroundStyle(RBColor.warmSandSubtext)
+                                                    .lineLimit(1)
+                                            }
+                                            Spacer()
+                                            HStack(spacing: 5) {
+                                                Button { vm.adjustStorageQuantity(item, delta: -1) } label: {
+                                                    Image(systemName: "minus")
+                                                        .font(.system(size: 11, weight: .bold))
+                                                        .foregroundStyle(RBColor.warmIvoryText)
+                                                        .frame(width: 26, height: 26)
+                                                        .background(RBColor.darkButtonNeutral, in: Circle())
+                                                }
+                                                Text("\(item.quantity)")
+                                                    .font(.system(size: 14, weight: .heavy))
+                                                    .foregroundStyle(item.quantity == 0 ? RBColor.crimsonSolid : RBColor.warmIvoryText)
+                                                    .monospacedDigit()
+                                                    .frame(minWidth: 18)
+                                                Button { vm.adjustStorageQuantity(item, delta: 1) } label: {
+                                                    Image(systemName: "plus")
+                                                        .font(.system(size: 11, weight: .bold))
+                                                        .foregroundStyle(.white)
+                                                        .frame(width: 26, height: 26)
+                                                        .background(palette.accent, in: Circle())
+                                                }
+                                            }
+                                            .padding(3)
+                                            .background(RBColor.darkCardElevated, in: Capsule())
+
+                                            Button {
+                                                vm.moveStorageItemToShoppingList(item)
+                                            } label: {
+                                                Image(systemName: "cart.badge.plus")
+                                                    .font(.system(size: 12, weight: .bold))
+                                                    .foregroundStyle(.white)
+                                                    .frame(width: 28, height: 28)
+                                                    .background(RBColor.emeraldSolid, in: Circle())
+                                            }
+
+                                            Button {
+                                                vm.deleteStorageItem(item.id)
+                                            } label: {
+                                                Image(systemName: "trash.fill")
+                                                    .font(.system(size: 11, weight: .bold))
+                                                    .foregroundStyle(.white)
+                                                    .frame(width: 28, height: 28)
+                                                    .background(RBColor.crimsonSolid, in: Circle())
+                                            }
+                                        }
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 10)
+                                    }
+                                }
+                                .background(.white, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(RBColor.darkWarmBorder, lineWidth: 1))
+                            }
+                        }
+                    }
+                }
+
+                Divider().overlay(RBColor.darkWarmBorder)
+
+                // Footer Actions (關閉 + 新增物品)
+                HStack(spacing: 10) {
+                    Button(l10n.text("關閉", "Close")) {
+                        onDismiss()
+                    }
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 22)
+                    .frame(minHeight: 48)
+                    .background(RBColor.closeCancelButtonBg, in: Capsule())
+
+                    Button {
+                        showAddStorageSheet = true
+                    } label: {
+                        Label(l10n.text("新增物品", "Add Item"), systemImage: "plus")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .background(RBColor.vividRedCTA, in: Capsule())
+                    }
                 }
             }
+            .padding(16)
+            .frame(maxWidth: 420, maxHeight: 720)
+            .background(.white, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(RBColor.darkWarmBorder, lineWidth: 1))
+            .shadow(color: .black.opacity(0.22), radius: 22, x: 0, y: 10)
+            .padding(16)
+            .sheet(isPresented: $showAddStorageSheet) {
+                NavigationStack {
+                    Form {
+                        TextField(l10n.text("物品名稱 *", "Item Name *"), text: $draftName)
+                        Picker(l10n.text("分類", "Category"), selection: $draftCategory) {
+                            ForEach(categories.filter { $0 != "全部" }, id: \.self) { cat in
+                                Text(l10n.category(cat)).tag(cat)
+                            }
+                        }
+                        Stepper(l10n.text("數量：\(draftQty)", "Qty: \(draftQty)"), value: $draftQty, in: 0...999)
+                        TextField(l10n.text("單位（個／瓶／盒）", "Unit (pcs / btl / box)"), text: $draftUnit)
+                        TextField(l10n.text("存放位置／備註", "Location / Notes"), text: $draftNotes)
+                    }
+                    .navigationTitle(l10n.text("新增存放物品", "Add Storage Item"))
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button(l10n.text("取消", "Cancel")) { showAddStorageSheet = false }
+                        }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button(l10n.text("儲存", "Save")) {
+                                let name = draftName.trimmingCharacters(in: .whitespacesAndNewlines)
+                                guard !name.isEmpty else { return }
+                                vm.addStorageItem(name: name, category: draftCategory, quantity: draftQty, unit: draftUnit, notes: draftNotes.isEmpty ? nil : draftNotes)
+                                draftName = ""
+                                draftNotes = ""
+                                showAddStorageSheet = false
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .ignoresSafeArea(.keyboard)
+    }
+
+    private func statTile(title: String, value: String, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.system(size: 11))
+                .foregroundStyle(.white.opacity(0.92))
+                .lineLimit(1)
+            Text(value)
+                .font(.system(size: 17, weight: .bold))
+                .foregroundStyle(.white)
+                .monospacedDigit()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(color, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+}
 
 // MARK: - 2. SupermarketPriceDialog (1:1 Android SupermarketPriceDialog.kt)
 struct SupermarketProductComparison: Identifiable {
@@ -1081,13 +1170,16 @@ struct SupermarketMapDialog: View {
         .onChange(of: locator.userLocation) { _, loc in
             if shouldCenterOnNextLocation, let loc {
                 shouldCenterOnNextLocation = false
-                if let nearest = filteredStores.first {
+                withAnimation(.easeInOut(duration: 0.3)) {
+                    position = .region(MKCoordinateRegion(center: loc.coordinate, span: MKCoordinateSpan(latitudeDelta: 0.015, longitudeDelta: 0.015)))
+                }
+                if searchQuery.isEmpty, let nearest = filteredStores.first {
                     selectedStore = nearest
                 }
-                withAnimation(.easeInOut(duration: 0.3)) {
-                    position = .region(MKCoordinateRegion(center: loc.coordinate, span: MKCoordinateSpan(latitudeDelta: 0.016, longitudeDelta: 0.016)))
-                }
             }
+        }
+        .onDisappear {
+            locator.stopUpdatingLocation()
         }
         .task {
             locator.requestLocation()
@@ -1228,7 +1320,7 @@ struct SupermarketMapDialog: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
 
-            VStack {
+            VStack(spacing: 6) {
                 HStack {
                     HStack(spacing: 8) {
                         legendDot(color: RBColor.stampIndigo, label: l10n.text("百佳", "PARKnSHOP"))
@@ -1241,21 +1333,48 @@ struct SupermarketMapDialog: View {
                     .overlay(Capsule().stroke(RBColor.darkWarmBorder, lineWidth: 1))
                     Spacer()
                 }
+
+                if let locError = locator.locationError {
+                    HStack(spacing: 6) {
+                        Image(systemName: "location.slash.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(RBColor.crimsonSolid)
+                        Text(locError)
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(RBColor.warmIvoryText)
+                            .lineLimit(2)
+                        Spacer(minLength: 4)
+                        if locator.authorizationStatus == .denied || locator.authorizationStatus == .restricted {
+                            Button(l10n.text("設定", "Settings")) {
+                                if let url = URL(string: UIApplication.openSettingsURLString) {
+                                    UIApplication.shared.open(url)
+                                }
+                            }
+                            .font(.system(size: 10.5, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(RBColor.oceanBlueSolid, in: Capsule())
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(.white.opacity(0.96), in: RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(RBColor.crimsonSolid.opacity(0.45), lineWidth: 1))
+                }
+
                 Spacer()
+
                 HStack {
                     Spacer()
                     Button {
                         shouldCenterOnNextLocation = true
-                        locator.requestLocation()
                         if let loc = locator.userLocation {
-                            shouldCenterOnNextLocation = false
-                            if let nearest = filteredStores.first {
-                                selectedStore = nearest
-                            }
                             withAnimation(.easeInOut(duration: 0.3)) {
-                                position = .region(MKCoordinateRegion(center: loc.coordinate, span: MKCoordinateSpan(latitudeDelta: 0.016, longitudeDelta: 0.016)))
+                                position = .region(MKCoordinateRegion(center: loc.coordinate, span: MKCoordinateSpan(latitudeDelta: 0.015, longitudeDelta: 0.015)))
                             }
                         }
+                        locator.requestLocation()
                     } label: {
                         HStack(spacing: 5) {
                             if locator.isLocating {
@@ -1265,9 +1384,7 @@ struct SupermarketMapDialog: View {
                             } else {
                                 Image(systemName: "location.fill")
                             }
-                            Text(locator.isLocating
-                                ? l10n.text("定位中...", "Locating...")
-                                : l10n.text("我的位置", "My Location"))
+                            Text(locator.isLocating ? l10n.text("定位中...", "Locating...") : l10n.text("我的位置", "My Location"))
                         }
                         .font(.system(size: 11.5, weight: .bold))
                         .foregroundStyle(RBColor.oceanBlueSolid)
@@ -1292,33 +1409,6 @@ struct SupermarketMapDialog: View {
 
     private var detailsAndNearestSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let locError = locator.locationError {
-                HStack(spacing: 8) {
-                    Image(systemName: "location.slash.fill")
-                        .font(.system(size: 13))
-                        .foregroundStyle(RBColor.crimsonSolid)
-                    Text(locError)
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(RBColor.crimsonSolid)
-                    Spacer()
-                    if locator.authorizationStatus == .denied || locator.authorizationStatus == .restricted {
-                        Button(l10n.text("前往設定", "Settings")) {
-                            if let url = URL(string: UIApplication.openSettingsURLString) {
-                                UIApplication.shared.open(url)
-                            }
-                        }
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(RBColor.crimsonSolid, in: Capsule())
-                    }
-                }
-                .padding(10)
-                .background(Color(hex: 0xFFF5F5), in: RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(RBColor.crimsonSolid.opacity(0.35), lineWidth: 1))
-            }
-
             Text(searchQuery.isEmpty
                 ? l10n.text("已載入全港 18 區 \(locator.stores.count) 間百佳／惠康分店（點擊標記或列表切換）", "Loaded \(locator.stores.count) HK branches across 18 districts")
                 : l10n.text("搜尋「\(searchQuery)」共找到 \(filteredStores.count) 間分店", "Found \(filteredStores.count) branches for \"\(searchQuery)\""))
@@ -2092,6 +2182,9 @@ struct SharedListsDialog: View {
     @State private var statusMessage: String? = nil
     @State private var isError = false
     @State private var copiedCode: String? = nil
+    @State private var showClientIDSetup = false
+    @State private var clientIDInput = ""
+    @State private var copiedScheme = false
 
     private var activeSharedMatch: SharedList? {
         guard let active = vm.activeList else { return nil }
@@ -2374,40 +2467,23 @@ struct SharedListsDialog: View {
                                     .padding(.horizontal, 12)
                                     .padding(.vertical, 6)
                                     .background(RBColor.darkButtonNeutral, in: Capsule())
+                                } else {
+                                    Button {
+                                        clientIDInput = GoogleOAuthClientHelper.resolveClientID() ?? ""
+                                        showClientIDSetup.toggle()
+                                    } label: {
+                                        Image(systemName: "gearshape.fill")
+                                            .font(.system(size: 13))
+                                            .foregroundStyle(RBColor.warmSandSubtext)
+                                            .frame(width: 30, height: 30)
+                                            .background(RBColor.darkButtonNeutral, in: Circle())
+                                    }
                                 }
                             }
 
                             if !vm.isSignedIn {
-                                if !vm.hasGooglePlistConfigured {
-                                    Text(!vm.isFirebaseBundled
-                                        ? l10n.text(
-                                            "提示：此建置版本尚未包含 GoogleService-Info.plist（請先放入 RememberBuy/Resources/ 或設定 GitHub Secret GOOGLE_SERVICE_INFO_PLIST_BASE64 後重新編譯）。目前仍可離線建立邀請碼與管理本機清單。",
-                                            "Note: GoogleService-Info.plist is not bundled in this build yet. Add it to RememberBuy/Resources/ (or set GOOGLE_SERVICE_INFO_PLIST_BASE64) and rebuild to enable Google Sign-In."
-                                        )
-                                        : l10n.text(
-                                            "提示：GoogleService-Info.plist 缺少 CLIENT_ID，請在 Firebase Console 啟用 Google 登入後重新下載並建置。",
-                                            "Note: GoogleService-Info.plist is missing CLIENT_ID. Enable Google Sign-In in Firebase Console, re-download the plist, and rebuild."
-                                        ))
-                                        .font(.system(size: 11.5, weight: .medium))
-                                        .foregroundStyle(RBColor.amberSolid)
-                                        .padding(10)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .background(Color(hex: 0xFFFBEB), in: RoundedRectangle(cornerRadius: 12))
-                                }
-
                                 Button {
-                                    Task {
-                                        isWorking = true
-                                        isError = false
-                                        do {
-                                            try await vm.signInWithGoogle()
-                                            statusMessage = l10n.text("Google 登入成功，已同步本機清單與協作名單", "Google sign-in successful, lists synced")
-                                        } catch {
-                                            isError = true
-                                            statusMessage = error.localizedDescription
-                                        }
-                                        isWorking = false
-                                    }
+                                    Task { await performGoogleSignIn() }
                                 } label: {
                                     Label(l10n.text("登入 Google 帳號以啟用跨裝置同步", "Sign in with Google for Cloud Sync"), systemImage: "g.circle.fill")
                                         .font(.system(size: 13, weight: .bold))
@@ -2416,6 +2492,67 @@ struct SharedListsDialog: View {
                                         .background(RBColor.oceanBlueSolid, in: Capsule())
                                 }
                                 .disabled(isWorking)
+
+                                if showClientIDSetup {
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        Text(l10n.text(
+                                            "Google OAuth Client ID 設定（解決 Missing clientID）",
+                                            "Google OAuth Client ID Setup"
+                                        ))
+                                        .font(.system(size: 12, weight: .bold))
+                                        .foregroundStyle(RBColor.warmIvoryText)
+
+                                        Text(l10n.text(
+                                            "請貼上 Firebase Console → Authentication → Google 登入 → Web/iOS SDK 設定內的 Client ID（格式：xxxx.apps.googleusercontent.com），並確認 Info.plist 已加入對應 REVERSED_CLIENT_ID URL Scheme：",
+                                            "Paste your iOS OAuth Client ID (xxxx.apps.googleusercontent.com) and ensure its REVERSED_CLIENT_ID URL scheme is registered in Info.plist:"
+                                        ))
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(RBColor.warmSandSubtext)
+
+                                        TextField("xxxx.apps.googleusercontent.com", text: $clientIDInput)
+                                            .textInputAutocapitalization(.never)
+                                            .autocorrectionDisabled()
+                                            .font(.system(size: 12, design: .monospaced))
+                                            .padding(10)
+                                            .background(.white, in: RoundedRectangle(cornerRadius: 10))
+                                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
+
+                                        let trimmedCID = clientIDInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                                        if !trimmedCID.isEmpty {
+                                            let rev = GoogleOAuthClientHelper.reversedClientID(from: trimmedCID)
+                                            HStack(spacing: 6) {
+                                                Text("URL Scheme: \(rev)")
+                                                    .font(.system(size: 10.5, design: .monospaced))
+                                                    .foregroundStyle(RBColor.warmIvoryText)
+                                                    .lineLimit(1)
+                                                Spacer()
+                                                Button(copiedScheme ? l10n.text("已複製", "Copied") : l10n.text("複製", "Copy")) {
+                                                    UIPasteboard.general.string = rev
+                                                    copiedScheme = true
+                                                }
+                                                .font(.system(size: 10.5, weight: .bold))
+                                                .foregroundStyle(RBColor.oceanBlueSolid)
+                                            }
+                                            .padding(8)
+                                            .background(.white, in: RoundedRectangle(cornerRadius: 8))
+                                        }
+
+                                        Button {
+                                            GoogleOAuthClientHelper.savedCustomClientID = clientIDInput
+                                            Task { await performGoogleSignIn() }
+                                        } label: {
+                                            Text(l10n.text("儲存 Client ID 並登入 Google", "Save Client ID & Sign In"))
+                                                .font(.system(size: 12.5, weight: .bold))
+                                                .foregroundStyle(.white)
+                                                .frame(maxWidth: .infinity, minHeight: 38)
+                                                .background(RBColor.emeraldSolid, in: Capsule())
+                                        }
+                                        .disabled(clientIDInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isWorking)
+                                    }
+                                    .padding(10)
+                                    .background(.white, in: RoundedRectangle(cornerRadius: 12))
+                                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(RBColor.oceanBlueSolid.opacity(0.4), lineWidth: 1))
+                                }
                             }
                         }
                         .padding(14)
@@ -2515,6 +2652,51 @@ struct SharedListsDialog: View {
             .padding(14)
         }
         .ignoresSafeArea(.keyboard)
+    }
+
+    @MainActor
+    private func performGoogleSignIn() async {
+        isWorking = true
+        isError = false
+        defer { isWorking = false }
+
+        guard let resolvedClientID = GoogleOAuthClientHelper.resolveClientID(), !resolvedClientID.isEmpty else {
+            isError = true
+            showClientIDSetup = true
+            statusMessage = l10n.text(
+                "GoogleService-Info.plist 缺少 CLIENT_ID。請於下方貼上 Google OAuth Client ID（或於 Firebase Console 啟用 Google 登入後重新下載 GoogleService-Info.plist）。",
+                "Missing CLIENT_ID in GoogleService-Info.plist. Paste your Google OAuth Client ID below or re-download GoogleService-Info.plist after enabling Google Sign-In in Firebase."
+            )
+            return
+        }
+
+        GoogleOAuthClientHelper.applyClientID(resolvedClientID)
+
+        // Prevent GIDSignIn SDK uncaught exception if REVERSED_CLIENT_ID is not yet in Info.plist CFBundleURLTypes
+        if !GoogleOAuthClientHelper.hasRegisteredReversedScheme(for: resolvedClientID) {
+            let reversed = GoogleOAuthClientHelper.reversedClientID(from: resolvedClientID)
+            isError = true
+            showClientIDSetup = true
+            clientIDInput = resolvedClientID
+            statusMessage = l10n.text(
+                "尚未在 Info.plist 的 URL Schemes 註冊 \(reversed)。請將該字串加入 project.yml / Info.plist 的 CFBundleURLSchemes 後重新編譯。",
+                "Missing URL scheme \(reversed) in Info.plist CFBundleURLTypes. Add it to project.yml / Info.plist and rebuild."
+            )
+            return
+        }
+
+        do {
+            try await vm.signInWithGoogle()
+            showClientIDSetup = false
+            statusMessage = l10n.text("Google 登入成功，已同步本機清單與協作名單", "Google sign-in successful, lists synced")
+        } catch {
+            isError = true
+            let msg = error.localizedDescription
+            if msg.localizedCaseInsensitiveContains("clientID") {
+                showClientIDSetup = true
+            }
+            statusMessage = msg
+        }
     }
 }
 
@@ -3146,7 +3328,7 @@ struct AIImageSearchDialog: View {
                             // 1. Coral Camera Button
                             Button {
                                 errorMessage = nil
-                                openCameraSafely()
+                                startCameraFlow()
                             } label: {
                                 Label(l10n.text("拍照搜尋", "Take Photo to Search"), systemImage: "camera")
                                     .font(.system(size: 15, weight: .bold))
@@ -3244,17 +3426,19 @@ struct AIImageSearchDialog: View {
             .padding(16)
         }
         .ignoresSafeArea(.keyboard)
-        .fullScreenCover(isPresented: $showCameraPicker) {
+        .sheet(isPresented: $showCameraPicker) {
             CameraImagePicker(
                 onImagePicked: { uiImage in
-                    showCameraPicker = false
                     Task { await analyzeImage(uiImage) }
                 },
                 onCancel: {
                     showCameraPicker = false
+                },
+                onError: { err in
+                    showCameraPicker = false
+                    errorMessage = err
                 }
             )
-            .ignoresSafeArea()
         }
         .onChange(of: selectedPhotoItem) { _, item in
             guard let item else { return }
@@ -3278,26 +3462,43 @@ struct AIImageSearchDialog: View {
         }
     }
 
-    private func openCameraSafely() {
-        guard UIImagePickerController.isSourceTypeAvailable(.camera),
-              AVCaptureDevice.default(for: .video) != nil else {
-            errorMessage = l10n.text("此裝置暫無法開啟相機，請使用下方「從相簿上載圖片」或關鍵字搜尋。", "Camera unavailable on this device. Please upload from album or search by keyword.")
+    private func startCameraFlow() {
+        guard Bundle.main.object(forInfoDictionaryKey: "NSCameraUsageDescription") != nil else {
+            errorMessage = l10n.text(
+                "Info.plist 缺少相機權限設定（NSCameraUsageDescription），請重新執行 XcodeGen 或改用「從相簿上載圖片」。",
+                "Missing NSCameraUsageDescription in Info.plist. Please regenerate project or use Upload from Album."
+            )
             return
         }
-        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
+            errorMessage = l10n.text(
+                "此裝置或模擬器未配備可用相機，請改用「從相簿上載圖片」。",
+                "Camera unavailable on this device/simulator. Please use Upload from Album."
+            )
+            return
+        }
+        let status = AVCaptureDevice.authorizationStatus(for: .video)
+        switch status {
         case .authorized:
             showCameraPicker = true
         case .notDetermined:
-            Task { @MainActor in
-                let granted = await AVCaptureDevice.requestAccess(for: .video)
-                if granted {
-                    showCameraPicker = true
-                } else {
-                    errorMessage = l10n.text("未允許相機權限，請前往 iPhone「設定 → 記住買」開啟相機，或改用相簿圖片。", "Camera permission denied. Enable camera in iPhone Settings or upload from album.")
+            AVCaptureDevice.requestAccess(for: .video) { granted in
+                DispatchQueue.main.async {
+                    if granted {
+                        showCameraPicker = true
+                    } else {
+                        errorMessage = l10n.text(
+                            "相機權限未開啟，請前往「設定 → 記住買」開啟相機，或使用「從相簿上載圖片」。",
+                            "Camera permission denied. Enable Camera in Settings or upload from album."
+                        )
+                    }
                 }
             }
         default:
-            errorMessage = l10n.text("相機權限未開啟，請前往 iPhone「設定 → 記住買」開啟相機，或改用「從相簿上載圖片」。", "Camera permission disabled. Enable camera in Settings or upload from album.")
+            errorMessage = l10n.text(
+                "相機權限未開啟，請前往「設定 → 記住買」開啟相機，或使用「從相簿上載圖片」。",
+                "Camera permission denied. Enable Camera in Settings or upload from album."
+            )
         }
     }
 
@@ -3485,26 +3686,12 @@ struct BarcodeScannerDialog: View {
                 Spacer()
 
                 if let cameraErrorMessage {
-                    VStack(spacing: 8) {
-                        Text(cameraErrorMessage)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .multilineTextAlignment(.center)
-                        if AVCaptureDevice.authorizationStatus(for: .video) == .denied || AVCaptureDevice.authorizationStatus(for: .video) == .restricted {
-                            Button(l10n.text("前往設定開啟相機", "Open Settings")) {
-                                if let url = URL(string: UIApplication.openSettingsURLString) {
-                                    UIApplication.shared.open(url)
-                                }
-                            }
-                            .font(.system(size: 11.5, weight: .bold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(RBColor.oceanBlueSolid, in: Capsule())
-                        }
-                    }
-                    .padding(10)
-                    .background(Color.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 12))
+                    Text(cameraErrorMessage)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
+                        .padding(10)
+                        .background(Color.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 12))
                 } else {
                     ZStack {
                         RoundedRectangle(cornerRadius: 12)
