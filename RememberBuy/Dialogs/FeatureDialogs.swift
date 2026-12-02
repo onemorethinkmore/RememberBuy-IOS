@@ -714,7 +714,7 @@ struct SupermarketPriceDialog: View {
             .disabled(isLoading)
 
             HStack(spacing: 8) {
-                if let wURL = URL(string: "https://www.wellcome.com.hk/zh-hant/search?keyword=\(encodedQuery.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")") {
+                if let wURL = URL(string: "https://www.wellcome.com.hk/zh-hant/search?keyword=\(encodedQuery.addingPercentEncoding(withAllowedCharacters: CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&+=#"))) ?? "")") {
                     Link(destination: wURL) {
                         Label(l10n.text("惠康官網搜尋", "Wellcome Site"), systemImage: "arrow.up.right.square")
                             .font(.system(size: 12.5, weight: .bold))
@@ -723,7 +723,7 @@ struct SupermarketPriceDialog: View {
                             .background(RBColor.stampRose, in: Capsule())
                     }
                 }
-                if let pURL = URL(string: "https://www.pns.hk/zh-hk/search?text=\(encodedQuery.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")") {
+                if let pURL = URL(string: "https://www.pns.hk/zh-hk/search?text=\(encodedQuery.addingPercentEncoding(withAllowedCharacters: CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&+=#"))) ?? "")") {
                     Link(destination: pURL) {
                         Label(l10n.text("百佳官網搜尋", "PARKnSHOP Site"), systemImage: "arrow.up.right.square")
                             .font(.system(size: 12.5, weight: .bold))
@@ -2877,7 +2877,7 @@ struct BackupDialog: View {
         let payload = BackupManager.buildPayload(
             lists: vm.lists,
             items: vm.items,
-            userId: "guest_user",
+            userId: (vm.isSignedIn && !vm.currentUserEmail.isEmpty) ? vm.currentUserEmail : "guest_user",
             userEmail: vm.currentUserEmail
         )
         return try? RememberBuyBackupDocument(payload: payload)
@@ -3175,7 +3175,7 @@ struct BackupDialog: View {
                 Button(l10n.text("立即備份至雲端", "Back Up to Drive")) {
                     Task {
                         isCloudBusy = true
-                        let payload = BackupManager.buildPayload(lists: vm.lists, items: vm.items, userId: "guest_user", userEmail: vm.currentUserEmail)
+                        let payload = BackupManager.buildPayload(lists: vm.lists, items: vm.items, userId: (vm.isSignedIn && !vm.currentUserEmail.isEmpty) ? vm.currentUserEmail : "guest_user", userEmail: vm.currentUserEmail)
                         do {
                             try await BackupManager.uploadToGoogleDrive(payload: payload)
                             lastCloudTime = Date().formatted(.dateTime.year().month(.twoDigits).day(.twoDigits).hour().minute())
@@ -3216,8 +3216,11 @@ struct AIImageSearchDialog: View {
 
     @State private var selectedPhotoItem: PhotosPickerItem? = nil
     @State private var showCameraPicker = false
+    @State private var selectedPreviewImage: UIImage? = nil
     @State private var isAnalyzing = false
     @State private var recognizedProduct: AIRecognizedProduct? = nil
+    @State private var editableProductName = ""
+    @State private var editableSearchKeyword = ""
     @State private var tokenCopied = false
     @State private var errorMessage: String? = nil
     @State private var manualKeywordFallback = ""
@@ -3232,7 +3235,7 @@ struct AIImageSearchDialog: View {
 
             VStack(spacing: 0) {
                 // Header
-                HStack(alignment: .top, spacing: 12) {
+                HStack(alignment: .top, spacing: 10) {
                     ZStack {
                         Circle()
                             .fill(RBColor.stampRose)
@@ -3242,10 +3245,10 @@ struct AIImageSearchDialog: View {
                             .foregroundStyle(.white)
                     }
                     Text(l10n.text("拍照或上載圖片搜尋 / AI 辨識", "Photo Search / AI Recognition"))
-                        .font(.system(size: 17, weight: .bold))
+                        .font(.system(size: 16.5, weight: .bold))
                         .foregroundStyle(RBColor.warmIvoryText)
                         .fixedSize(horizontal: false, vertical: true)
-                    Spacer()
+                    Spacer(minLength: 4)
                     Button(action: onDismiss) {
                         Image(systemName: "xmark")
                             .font(.system(size: 14, weight: .bold))
@@ -3268,10 +3271,35 @@ struct AIImageSearchDialog: View {
                         .foregroundStyle(RBColor.warmSandSubtext)
                         .lineSpacing(3)
 
+                        if let preview = selectedPreviewImage {
+                            HStack(spacing: 12) {
+                                Image(uiImage: preview)
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: 64, height: 64)
+                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(RBColor.darkWarmBorder, lineWidth: 1))
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(l10n.text("已選取商品圖片", "Selected Product Photo"))
+                                        .font(.system(size: 13, weight: .bold))
+                                        .foregroundStyle(RBColor.warmIvoryText)
+                                    Text(isAnalyzing
+                                        ? l10n.text("正在分析包裝與商品資訊...", "Analyzing packaging & product details...")
+                                        : l10n.text("可於下方確認名稱並即時比價", "Verify details below to compare prices"))
+                                        .font(.system(size: 11.5))
+                                        .foregroundStyle(RBColor.warmSandSubtext)
+                                }
+                                Spacer()
+                            }
+                            .padding(10)
+                            .background(RBColor.darkCardElevated, in: RoundedRectangle(cornerRadius: 14))
+                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(RBColor.darkCardBorder, lineWidth: 1))
+                        }
+
                         if isAnalyzing {
                             VStack(spacing: 10) {
                                 ProgressView()
-                                Text(l10n.text("正在壓縮圖片 (≤ 1024px) 並透過 AI／條碼辨識...", "Compressing image & identifying product..."))
+                                Text(l10n.text("正在壓縮圖片 (≤ 1024px) 並透過 Gemini AI 辨識商品...", "Compressing image & identifying product with Gemini AI..."))
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundStyle(RBColor.warmIvoryText)
                                     .multilineTextAlignment(.center)
@@ -3281,16 +3309,68 @@ struct AIImageSearchDialog: View {
                             .background(RBColor.darkCardElevated, in: RoundedRectangle(cornerRadius: 16))
                             .overlay(RoundedRectangle(cornerRadius: 16).stroke(RBColor.darkCardBorder, lineWidth: 1))
                         } else if let product = recognizedProduct {
+                            let finalName = editableProductName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                ? product.productName
+                                : editableProductName.trimmingCharacters(in: .whitespacesAndNewlines)
+                            let finalKeyword = editableSearchKeyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                ? finalName
+                                : editableSearchKeyword.trimmingCharacters(in: .whitespacesAndNewlines)
+
                             VStack(alignment: .leading, spacing: 10) {
                                 Text(l10n.text("成功辨識商品", "Product Identified"))
-                                    .font(.system(size: 11, weight: .bold))
+                                    .font(.system(size: 11.5, weight: .bold))
                                     .foregroundStyle(RBColor.emeraldSolid)
-                                Text(product.productName)
-                                    .font(.system(size: 16, weight: .bold))
-                                    .foregroundStyle(RBColor.warmIvoryText)
+
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(l10n.text("商品名稱（可直接修改）", "Product Name (Editable)"))
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(RBColor.warmSandSubtext)
+                                    TextField(l10n.text("商品名稱", "Product Name"), text: $editableProductName)
+                                        .font(.system(size: 14.5, weight: .bold))
+                                        .foregroundStyle(RBColor.warmIvoryText)
+                                        .padding(10)
+                                        .background(.white, in: RoundedRectangle(cornerRadius: 10))
+                                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(RBColor.emeraldSolid.opacity(0.45), lineWidth: 1))
+                                }
+
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(l10n.text("超市比價關鍵字", "Supermarket Search Keyword"))
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(RBColor.warmSandSubtext)
+                                    TextField(l10n.text("比價關鍵字", "Search Keyword"), text: $editableSearchKeyword)
+                                        .font(.system(size: 13.5, weight: .semibold))
+                                        .foregroundStyle(RBColor.warmIvoryText)
+                                        .padding(9)
+                                        .background(.white, in: RoundedRectangle(cornerRadius: 10))
+                                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
+                                }
+
+                                if let alternatives = product.fallbackKeywords?.filter({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }),
+                                   !alternatives.isEmpty {
+                                    ScrollView(.horizontal, showsIndicators: false) {
+                                        HStack(spacing: 6) {
+                                            Text(l10n.text("備選詞：", "Alt:"))
+                                                .font(.system(size: 11, weight: .semibold))
+                                                .foregroundStyle(RBColor.warmSandSubtext)
+                                            ForEach(alternatives, id: \.self) { alt in
+                                                Button {
+                                                    editableSearchKeyword = alt
+                                                } label: {
+                                                    Text(alt)
+                                                        .font(.system(size: 11.5, weight: .semibold))
+                                                        .foregroundStyle(editableSearchKeyword == alt ? .white : RBColor.oceanBlueSolid)
+                                                        .padding(.horizontal, 10)
+                                                        .padding(.vertical, 4)
+                                                        .background(editableSearchKeyword == alt ? RBColor.oceanBlueSolid : RBColor.oceanBlueSolid.opacity(0.12), in: Capsule())
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
                                 HStack(spacing: 8) {
                                     Button {
-                                        onSearchPrice(product.searchKeyword)
+                                        onSearchPrice(finalKeyword)
                                     } label: {
                                         Label(l10n.text("百佳・惠康即時比價", "Compare Prices"), systemImage: "storefront")
                                             .font(.system(size: 13, weight: .bold))
@@ -3300,7 +3380,7 @@ struct AIImageSearchDialog: View {
                                     }
                                     Button {
                                         vm.addItem(
-                                            name: product.productName,
+                                            name: finalName,
                                             category: product.suggestedCategory,
                                             unit: product.suggestedUnit,
                                             notes: l10n.text("[AI 圖片辨識]", "[AI Photo Scan]")
@@ -3316,6 +3396,9 @@ struct AIImageSearchDialog: View {
                                 }
                                 Button(l10n.text("重新拍照 / 選擇其他圖片", "Retake / Choose Another Photo")) {
                                     recognizedProduct = nil
+                                    selectedPreviewImage = nil
+                                    editableProductName = ""
+                                    editableSearchKeyword = ""
                                     errorMessage = nil
                                 }
                                 .font(.system(size: 12.5, weight: .semibold))
@@ -3426,7 +3509,7 @@ struct AIImageSearchDialog: View {
             .padding(16)
         }
         .ignoresSafeArea(.keyboard)
-        .sheet(isPresented: $showCameraPicker) {
+        .fullScreenCover(isPresented: $showCameraPicker) {
             CameraImagePicker(
                 onImagePicked: { uiImage in
                     Task { await analyzeImage(uiImage) }
@@ -3439,6 +3522,7 @@ struct AIImageSearchDialog: View {
                     errorMessage = err
                 }
             )
+            .ignoresSafeArea()
         }
         .onChange(of: selectedPhotoItem) { _, item in
             guard let item else { return }
@@ -3504,6 +3588,7 @@ struct AIImageSearchDialog: View {
 
     @MainActor
     private func analyzeImage(_ uiImage: UIImage) async {
+        selectedPreviewImage = BarcodeAndAIService.downscaleForUI(uiImage, maxDimension: 320)
         isAnalyzing = true
         errorMessage = nil
         defer { isAnalyzing = false }
@@ -3512,23 +3597,16 @@ struct AIImageSearchDialog: View {
             let recognized = try await BarcodeAndAIService.recognizeProduct(from: uiImage)
             if recognized.isRecognizable {
                 recognizedProduct = recognized
+                editableProductName = recognized.productName
+                editableSearchKeyword = recognized.searchKeyword
             } else {
-                errorMessage = l10n.text("圖片較難辨識商品，建議靠近正面拍攝或改用上方條碼／關鍵字搜尋", "Image unclear. Try a clearer photo or search by keyword.")
+                errorMessage = l10n.text(
+                    "圖片未能辨識為超市商品（請確保拍攝清晰的食物、飲品或日用品包裝），或使用下方關鍵字搜尋。",
+                    "Image not recognized as a grocery/supermarket product. Please capture clear product packaging or search by keyword below."
+                )
             }
         } catch {
-            if let barcode = await BarcodeAndAIService.detectBarcode(in: uiImage),
-               let apiName = await BarcodeAndAIService.lookupBarcode(barcode) {
-                recognizedProduct = AIRecognizedProduct(
-                    isRecognizable: true,
-                    productName: apiName,
-                    searchKeyword: apiName,
-                    fallbackKeywords: nil,
-                    suggestedCategory: "其他",
-                    suggestedUnit: "個"
-                )
-            } else {
-                errorMessage = error.localizedDescription
-            }
+            errorMessage = error.localizedDescription
         }
     }
 }

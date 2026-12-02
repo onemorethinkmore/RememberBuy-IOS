@@ -6,10 +6,13 @@ import BackgroundTasks
 
 final class RememberBuyAppCheckFactory: NSObject, AppCheckProviderFactory {
     func createProvider(with app: FirebaseApp) -> AppCheckProvider? {
-        #if targetEnvironment(simulator)
+        #if DEBUG || targetEnvironment(simulator)
         return AppCheckDebugProvider(app: app)
         #else
-        return nil
+        if #available(iOS 14.0, *) {
+            return AppAttestProvider(app: app)
+        }
+        return DeviceCheckProvider(app: app)
         #endif
     }
 }
@@ -21,10 +24,13 @@ struct RememberBuyApp: App {
 
     init() {
         if Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist") != nil {
-            #if targetEnvironment(simulator)
             AppCheck.setAppCheckProviderFactory(RememberBuyAppCheckFactory())
-            #endif
-            FirebaseApp.configure()
+            if FirebaseApp.app() == nil {
+                FirebaseApp.configure()
+            }
+        }
+        if let clientID = GoogleOAuthClientHelper.resolveClientID() {
+            GoogleOAuthClientHelper.applyClientID(clientID)
         }
         BackupManager.registerBackgroundTask()
     }

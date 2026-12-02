@@ -118,6 +118,8 @@ enum BarcodeAndAIService {
         """
 
         var lastError: Error?
+        let resolvedAPIKey = resolveGeminiAPIKey()
+
         if let app = FirebaseApp.app(),
            let apiKey = app.options.apiKey, !apiKey.isEmpty, !apiKey.contains("YOUR_"),
            let projectID = app.options.projectID, !projectID.isEmpty {
@@ -125,26 +127,40 @@ enum BarcodeAndAIService {
             let attempts = ["gemini-2.5-flash-lite", "gemini-2.5-flash"]
             let config = GenerationConfig(
                 temperature: 0.1,
-                maxOutputTokens: 260,
+                maxOutputTokens: 1024,
                 responseMIMEType: "application/json"
             )
             for modelName in attempts {
                 do {
                     let model = ai.generativeModel(modelName: modelName, generationConfig: config)
                     let response = try await model.generateContent(resized, prompt)
-                    if let raw = response.text, let decoded = decodeAIJSON(raw),
-                       !decoded.searchKeyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        return decoded
+                    if let raw = response.text, let decoded = decodeAIJSON(raw) {
+                        if !decoded.isRecognizable {
+                            return decoded
+                        }
+                        if !decoded.searchKeyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            return decoded
+                        }
                     }
                 } catch {
                     lastError = error
                 }
             }
+        }
 
-            // Fallback 1: Direct Gemini REST via GoogleService-Info API key (bypasses sideload AppCheck failure)
-            if let direct = try? await recognizeViaGeminiREST(image: resized, prompt: prompt, apiKey: apiKey),
-               !direct.searchKeyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                return direct
+        // Fallback 1: Direct Gemini REST via GoogleService-Info API key (bypasses sideload AppCheck failure)
+        if let apiKey = resolvedAPIKey {
+            do {
+                if let direct = try await recognizeViaGeminiREST(image: resized, prompt: prompt, apiKey: apiKey) {
+                    if !direct.isRecognizable {
+                        return direct
+                    }
+                    if !direct.searchKeyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        return direct
+                    }
+                }
+            } catch {
+                lastError = error
             }
         }
 
@@ -180,20 +196,37 @@ enum BarcodeAndAIService {
         )
     }
 
+    private static func resolveGeminiAPIKey() -> String? {
+        if let fbKey = FirebaseApp.app()?.options.apiKey?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !fbKey.isEmpty, !fbKey.contains("YOUR_") {
+            return fbKey
+        }
+        if let plistPath = Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist"),
+           let dict = NSDictionary(contentsOfFile: plistPath) as? [String: Any],
+           let plistKey = (dict["API_KEY"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !plistKey.isEmpty, !plistKey.contains("YOUR_") {
+            return plistKey
+        }
+        return nil
+    }
+
     private static func decodeAIJSON(_ raw: String) -> AIRecognizedProduct? {
-        let cleaned = raw
+        var cleaned = raw
             .replacingOccurrences(of: "```json", with: "")
             .replacingOccurrences(of: "```", with: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
+        if let start = cleaned.firstIndex(of: "{"),
+           let end = cleaned.lastIndex(of: "}"),
+           start <= end {
+            cleaned = String(cleaned[start...end])
+        }
         guard let data = cleaned.data(using: .utf8) else { return nil }
         return try? JSONDecoder().decode(AIRecognizedProduct.self, from: data)
     }
 
     private static func recognizeViaGeminiREST(image: UIImage, prompt: String, apiKey: String) async throws -> AIRecognizedProduct? {
-        guard let jpegData = image.jpegData(compressionQuality: 0.78),
-              let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=\(apiKey)") else {
-            return nil
-        }
+        guard let jpegData = image.jpegData(compressionQuality: 0.8) else { return nil }
+        let models = ["gemini-2.5-flash-lite", "gemini-2.5-flash"]
         let body: [String: Any] = [
             "contents": [[
                 "parts": [
@@ -203,22 +236,58 @@ enum BarcodeAndAIService {
             ]],
             "generationConfig": [
                 "temperature": 0.1,
-                "maxOutputTokens": 260,
-                "responseMimeType": "application/json"
+                "maxOutputTokens": 1024,
+                "responseMimeType": "application/json",
+                "thinkingConfig": ["thinkingBudget": 0]
             ]
         ]
-        var req = URLRequest(url: url, timeoutInterval: 12.0)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let (data, response) = try await URLSession.shared.data(for: req)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let candidates = root["candidates"] as? [[String: Any]],
-              let content = candidates.first?["content"] as? [String: Any],
-              let parts = content["parts"] as? [[String: Any]],
-              let text = parts.first?["text"] as? String else { return nil }
-        return decodeAIJSON(text)
+        let serializedBody = try JSONSerialization.data(withJSONObject: body)
+        var lastRESTError: Error?
+
+        for modelName in models {
+            guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(modelName):generateContent?key=\(apiKey)") else {
+                continue
+            }
+            var req = URLRequest(url: url, timeoutInterval: 15.0)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            if let bundleId = Bundle.main.bundleIdentifier, !bundleId.isEmpty {
+                req.setValue(bundleId, forHTTPHeaderField: "X-Ios-Bundle-Identifier")
+            }
+            req.httpBody = serializedBody
+
+            do {
+                let (data, response) = try await URLSession.shared.data(for: req)
+                guard let http = response as? HTTPURLResponse else { continue }
+                if !(200..<300).contains(http.statusCode) {
+                    if let errRoot = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                       let errDict = errRoot["error"] as? [String: Any],
+                       let msg = errDict["message"] as? String {
+                        lastRESTError = NSError(
+                            domain: "RememberBuyGeminiREST",
+                            code: http.statusCode,
+                            userInfo: [NSLocalizedDescriptionKey: msg]
+                        )
+                    }
+                    continue
+                }
+                if let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let candidates = root["candidates"] as? [[String: Any]],
+                   let content = candidates.first?["content"] as? [String: Any],
+                   let parts = content["parts"] as? [[String: Any]],
+                   let text = parts.compactMap({ $0["text"] as? String }).first(where: { !$0.isEmpty }),
+                   let decoded = decodeAIJSON(text) {
+                    return decoded
+                }
+            } catch {
+                lastRESTError = error
+            }
+        }
+
+        if let lastRESTError {
+            throw lastRESTError
+        }
+        return nil
     }
 
     static func downscaleForUI(_ image: UIImage, maxDimension: CGFloat = 1280) -> UIImage {
@@ -275,9 +344,14 @@ struct CameraImagePicker: UIViewControllerRepresentable {
             return picker
         }
 
-        // Fallback to photoLibrary only if NSPhotoLibraryUsageDescription is present; otherwise return a safe placeholder VC and report error instead of crashing
+        // Only fallback to photoLibrary when camera hardware is unavailable (e.g. simulator), never when user explicitly denied camera permission
         let hasPhotoUsageDesc = Bundle.main.object(forInfoDictionaryKey: "NSPhotoLibraryUsageDescription") != nil
-        if hasPhotoUsageDesc && UIImagePickerController.isSourceTypeAvailable(.photoLibrary) {
+        if hasCameraUsageDesc
+            && authStatus != .denied
+            && authStatus != .restricted
+            && !UIImagePickerController.isSourceTypeAvailable(.camera)
+            && hasPhotoUsageDesc
+            && UIImagePickerController.isSourceTypeAvailable(.photoLibrary) {
             let picker = UIImagePickerController()
             picker.sourceType = .photoLibrary
             picker.allowsEditing = false
@@ -360,6 +434,7 @@ struct BarcodeScannerPreview: UIViewControllerRepresentable {
         private var previewLayer: AVCaptureVideoPreviewLayer?
         private var hasEmitted = false
         private var isConfigured = false
+        private var desiredTorchEnabled = false
 
         override func viewDidLoad() {
             super.viewDidLoad()
@@ -376,6 +451,7 @@ struct BarcodeScannerPreview: UIViewControllerRepresentable {
             super.viewWillDisappear(animated)
             sessionQueue.async { [weak self] in
                 guard let self else { return }
+                Self.applyTorchOnDevice(enabled: false)
                 if self.session.isRunning {
                     self.session.stopRunning()
                 }
@@ -447,6 +523,7 @@ struct BarcodeScannerPreview: UIViewControllerRepresentable {
                 if !self.session.isRunning {
                     self.session.startRunning()
                 }
+                Self.applyTorchOnDevice(enabled: self.desiredTorchEnabled)
             }
         }
 
@@ -461,21 +538,27 @@ struct BarcodeScannerPreview: UIViewControllerRepresentable {
                 if !self.session.isRunning {
                     self.session.startRunning()
                 }
+                Self.applyTorchOnDevice(enabled: self.desiredTorchEnabled)
             }
         }
 
         func setTorch(enabled: Bool) {
-            sessionQueue.async {
-                guard let device = AVCaptureDevice.default(for: .video),
-                      device.hasTorch,
-                      device.isTorchAvailable else { return }
-                do {
-                    try device.lockForConfiguration()
-                    device.torchMode = enabled ? .on : .off
-                    device.unlockForConfiguration()
-                } catch {
-                    // Ignore torch errors on unsupported states
-                }
+            sessionQueue.async { [weak self] in
+                self?.desiredTorchEnabled = enabled
+                Self.applyTorchOnDevice(enabled: enabled)
+            }
+        }
+
+        private static func applyTorchOnDevice(enabled: Bool) {
+            guard let device = AVCaptureDevice.default(for: .video),
+                  device.hasTorch,
+                  device.isTorchAvailable else { return }
+            do {
+                try device.lockForConfiguration()
+                device.torchMode = enabled ? .on : .off
+                device.unlockForConfiguration()
+            } catch {
+                // Ignore torch errors on unsupported states
             }
         }
 
@@ -486,6 +569,7 @@ struct BarcodeScannerPreview: UIViewControllerRepresentable {
             hasEmitted = true
             sessionQueue.async { [weak self] in
                 guard let self else { return }
+                Self.applyTorchOnDevice(enabled: false)
                 if self.session.isRunning {
                     self.session.stopRunning()
                 }
