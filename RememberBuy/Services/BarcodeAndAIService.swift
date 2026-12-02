@@ -155,7 +155,7 @@ enum BarcodeAndAIService {
 
         let prompt = toChinese
             ? "將以下香港超市條碼商品名稱翻譯成簡潔自然的香港繁體中文商品名稱（保留品牌、品名及容量／規格，例如「LKK's PREMIUM DARK SOY SAUCE 500ml」轉成「李錦記 特級老抽 500ml」）。只輸出商品名稱本身，不要任何解釋。條碼：\(barcode)，原名：\(name)"
-            : "Translate the following Hong Kong supermarket product name into concise, natural English (keep brand, product name, and size/volume, e.g. 「李錦記 特級老抽 500ml」 -> "Lee Kum Kee Premium Dark Soy Sauce 500ml"). Output ONLY the product name with no explanation. Barcode: \(barcode), Original: \(name)"
+            : "Translate the following Hong Kong supermarket product name into concise, natural English (keep brand, product name, and size/volume, e.g. '李錦記 特級老抽 500ml' -> 'Lee Kum Kee Premium Dark Soy Sauce 500ml'). Output ONLY the product name with no explanation. Barcode: \(barcode), Original: \(name)"
 
         let body: [String: Any] = [
             "contents": [[
