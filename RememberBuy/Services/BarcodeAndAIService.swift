@@ -75,8 +75,27 @@ enum BarcodeAndAIService {
             codeCandidates.append(String(cleanCode.dropFirst()))
         }
 
-        let zhKeys = ["product_name_zh_hk", "product_name_zh_tw", "product_name_zh", "generic_name_zh_hk", "generic_name_zh", "product_name", "product_name_en"]
-        let enKeys = ["product_name_en", "generic_name_en", "product_name", "product_name_zh_hk", "product_name_zh_tw", "product_name_zh"]
+        let zhKeys = [
+            "product_name_zh_hk",
+            "product_name_zh_tw",
+            "product_name_zh-hant",
+            "product_name_zh",
+            "product_name_yue",
+            "generic_name_zh_hk",
+            "generic_name_zh_tw",
+            "generic_name_zh",
+            "product_name",
+            "product_name_en"
+        ]
+        let enKeys = [
+            "product_name_en",
+            "generic_name_en",
+            "product_name",
+            "product_name_zh_hk",
+            "product_name_zh_tw",
+            "product_name_zh-hant",
+            "product_name_zh"
+        ]
         let fieldOrder = preferChinese ? zhKeys : enKeys
 
         for candidateCode in codeCandidates {
@@ -96,7 +115,16 @@ enum BarcodeAndAIService {
                     let pickedName = fieldOrder
                         .compactMap { (product[$0] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) }
                         .first { !$0.isEmpty }
-                    if let name = pickedName {
+                    if var name = pickedName {
+                        if let rawBrands = product["brands"] as? String {
+                            let primaryBrand = rawBrands
+                                .split(separator: ",")
+                                .first?
+                                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                            if !primaryBrand.isEmpty && !name.localizedCaseInsensitiveContains(primaryBrand) {
+                                name = "\(primaryBrand) \(name)"
+                            }
+                        }
                         let qty = (product["quantity"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                         let full = (!qty.isEmpty && !name.lowercased().contains(qty.lowercased())) ? "\(name) \(qty)" : name
                         return await localizeProductName(full, barcode: cleanCode, preferChinese: preferChinese)
@@ -123,7 +151,9 @@ enum BarcodeAndAIService {
     }
 
     private static func containsCJK(_ text: String) -> Bool {
-        text.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
+        text.unicodeScalars.contains { scalar in
+            (0x4E00...0x9FFF).contains(scalar.value) || (0x3400...0x4DBF).contains(scalar.value)
+        }
     }
 
     private static func localizeProductName(_ rawName: String, barcode: String, preferChinese: Bool) async -> String {
@@ -148,8 +178,7 @@ enum BarcodeAndAIService {
 
     private static func translateProductNameWithGemini(_ name: String, barcode: String, toChinese: Bool) async -> String? {
         guard let app = FirebaseApp.app(),
-              let apiKey = app.options.apiKey, !apiKey.isEmpty, !apiKey.contains("YOUR_"),
-              let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=\(apiKey)") else {
+              let apiKey = app.options.apiKey, !apiKey.isEmpty, !apiKey.contains("YOUR_") else {
             return nil
         }
 
@@ -168,30 +197,38 @@ enum BarcodeAndAIService {
             ]
         ]
 
-        var req = URLRequest(url: url, timeoutInterval: 5.0)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if let bundleId = Bundle.main.bundleIdentifier, !bundleId.isEmpty {
-            req.setValue(bundleId, forHTTPHeaderField: "X-Ios-Bundle-Identifier")
-        }
         guard let httpBody = try? JSONSerialization.data(withJSONObject: body) else { return nil }
-        req.httpBody = httpBody
 
-        guard let (data, response) = try? await URLSession.shared.data(for: req),
-              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let candidates = root["candidates"] as? [[String: Any]],
-              let content = candidates.first?["content"] as? [String: Any],
-              let parts = content["parts"] as? [[String: Any]],
-              let text = parts.compactMap({ $0["text"] as? String }).first else {
-            return nil
+        for modelName in ["gemini-2.5-flash-lite", "gemini-2.5-flash"] {
+            guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(modelName):generateContent?key=\(apiKey)") else {
+                continue
+            }
+            var req = URLRequest(url: url, timeoutInterval: 5.0)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            if let bundleId = Bundle.main.bundleIdentifier, !bundleId.isEmpty {
+                req.setValue(bundleId, forHTTPHeaderField: "X-Ios-Bundle-Identifier")
+            }
+            req.httpBody = httpBody
+
+            if let (data, response) = try? await URLSession.shared.data(for: req),
+               let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let candidates = root["candidates"] as? [[String: Any]],
+               let content = candidates.first?["content"] as? [String: Any],
+               let parts = content["parts"] as? [[String: Any]],
+               let text = parts.compactMap({ $0["text"] as? String }).first {
+                let cleaned = text
+                    .replacingOccurrences(of: """, with: "")
+                    .components(separatedBy: .newlines)
+                    .first?
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if let cleaned, !cleaned.isEmpty {
+                    return cleaned
+                }
+            }
         }
-
-        return text
-            .replacingOccurrences(of: "\"", with: "")
-            .components(separatedBy: .newlines)
-            .first?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return nil
     }
 
     private static func translateProductNameLocally(_ rawName: String, toChinese: Bool) -> String {
@@ -202,15 +239,20 @@ enum BarcodeAndAIService {
             ("Premium Dark Soy Sauce", "特級老抽"),
             ("Selected Dark Soy Sauce", "精選老抽"),
             ("Dark Soy Sauce", "老抽"),
+            ("Premium Light Soy Sauce", "特鮮生抽"),
             ("Premium Soy Sauce", "特鮮生抽"),
             ("Selected Light Soy Sauce", "精選生抽"),
+            ("First Draw Soy Sauce", "頭抽"),
             ("Light Soy Sauce", "生抽"),
             ("Soy Sauce", "豉油"),
             ("Oyster Sauce", "蠔油"),
             ("Sesame Oil", "麻油"),
             ("Peanut Oil", "花生油"),
+            ("Corn Oil", "粟米油"),
+            ("Canola Oil", "芥花籽油"),
             ("Cooking Oil", "煮食油"),
             ("Olive Oil", "橄欖油"),
+            ("Chili Sauce", "辣椒醬"),
             ("Chili Oil", "辣椒油"),
             ("Kikkoman", "萬字"),
             ("Amoy", "淘大"),
@@ -218,10 +260,12 @@ enum BarcodeAndAIService {
             ("Knorr", "家樂牌"),
             ("Swanson", "史雲生"),
             ("Chicken Broth", "清雞湯"),
+            ("Chicken Powder", "雞粉"),
             ("Vitasoy", "維他奶"),
             ("Vita", "維他"),
             ("Lemon Tea", "檸檬茶"),
             ("Green Tea", "綠茶"),
+            ("Oolong Tea", "烏龍茶"),
             ("Milk Tea", "奶茶"),
             ("Coca-Cola", "可口可樂"),
             ("Pepsi", "百事可樂"),
@@ -276,9 +320,24 @@ enum BarcodeAndAIService {
             return result.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
         } else {
+            let unitPairs: [(zh: String, en: String)] = [
+                ("毫升", "ml"),
+                ("公升", "L"),
+                ("公斤", "kg"),
+                ("克", "g"),
+                ("包裝", "-Pack"),
+                ("罐裝", "-Can"),
+                ("支裝", "-Bottle"),
+                ("盒裝", "-Box")
+            ]
             for pair in pairs.sorted(by: { $0.zh.count > $1.zh.count }) {
                 if result.contains(pair.zh) {
                     result = result.replacingOccurrences(of: pair.zh, with: " \(pair.en) ")
+                }
+            }
+            for u in unitPairs {
+                if result.contains(u.zh) {
+                    result = result.replacingOccurrences(of: u.zh, with: u.en)
                 }
             }
             return result.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
@@ -434,7 +493,9 @@ enum BarcodeAndAIService {
             lastError = NSError(
                 domain: "RememberBuyAI",
                 code: -14,
-                userInfo: [NSLocalizedDescriptionKey: "App 尚未載入 GoogleService-Info.plist，請確認已將設定檔打包進 Resources。"]
+                userInfo: [NSLocalizedDescriptionKey: preferChinese
+                    ? "App 尚未載入 GoogleService-Info.plist，請確認已將設定檔打包進 Resources。"
+                    : "GoogleService-Info.plist is not loaded. Ensure it is bundled in Resources."]
             )
         }
 
@@ -450,8 +511,12 @@ enum BarcodeAndAIService {
                 fallbackKeywords: [barcode],
                 suggestedCategory: "其他",
                 suggestedUnit: "個",
-                recognitionSource: "條碼資料庫",
-                diagnosticNote: aiFailureReason.map { "Gemini AI 暫時無法連線（\($0)），已改用圖片條碼辨識。" }
+                recognitionSource: preferChinese ? "條碼資料庫" : "Barcode Database",
+                diagnosticNote: aiFailureReason.map {
+                    preferChinese
+                        ? "Gemini AI 暫時無法連線（\($0)），已改用圖片條碼辨識。"
+                        : "Gemini AI unavailable (\($0)); identified via barcode lookup."
+                }
             )
         }
 
@@ -464,15 +529,21 @@ enum BarcodeAndAIService {
                 fallbackKeywords: nil,
                 suggestedCategory: "其他",
                 suggestedUnit: "個",
-                recognitionSource: "本機文字辨識（備援）",
-                diagnosticNote: aiFailureReason.map { "Gemini AI 辨識未成功（\($0)），目前僅為本機包裝文字擷取結果，建議核對或手動修改搜尋詞。" }
+                recognitionSource: preferChinese ? "本機文字辨識（備援）" : "On-Device OCR (Fallback)",
+                diagnosticNote: aiFailureReason.map {
+                    preferChinese
+                        ? "Gemini AI 辨識未成功（\($0)），目前僅為本機包裝文字擷取結果，建議核對或手動修改搜尋詞。"
+                        : "Gemini AI failed (\($0)). Showing on-device packaging text; please review or edit the search keyword."
+                }
             )
         }
 
         throw lastError ?? NSError(
             domain: "RememberBuyAI",
             code: -10,
-            userInfo: [NSLocalizedDescriptionKey: "未能透過 AI 或圖片文字辨識商品，請靠近正面拍攝包裝或直接使用下方商品搜尋。"]
+            userInfo: [NSLocalizedDescriptionKey: preferChinese
+                ? "未能透過 AI 或圖片文字辨識商品，請靠近正面拍攝包裝或直接使用下方商品搜尋。"
+                : "Could not identify product via AI or packaging text. Please shoot closer to the front label or search manually below."]
         )
     }
 
@@ -569,7 +640,8 @@ enum BarcodeAndAIService {
                     lastError = NSError(domain: "RememberBuyAI", code: -12, userInfo: [NSLocalizedDescriptionKey: "Gemini (\(modelName)) 未回傳有效內容"])
                     continue
                 }
-                let text = parts.compactMap { $0["text"] as? String }.joined(separator: "\n")
+                let text = parts.compactMap { $0["text"] as? String }.joined(separator: "
+")
                 guard !text.isEmpty, var decoded = decodeAIJSON(text) else {
                     lastError = NSError(domain: "RememberBuyAI", code: -12, userInfo: [NSLocalizedDescriptionKey: "Gemini (\(modelName)) JSON 解析失敗"])
                     continue

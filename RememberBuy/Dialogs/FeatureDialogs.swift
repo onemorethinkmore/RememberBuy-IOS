@@ -1411,7 +1411,7 @@ struct SupermarketMapDialog: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(searchQuery.isEmpty
                 ? l10n.text("已載入全港 18 區 \(locator.stores.count) 間百佳／惠康分店（點擊標記或列表切換）", "Loaded \(locator.stores.count) HK branches across 18 districts")
-                : l10n.text("搜尋「\(searchQuery)」共找到 \(filteredStores.count) 間分店", "Found \(filteredStores.count) branches for \"\(searchQuery)\""))
+                : l10n.text("搜尋「\(searchQuery)」共找到 \(filteredStores.count) 間分店", "Found \(filteredStores.count) branches for "\(searchQuery)""))
                 .font(.system(size: 11.5, weight: .bold))
                 .foregroundStyle(RBColor.warmSandSubtext)
 
@@ -1864,7 +1864,7 @@ struct PriceMonitorDialog: View {
         lastCheckedLabel = Date().formatted(.dateTime.month(.defaultDigits).day(.defaultDigits).hour().minute())
         statusBanner = l10n.text(
             "已加入追蹤「\(trimmed)」！點下方「即時比價」或「加入清單」進行操作",
-            "Added \"\(trimmed)\" to tracker! Use Compare or Add to List below"
+            "Added "\(trimmed)" to tracker! Use Compare or Add to List below"
         )
         keywordInput = ""
         targetPriceInput = ""
@@ -2001,7 +2001,7 @@ struct PriceMonitorDialog: View {
                     )
                     statusBanner = l10n.text(
                         "已將「\(watch.productName)」加入購物清單",
-                        "Added \"\(watch.productName)\" to your shopping list"
+                        "Added "\(watch.productName)" to your shopping list"
                     )
                 } label: {
                     Label(l10n.text("加入清單", "Add to List"), systemImage: "plus")
@@ -2311,7 +2311,7 @@ struct SharedListsDialog: View {
                                             let upgraded = try await vm.upgradeActiveListToShared()
                                             statusMessage = l10n.text(
                                                 "已升級「\(upgraded.name)」為多人協作清單，邀請碼：\(upgraded.inviteCode)",
-                                                "Upgraded \"\(upgraded.name)\" to shared list. Code: \(upgraded.inviteCode)"
+                                                "Upgraded "\(upgraded.name)" to shared list. Code: \(upgraded.inviteCode)"
                                             )
                                         } catch {
                                             isError = true
@@ -2361,7 +2361,7 @@ struct SharedListsDialog: View {
                                         isError = false
                                         do {
                                             let joined = try await vm.joinSharedList(inviteCode: inviteInput)
-                                            statusMessage = l10n.text("已成功加入協作清單「\(joined.name)」", "Joined shared list \"\(joined.name)\"")
+                                            statusMessage = l10n.text("已成功加入協作清單「\(joined.name)」", "Joined shared list "\(joined.name)"")
                                             inviteInput = ""
                                         } catch {
                                             isError = true
@@ -2405,7 +2405,7 @@ struct SharedListsDialog: View {
                                         isError = false
                                         do {
                                             let created = try await vm.createSharedList(name: newSharedName, budget: nil)
-                                            statusMessage = l10n.text("已建立「\(created.name)」，邀請碼：\(created.inviteCode)", "Created \"\(created.name)\", code: \(created.inviteCode)")
+                                            statusMessage = l10n.text("已建立「\(created.name)」，邀請碼：\(created.inviteCode)", "Created "\(created.name)", code: \(created.inviteCode)")
                                             newSharedName = ""
                                         } catch {
                                             isError = true
@@ -2765,7 +2765,7 @@ struct QuickPresetsDialog: View {
         StandardNavDialog(title: l10n.text("一鍵常備快捷", "One-Tap Quick Presets"), systemImage: "bolt.fill", accentColor: Color(hex: "#E84C8E"), onDismiss: onDismiss) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
-                    Text(l10n.text("點擊膠囊即可一鍵加入「\(activeListName)」", "Tap any pill to add to \"\(activeListName)\""))
+                    Text(l10n.text("點擊膠囊即可一鍵加入「\(activeListName)」", "Tap any pill to add to "\(activeListName)""))
                         .font(.system(size: 12.5))
                         .foregroundStyle(RBColor.warmSandSubtext)
                     Spacer()
@@ -2806,7 +2806,7 @@ struct QuickPresetsDialog: View {
                         guard !trimmed.isEmpty else { return }
                         vm.addCustomPreset(name: trimmed, category: newCategory)
                         newName = ""
-                        toastMessage = l10n.text("已新增常備項目「\(trimmed)」", "Added preset \"\(trimmed)\"")
+                        toastMessage = l10n.text("已新增常備項目「\(trimmed)」", "Added preset "\(trimmed)"")
                     }
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(.white)
@@ -2825,7 +2825,7 @@ struct QuickPresetsDialog: View {
                                 vm.addItem(name: shownName, category: preset.category, unit: preset.unit, price: preset.defaultPrice)
                                 toastMessage = l10n.text(
                                     "已將「\(shownName)」加入「\(activeListName)」",
-                                    "Added \"\(shownName)\" to \"\(activeListName)\""
+                                    "Added "\(shownName)" to "\(activeListName)""
                                 )
                             }
                         } label: {
@@ -3561,8 +3561,8 @@ struct AIImageSearchDialog: View {
         errorMessage = nil
         defer { isAnalyzing = false }
 
+        let preferZh = (l10n.language != .en)
         do {
-            let preferZh = l10n.language == .zhHantHK
             let recognized = try await BarcodeAndAIService.recognizeProduct(from: uiImage, preferChinese: preferZh)
             if recognized.isRecognizable {
                 recognizedProduct = recognized
@@ -3572,7 +3572,7 @@ struct AIImageSearchDialog: View {
             }
         } catch {
             if let barcode = await BarcodeAndAIService.detectBarcode(in: uiImage),
-               let apiName = await BarcodeAndAIService.lookupBarcode(barcode, preferChinese: l10n.language == .zhHantHK) {
+               let apiName = await BarcodeAndAIService.lookupBarcode(barcode, preferChinese: preferZh) {
                 let fallback = AIRecognizedProduct(
                     isRecognizable: true,
                     productName: apiName,
@@ -3580,8 +3580,10 @@ struct AIImageSearchDialog: View {
                     fallbackKeywords: nil,
                     suggestedCategory: "其他",
                     suggestedUnit: "個",
-                    recognitionSource: "條碼資料庫",
-                    diagnosticNote: "Gemini AI 暫時無法連線（\(error.localizedDescription)），已改用條碼辨識。"
+                    recognitionSource: preferZh ? "條碼資料庫" : "Barcode Database",
+                    diagnosticNote: preferZh
+                        ? "Gemini AI 暫時無法連線（\(error.localizedDescription)），已改用條碼辨識。"
+                        : "Gemini AI unavailable (\(error.localizedDescription)); identified via barcode lookup."
                 )
                 recognizedProduct = fallback
                 editableKeyword = fallback.searchKeyword
@@ -3699,6 +3701,11 @@ struct BarcodeScannerDialog: View {
                     isLookingUp = false
                     statusNote = l10n.text("未在圖片中偵測到清晰條碼，請手動輸入條碼或改用 AI 圖片辨識。", "No barcode detected in image. Enter manually or try AI photo recognition.")
                 }
+            }
+        }
+        .onChange(of: l10n.language) { _, _ in
+            if let code = resolvedCode, !isLookingUp {
+                lookupCode(code)
             }
         }
         .ignoresSafeArea(.keyboard)
@@ -3902,8 +3909,9 @@ struct BarcodeScannerDialog: View {
         isLookingUp = true
         statusNote = nil
         resolvedProductName = nil
+        let preferZh = (l10n.language != .en)
         Task { @MainActor in
-            let apiName = await BarcodeAndAIService.lookupBarcode(trimmed, preferChinese: l10n.language == .zhHantHK)
+            let apiName = await BarcodeAndAIService.lookupBarcode(trimmed, preferChinese: preferZh)
             resolvedCode = trimmed
             if let apiName {
                 resolvedProductName = apiName
