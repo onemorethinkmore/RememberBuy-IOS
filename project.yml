@@ -57,7 +57,7 @@ targets:
           - CFBundleTypeRole: Editor
             CFBundleURLName: com.rememberbuy.ios
             CFBundleURLSchemes:
-              - com.googleusercontent.apps.768203542031-in7p3t984v7b7kgrpn8q4jce3j6etubb
+              - com.googleusercontent.apps.853954834979-4um3ds1dok2qapbii75hfspnfil7gpkl
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.rememberbuy.ios

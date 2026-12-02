@@ -18,7 +18,7 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<!-- 請確認與 GoogleService-Info.plist 內的 REVERSED_CLIENT_ID 完全一致 -->
-				<string>com.googleusercontent.apps.768203542031-in7p3t984v7b7kgrpn8q4jce3j6etubb</string>
+				<string>com.googleusercontent.apps.853954834979-4um3ds1dok2qapbii75hfspnfil7gpkl</string>
 			</array>
 		</dict>
 	</array>

@@ -177,7 +177,7 @@ struct MainShoppingView: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(RBColor.amberSolid)
-                Text(l10n.text("搜尋篩選：「\(q)」（共 \(vm.activeItems.count) 項）", "Filter: \"\(q)\" (\(vm.activeItems.count) items)"))
+                Text(l10n.text("搜尋篩選：「\(q)」（共 \(vm.activeItems.count) 項）", "Filter: '\(q)' (\(vm.activeItems.count) items)"))
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(RBColor.warmIvoryText)
                     .lineLimit(1)
