@@ -3562,7 +3562,8 @@ struct AIImageSearchDialog: View {
         defer { isAnalyzing = false }
 
         do {
-            let recognized = try await BarcodeAndAIService.recognizeProduct(from: uiImage)
+            let preferZh = l10n.language == .zhHantHK
+            let recognized = try await BarcodeAndAIService.recognizeProduct(from: uiImage, preferChinese: preferZh)
             if recognized.isRecognizable {
                 recognizedProduct = recognized
                 editableKeyword = recognized.searchKeyword
@@ -3571,7 +3572,7 @@ struct AIImageSearchDialog: View {
             }
         } catch {
             if let barcode = await BarcodeAndAIService.detectBarcode(in: uiImage),
-               let apiName = await BarcodeAndAIService.lookupBarcode(barcode) {
+               let apiName = await BarcodeAndAIService.lookupBarcode(barcode, preferChinese: l10n.language == .zhHantHK) {
                 let fallback = AIRecognizedProduct(
                     isRecognizable: true,
                     productName: apiName,
@@ -3902,7 +3903,7 @@ struct BarcodeScannerDialog: View {
         statusNote = nil
         resolvedProductName = nil
         Task { @MainActor in
-            let apiName = await BarcodeAndAIService.lookupBarcode(trimmed)
+            let apiName = await BarcodeAndAIService.lookupBarcode(trimmed, preferChinese: l10n.language == .zhHantHK)
             resolvedCode = trimmed
             if let apiName {
                 resolvedProductName = apiName

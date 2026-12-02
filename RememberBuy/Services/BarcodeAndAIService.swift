@@ -65,46 +65,225 @@ struct AIRecognizedProduct: Codable {
 }
 
 enum BarcodeAndAIService {
-    // MARK: - OpenFoodFacts / OpenProductsFacts / OpenBeautyFacts / UPCitemdb Lookup
-    static func lookupBarcode(_ code: String) async -> String? {
+    // MARK: - OpenFoodFacts / OpenProductsFacts / OpenBeautyFacts / UPCitemdb Lookup (Language-Aware)
+    static func lookupBarcode(_ code: String, preferChinese: Bool = true) async -> String? {
         let cleanCode = code.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanCode.isEmpty else { return nil }
-        let hosts = [
-            "https://world.openfoodfacts.org/api/v2/product/\(cleanCode).json",
-            "https://world.openproductsfacts.org/api/v2/product/\(cleanCode).json",
-            "https://world.openbeautyfacts.org/api/v2/product/\(cleanCode).json"
-        ]
-        for host in hosts {
-            guard let url = URL(string: host) else { continue }
-            var req = URLRequest(url: url, timeoutInterval: 6.0)
-            req.setValue("RememberBuy-iOS/1.0 (https://rememberbuy.app)", forHTTPHeaderField: "User-Agent")
-            if let (data, _) = try? await URLSession.shared.data(for: req),
-               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let status = (root["status"] as? NSNumber)?.intValue, status == 1,
-               let product = root["product"] as? [String: Any] {
-                let rawName = (product["product_name_zh_hk"] as? String)
-                    ?? (product["product_name_zh"] as? String)
-                    ?? (product["product_name"] as? String)
-                    ?? (product["product_name_en"] as? String)
-                if let name = rawName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
-                    let qty = (product["quantity"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                    return (!qty.isEmpty && !name.contains(qty)) ? "\(name) \(qty)" : name
+
+        var codeCandidates = [cleanCode]
+        if cleanCode.count == 13 && cleanCode.hasPrefix("0") {
+            codeCandidates.append(String(cleanCode.dropFirst()))
+        }
+
+        let zhKeys = ["product_name_zh_hk", "product_name_zh_tw", "product_name_zh", "generic_name_zh_hk", "generic_name_zh", "product_name", "product_name_en"]
+        let enKeys = ["product_name_en", "generic_name_en", "product_name", "product_name_zh_hk", "product_name_zh_tw", "product_name_zh"]
+        let fieldOrder = preferChinese ? zhKeys : enKeys
+
+        for candidateCode in codeCandidates {
+            let hosts = [
+                "https://world.openfoodfacts.org/api/v2/product/\(candidateCode).json",
+                "https://world.openproductsfacts.org/api/v2/product/\(candidateCode).json",
+                "https://world.openbeautyfacts.org/api/v2/product/\(candidateCode).json"
+            ]
+            for host in hosts {
+                guard let url = URL(string: host) else { continue }
+                var req = URLRequest(url: url, timeoutInterval: 6.0)
+                req.setValue("RememberBuy-iOS/1.0 (https://rememberbuy.app)", forHTTPHeaderField: "User-Agent")
+                if let (data, _) = try? await URLSession.shared.data(for: req),
+                   let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let status = (root["status"] as? NSNumber)?.intValue, status == 1,
+                   let product = root["product"] as? [String: Any] {
+                    let pickedName = fieldOrder
+                        .compactMap { (product[$0] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                        .first { !$0.isEmpty }
+                    if let name = pickedName {
+                        let qty = (product["quantity"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                        let full = (!qty.isEmpty && !name.lowercased().contains(qty.lowercased())) ? "\(name) \(qty)" : name
+                        return await localizeProductName(full, barcode: cleanCode, preferChinese: preferChinese)
+                    }
                 }
             }
         }
+
         // Fallback: UPCitemdb trial endpoint
-        if let upcUrl = URL(string: "https://api.upcitemdb.com/prod/trial/lookup?upc=\(cleanCode)") {
-            var req = URLRequest(url: upcUrl, timeoutInterval: 6.0)
-            req.setValue("RememberBuy-iOS/1.0", forHTTPHeaderField: "User-Agent")
-            if let (data, _) = try? await URLSession.shared.data(for: req),
-               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let items = root["items"] as? [[String: Any]],
-               let title = (items.first?["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !title.isEmpty {
-                return title
+        for candidateCode in codeCandidates {
+            if let upcUrl = URL(string: "https://api.upcitemdb.com/prod/trial/lookup?upc=\(candidateCode)") {
+                var req = URLRequest(url: upcUrl, timeoutInterval: 6.0)
+                req.setValue("RememberBuy-iOS/1.0", forHTTPHeaderField: "User-Agent")
+                if let (data, _) = try? await URLSession.shared.data(for: req),
+                   let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let items = root["items"] as? [[String: Any]],
+                   let title = (items.first?["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !title.isEmpty {
+                    return await localizeProductName(title, barcode: cleanCode, preferChinese: preferChinese)
+                }
             }
         }
         return nil
+    }
+
+    private static func containsCJK(_ text: String) -> Bool {
+        text.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
+    }
+
+    private static func localizeProductName(_ rawName: String, barcode: String, preferChinese: Bool) async -> String {
+        let trimmed = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return rawName }
+        let hasCJK = containsCJK(trimmed)
+        if (preferChinese && hasCJK) || (!preferChinese && !hasCJK) {
+            return trimmed
+        }
+
+        if let aiTranslated = await translateProductNameWithGemini(trimmed, barcode: barcode, toChinese: preferChinese) {
+            let clean = aiTranslated.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !clean.isEmpty {
+                if (preferChinese && containsCJK(clean)) || (!preferChinese && !containsCJK(clean)) {
+                    return clean
+                }
+            }
+        }
+
+        return translateProductNameLocally(trimmed, toChinese: preferChinese)
+    }
+
+    private static func translateProductNameWithGemini(_ name: String, barcode: String, toChinese: Bool) async -> String? {
+        guard let app = FirebaseApp.app(),
+              let apiKey = app.options.apiKey, !apiKey.isEmpty, !apiKey.contains("YOUR_"),
+              let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=\(apiKey)") else {
+            return nil
+        }
+
+        let prompt = toChinese
+            ? "將以下香港超市條碼商品名稱翻譯成簡潔自然的香港繁體中文商品名稱（保留品牌、品名及容量／規格，例如「LKK's PREMIUM DARK SOY SAUCE 500ml」轉成「李錦記 特級老抽 500ml」）。只輸出商品名稱本身，不要任何解釋。條碼：\(barcode)，原名：\(name)"
+            : "Translate the following Hong Kong supermarket product name into concise, natural English (keep brand, product name, and size/volume, e.g. 「李錦記 特級老抽 500ml」 -> "Lee Kum Kee Premium Dark Soy Sauce 500ml"). Output ONLY the product name with no explanation. Barcode: \(barcode), Original: \(name)"
+
+        let body: [String: Any] = [
+            "contents": [[
+                "parts": [["text": prompt]]
+            ]],
+            "generationConfig": [
+                "temperature": 0.1,
+                "maxOutputTokens": 96,
+                "thinkingConfig": ["thinkingBudget": 0]
+            ]
+        ]
+
+        var req = URLRequest(url: url, timeoutInterval: 5.0)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let bundleId = Bundle.main.bundleIdentifier, !bundleId.isEmpty {
+            req.setValue(bundleId, forHTTPHeaderField: "X-Ios-Bundle-Identifier")
+        }
+        guard let httpBody = try? JSONSerialization.data(withJSONObject: body) else { return nil }
+        req.httpBody = httpBody
+
+        guard let (data, response) = try? await URLSession.shared.data(for: req),
+              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let candidates = root["candidates"] as? [[String: Any]],
+              let content = candidates.first?["content"] as? [String: Any],
+              let parts = content["parts"] as? [[String: Any]],
+              let text = parts.compactMap({ $0["text"] as? String }).first else {
+            return nil
+        }
+
+        return text
+            .replacingOccurrences(of: "\"", with: "")
+            .components(separatedBy: .newlines)
+            .first?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func translateProductNameLocally(_ rawName: String, toChinese: Bool) -> String {
+        let pairs: [(en: String, zh: String)] = [
+            ("Lee Kum Kee", "李錦記"),
+            ("LKK's", "李錦記"),
+            ("LKK", "李錦記"),
+            ("Premium Dark Soy Sauce", "特級老抽"),
+            ("Selected Dark Soy Sauce", "精選老抽"),
+            ("Dark Soy Sauce", "老抽"),
+            ("Premium Soy Sauce", "特鮮生抽"),
+            ("Selected Light Soy Sauce", "精選生抽"),
+            ("Light Soy Sauce", "生抽"),
+            ("Soy Sauce", "豉油"),
+            ("Oyster Sauce", "蠔油"),
+            ("Sesame Oil", "麻油"),
+            ("Peanut Oil", "花生油"),
+            ("Cooking Oil", "煮食油"),
+            ("Olive Oil", "橄欖油"),
+            ("Chili Oil", "辣椒油"),
+            ("Kikkoman", "萬字"),
+            ("Amoy", "淘大"),
+            ("Maggi", "美極"),
+            ("Knorr", "家樂牌"),
+            ("Swanson", "史雲生"),
+            ("Chicken Broth", "清雞湯"),
+            ("Vitasoy", "維他奶"),
+            ("Vita", "維他"),
+            ("Lemon Tea", "檸檬茶"),
+            ("Green Tea", "綠茶"),
+            ("Milk Tea", "奶茶"),
+            ("Coca-Cola", "可口可樂"),
+            ("Pepsi", "百事可樂"),
+            ("Sprite", "雪碧"),
+            ("Pocari Sweat", "寶礦力水特"),
+            ("Yakult", "益力多"),
+            ("Nissin", "日清"),
+            ("Demae Iccho", "出前一丁"),
+            ("Instant Noodles", "即食麵"),
+            ("Cup Noodles", "合味道杯麵"),
+            ("Calbee", "卡樂B"),
+            ("Potato Chips", "薯片"),
+            ("Oreo", "奧利奧"),
+            ("Nestle", "雀巢"),
+            ("Nescafe", "雀巢咖啡"),
+            ("Milo", "美祿"),
+            ("Ovaltine", "阿華田"),
+            ("Horlicks", "好立克"),
+            ("Fresh Milk", "鮮牛奶"),
+            ("Soy Milk", "豆奶"),
+            ("Milk", "鮮奶"),
+            ("Jasmine Rice", "茉莉香米"),
+            ("White Rice", "白米"),
+            ("Tempo", "Tempo 得寶"),
+            ("Kleenex", "健力氏"),
+            ("Box Tissue", "盒裝紙巾"),
+            ("Toilet Paper", "衛生紙"),
+            ("Tissue", "紙巾"),
+            ("Dove", "多芬"),
+            ("Colgate", "高露潔"),
+            ("Darlie", "好來"),
+            ("Toothpaste", "牙膏"),
+            ("Shampoo", "洗頭水"),
+            ("Body Wash", "沐浴露"),
+            ("Laundry Detergent", "洗衣液"),
+            ("Dishwashing Liquid", "洗潔精"),
+            ("Heinz", "亨氏"),
+            ("Tomato Ketchup", "茄汁"),
+            ("Campbell's", "金寶"),
+            ("Condensed Soup", "濃湯")
+        ]
+
+        var result = rawName
+        if toChinese {
+            for pair in pairs {
+                let escaped = NSRegularExpression.escapedPattern(for: pair.en)
+                if let regex = try? NSRegularExpression(pattern: "(?<![A-Za-z])" + escaped + "(?![A-Za-z])", options: .caseInsensitive) {
+                    let range = NSRange(result.startIndex..., in: result)
+                    result = regex.stringByReplacingMatches(in: result, range: range, withTemplate: pair.zh)
+                }
+            }
+            return result.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        } else {
+            for pair in pairs.sorted(by: { $0.zh.count > $1.zh.count }) {
+                if result.contains(pair.zh) {
+                    result = result.replacingOccurrences(of: pair.zh, with: " \(pair.en) ")
+                }
+            }
+            return result.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
     }
 
     // MARK: - Native Vision Barcode Detection from Album Photo
@@ -187,9 +366,9 @@ enum BarcodeAndAIService {
     }
 
     // MARK: - Firebase AI Logic + REST + Barcode / Vision Fallback
-    static func recognizeProduct(from image: UIImage) async throws -> AIRecognizedProduct {
+    static func recognizeProduct(from image: UIImage, preferChinese: Bool = true) async throws -> AIRecognizedProduct {
         let resized = resizeImage(image, maxDimension: 1024)
-        let prompt = """
+        let prompt = preferChinese ? """
         你是一位熟悉香港超級市場（百佳 PARKnSHOP、惠康 Wellcome）商品的視覺辨識助手。
         請仔細觀看圖片中的實際商品外觀與正面主要品牌／產品名稱（不要隨便擷取角落小字、說明文字、浮水印或條碼亂碼），並僅輸出一個符合以下結構的 JSON 物件（繁體中文）：
         {
@@ -201,6 +380,18 @@ enum BarcodeAndAIService {
           "suggestedUnit": "個、隻、排、包、瓶、盒、份、克、斤、公斤、磅、罐、條、顆（選最合適一項）"
         }
         若圖片過於模糊、全黑或完全不是食品、飲品、生鮮及日用品，請將 isRecognizable 設為 false、productName 與 searchKeyword 設為空字串。
+        """ : """
+        You are a visual recognition assistant for Hong Kong supermarket products (PARKnSHOP, Wellcome).
+        Carefully identify the main product and primary front brand/title in the image (ignore tiny fine print, watermarks, or random background text) and output ONLY one JSON object in English matching:
+        {
+          "isRecognizable": true,
+          "productName": "Full English product name with brand and size (e.g. Lee Kum Kee Premium Dark Soy Sauce 500ml or Vita Lemon Tea 250ml 6-Pack)",
+          "searchKeyword": "2-5 word core search term without size (e.g. Lee Kum Kee Soy Sauce, Fuji Apple, Tempo Tissue)",
+          "fallbackKeywords": ["shorter alias", "alternative keyword"],
+          "suggestedCategory": "Choose one Traditional Chinese category key: 蔬菜, 生果, 肉品, 海鮮, 飲料, 零食, 乾貨, 調味料, 日常用品, 冷凍, 其他",
+          "suggestedUnit": "Choose one unit key: 個, 隻, 排, 包, 瓶, 盒, 份, 克, 斤, 公斤, 磅, 罐, 條, 顆"
+        }
+        If too blurry or not a grocery/household product, set isRecognizable to false and productName/searchKeyword to empty string.
         """
 
         var lastError: Error?
@@ -251,7 +442,7 @@ enum BarcodeAndAIService {
 
         // Fallback 2: Barcode inside image
         if let barcode = await detectBarcode(in: resized),
-           let apiName = await lookupBarcode(barcode) {
+           let apiName = await lookupBarcode(barcode, preferChinese: preferChinese) {
             return AIRecognizedProduct(
                 isRecognizable: true,
                 productName: apiName,
