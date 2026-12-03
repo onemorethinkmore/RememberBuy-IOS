@@ -3227,7 +3227,7 @@ struct AIImageSearchDialog: View {
 
     // SIDELOAD TEST BUILD ONLY: show this device's real App Check debug
     // token (previously a hardcoded value that never matched the device).
-    // Register this exact value in Firebase Console (rememberbuy-ios) >
+    // Register this exact value in Firebase Console (remember-buy) >
     // App Check > Apps > com.rememberbuy.ios > Manage debug tokens, then
     // restart the app. Keep the token secret; remove this card before
     // any formal release.
@@ -3440,8 +3440,8 @@ struct AIImageSearchDialog: View {
                                     .foregroundStyle(RBColor.warmIvoryText)
                                     .textSelection(.enabled)
                                 Text(l10n.text(
-                                    "複製上面呢串真 Token，去 Firebase Console（rememberbuy-ios）→ App Check → Apps → com.rememberbuy.ios → Manage debug tokens 登記，之後重新開啟 App 再試拍照搜尋。Token 係秘密，唔好公開分享；重裝 App 之後 Token 會變，要重新登記。",
-                                    "Copy this real token, register it in Firebase Console (rememberbuy-ios) > App Check > Apps > com.rememberbuy.ios > Manage debug tokens, then restart the app and retry photo search. Keep the token secret; reinstalling changes it."
+                                    "複製上面呢串真 Token，去 Firebase Console（remember-buy）→ App Check → Apps → com.rememberbuy.ios → Manage debug tokens 登記，之後重新開啟 App 再試拍照搜尋。Token 係秘密，唔好公開分享；重裝 App 之後 Token 會變，要重新登記。",
+                                    "Copy this real token, register it in Firebase Console (remember-buy) > App Check > Apps > com.rememberbuy.ios > Manage debug tokens, then restart the app and retry photo search. Keep the token secret; reinstalling changes it."
                                 ))
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(RBColor.warmSandSubtext)

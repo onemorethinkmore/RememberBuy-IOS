@@ -3,21 +3,23 @@
 <plist version="1.0">
 <dict>
 	<key>CLIENT_ID</key>
-	<string>853954834979-4um3ds1dok2qapbii75hfspnfil7gpkl.apps.googleusercontent.com</string>
+	<string>768203542031-in7p3t984v7b7kgrpn8q4jce3j6etubb.apps.googleusercontent.com</string>
 	<key>REVERSED_CLIENT_ID</key>
-	<string>com.googleusercontent.apps.853954834979-4um3ds1dok2qapbii75hfspnfil7gpkl</string>
+	<string>com.googleusercontent.apps.768203542031-in7p3t984v7b7kgrpn8q4jce3j6etubb</string>
+	<key>ANDROID_CLIENT_ID</key>
+	<string>768203542031-8blfra3thm4s69ap0b0e4mlk4bh9ea9p.apps.googleusercontent.com</string>
 	<key>API_KEY</key>
-	<string>AIzaSyChoa0nNWqXcB7fWKxBBgeeqYPkH8vkndA</string>
+	<string>AIzaSyDge6KzsuNPyb8drm5xM8AtHkK6P0c6DAw</string>
 	<key>GCM_SENDER_ID</key>
-	<string>853954834979</string>
+	<string>768203542031</string>
 	<key>PLIST_VERSION</key>
 	<string>1</string>
 	<key>BUNDLE_ID</key>
 	<string>com.rememberbuy.ios</string>
 	<key>PROJECT_ID</key>
-	<string>rememberbuy-ios</string>
+	<string>remember-buy</string>
 	<key>STORAGE_BUCKET</key>
-	<string>rememberbuy-ios.firebasestorage.app</string>
+	<string>remember-buy.firebasestorage.app</string>
 	<key>IS_ADS_ENABLED</key>
 	<false></false>
 	<key>IS_ANALYTICS_ENABLED</key>
@@ -29,6 +31,6 @@
 	<key>IS_SIGNIN_ENABLED</key>
 	<true></true>
 	<key>GOOGLE_APP_ID</key>
-	<string>1:853954834979:ios:43feb7b040042c0622f796</string>
+	<string>1:768203542031:ios:a197d2549b340fafeddd7a</string>
 </dict>
 </plist>

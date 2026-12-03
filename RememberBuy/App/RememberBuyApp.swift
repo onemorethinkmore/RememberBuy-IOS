@@ -8,7 +8,7 @@ final class RememberBuyAppCheckFactory: NSObject, AppCheckProviderFactory {
     // SIDELOAD TEST BUILD ONLY (2026-12-03):
     // A free Apple ID sideload (unsigned CI IPA + Sideloadly) cannot pass
     // App Attest, and the iOS app is not registered for App Check in the
-    // rememberbuy-ios Firebase project, so Firebase AI Logic returns 403.
+    // remember-buy Firebase project, so Firebase AI Logic returns 403.
     // This flag forces the Debug provider even in Release builds so the
     // device-generated debug token (shown in AIImageSearchDialog) can be
     // registered in Firebase Console > App Check > Manage debug tokens.

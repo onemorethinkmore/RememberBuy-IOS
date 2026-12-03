@@ -22,7 +22,7 @@ final class FirestoreService {
         return db
     }
 
-    // MARK: - Google Sign-In (Uses GoogleService-Info.plist CLIENT_ID for rememberbuy-ios)
+    // MARK: - Google Sign-In (Uses GoogleService-Info.plist CLIENT_ID for remember-buy)
     func signInWithGoogle() async throws -> User {
         guard let clientID = GoogleOAuthClientHelper.resolveClientID() ?? FirebaseApp.app()?.options.clientID else {
             throw NSError(domain: "RememberBuyAuth", code: -1, userInfo: [NSLocalizedDescriptionKey: "Missing GoogleService-Info.plist clientID"])

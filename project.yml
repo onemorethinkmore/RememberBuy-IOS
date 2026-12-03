@@ -32,12 +32,45 @@ targets:
       - path: RememberBuy
         excludes:
           - "**/*.md"
+    info:
+      path: RememberBuy/App/Info.plist
+      properties:
+        BGTaskSchedulerPermittedIdentifiers:
+          - com.rememberbuy.ios.weeklyBackup
+        CFBundleDisplayName: "記住買"
+        CFBundleIdentifier: "$(PRODUCT_BUNDLE_IDENTIFIER)"
+        CFBundleURLTypes:
+          - CFBundleTypeRole: Editor
+            CFBundleURLSchemes:
+              - com.googleusercontent.apps.768203542031-in7p3t984v7b7kgrpn8q4jce3j6etubb
+        ITSAppUsesNonExemptEncryption: false
+        LSApplicationQueriesSchemes:
+          - comgooglemaps
+        NSCameraUsageDescription: "用於條碼掃描與 AI 拍照識貨比價"
+        NSLocationWhenInUseUsageDescription: "用於顯示「最近百佳／惠康分店推薦」與計算分店距離"
+        NSMicrophoneUsageDescription: "用於語音快速新增購物項目"
+        NSPhotoLibraryUsageDescription: "用於上傳商品圖片進行 AI 搜價"
+        NSPhotoLibraryAddUsageDescription: "記住買需要存取相簿以儲存圖片。"
+        NSSpeechRecognitionUsageDescription: "用於即時辨識廣東話或英文購物清單語音輸入"
+        UIBackgroundModes:
+          - fetch
+          - processing
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.rememberbuy.ios
         PRODUCT_NAME: RememberBuy
         INFOPLIST_FILE: RememberBuy/App/Info.plist
-        GENERATE_INFOPLIST_FILE: YES
+        GENERATE_INFOPLIST_FILE: NO
         # 後備：即使 Info.plist 被 XcodeGen 覆蓋，以下權限說明仍會由 Xcode 注入
         INFOPLIST_KEY_NSCameraUsageDescription: "用於條碼掃描與 AI 拍照識貨比價"
         INFOPLIST_KEY_NSPhotoLibraryUsageDescription: "用於上傳商品圖片進行 AI 搜價"

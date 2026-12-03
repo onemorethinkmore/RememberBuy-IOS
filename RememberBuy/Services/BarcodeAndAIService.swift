@@ -522,7 +522,7 @@ enum BarcodeAndAIService {
         var aiFailureReason = diagnosticErrors.isEmpty ? lastError?.localizedDescription : diagnosticErrors.joined(separator: " ｜ ")
         if let reason = aiFailureReason,
            reason.localizedCaseInsensitiveContains("app check") || reason.localizedCaseInsensitiveContains("appcheck") {
-            aiFailureReason = "\(reason) —— 如果 error 提到 App Check：請確認已將 App 內顯示嘅真 Debug Token 登記到 Firebase Console（rememberbuy-ios）→ App Check → Apps → com.rememberbuy.ios → Manage debug tokens，並重新開啟 App。"
+            aiFailureReason = "\(reason) —— 如果 error 提到 App Check：請確認已將 App 內顯示嘅真 Debug Token 登記到 Firebase Console（remember-buy）→ App Check → Apps → com.rememberbuy.ios → Manage debug tokens，並重新開啟 App。"
         }
 
         // Fallback 2: Barcode inside image
