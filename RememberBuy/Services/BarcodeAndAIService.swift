@@ -505,8 +505,8 @@ enum BarcodeAndAIService {
 
         var aiFailureReason = diagnosticErrors.isEmpty ? lastError?.localizedDescription : diagnosticErrors.joined(separator: " ｜ ")
         if let reason = aiFailureReason,
-           reason.contains("403") || reason.localizedCaseInsensitiveContains("permission denied") || reason.localizedCaseInsensitiveContains("app check") {
-            aiFailureReason = "\(reason) —— Sideload 測試版請先確認：已將 App 內顯示嘅真 Debug Token 加入 Firebase Console（rememberbuy-ios）→ App Check → Apps → com.rememberbuy.ios → Manage debug tokens，並重新開啟 App 後再試。唔好將 Generative Language API 加入公開 Firebase iOS 金鑰做正式解法。"
+           reason.localizedCaseInsensitiveContains("app check") || reason.localizedCaseInsensitiveContains("appcheck") {
+            aiFailureReason = "\(reason) —— 如果 error 提到 App Check：請確認已將 App 內顯示嘅真 Debug Token 登記到 Firebase Console（rememberbuy-ios）→ App Check → Apps → com.rememberbuy.ios → Manage debug tokens，並重新開啟 App。"
         }
 
         // Fallback 2: Barcode inside image

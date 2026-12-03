@@ -53,6 +53,18 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO
 
+      - name: Verify privacy keys in built Info.plist
+        run: |
+          PLIST="build/RememberBuy.xcarchive/Products/Applications/RememberBuy.app/Info.plist"
+          for KEY in NSCameraUsageDescription NSPhotoLibraryUsageDescription NSMicrophoneUsageDescription NSSpeechRecognitionUsageDescription CFBundleURLTypes BGTaskSchedulerPermittedIdentifiers; do
+            if /usr/libexec/PlistBuddy -c "Print :$KEY" "$PLIST" >/dev/null 2>&1; then
+              echo "OK: $KEY"
+            else
+              echo "::error::建置出嚟嘅 Info.plist 缺少 $KEY（請檢查 project.yml 有冇 info: 區塊覆蓋 Info.plist）"
+              exit 1
+            fi
+          done
+
       - name: Package Unsigned IPA
         run: |
           mkdir -p build/Payload
