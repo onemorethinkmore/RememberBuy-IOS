@@ -171,7 +171,7 @@ enum BarcodeAndAIService {
 
         var endpoints: [(url: String, isFirebaseVertex: Bool)] = []
         if let projectID = app.options.projectID, !projectID.isEmpty {
-            endpoints.append(("https://firebasevertexai.googleapis.com/v1beta/projects/\(projectID)/locations/global/publishers/google/models/gemini-3.5-flash-lite:generateContent", true))
+            endpoints.append(("https://firebasevertexai.googleapis.com/v1beta/projects/\(projectID)/models/gemini-3.5-flash-lite:generateContent", true))
         }
         endpoints.append(("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=\(apiKey)", false))
 
@@ -589,7 +589,7 @@ enum BarcodeAndAIService {
 
         for modelName in models {
             let endpoint = useFirebaseVertexEndpoint
-                ? "https://firebasevertexai.googleapis.com/v1beta/projects/\(projectID)/locations/global/publishers/google/models/\(modelName):generateContent"
+                ? "https://firebasevertexai.googleapis.com/v1beta/projects/\(projectID)/models/\(modelName):generateContent"
                 : "https://generativelanguage.googleapis.com/v1beta/models/\(modelName):generateContent?key=\(apiKey)"
             guard let url = URL(string: endpoint) else { continue }
 
