@@ -171,9 +171,9 @@ enum BarcodeAndAIService {
 
         var endpoints: [(url: String, isFirebaseVertex: Bool)] = []
         if let projectID = app.options.projectID, !projectID.isEmpty {
-            endpoints.append(("https://firebasevertexai.googleapis.com/v1beta/projects/\(projectID)/models/gemini-2.5-flash-lite:generateContent", true))
+            endpoints.append(("https://firebasevertexai.googleapis.com/v1beta/projects/\(projectID)/locations/global/publishers/google/models/gemini-3.5-flash-lite:generateContent", true))
         }
-        endpoints.append(("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=\(apiKey)", false))
+        endpoints.append(("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=\(apiKey)", false))
 
         for endpoint in endpoints {
             guard let url = URL(string: endpoint.url) else { continue }
@@ -186,6 +186,9 @@ enum BarcodeAndAIService {
             if endpoint.isFirebaseVertex {
                 req.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
                 req.setValue(app.options.googleAppID, forHTTPHeaderField: "X-Firebase-AppId")
+                if let acToken = try? await AppCheck.appCheck().token(forcingRefresh: false).token {
+                    req.setValue(acToken, forHTTPHeaderField: "X-Firebase-AppCheck")
+                }
             }
             req.httpBody = httpBody
 
@@ -435,7 +438,7 @@ enum BarcodeAndAIService {
            let apiKey = app.options.apiKey, !apiKey.isEmpty, !apiKey.contains("YOUR_"),
            let projectID = app.options.projectID, !projectID.isEmpty {
             let ai = FirebaseAI.firebaseAI(backend: .googleAI())
-            let attempts = ["gemini-2.5-flash", "gemini-2.5-flash-lite"]
+            let attempts = ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
             let config = GenerationConfig(
                 temperature: 0.1,
                 maxOutputTokens: 1024,
@@ -455,7 +458,7 @@ enum BarcodeAndAIService {
                 } catch {
                     lastError = error
                     diagnosticErrors.append("FirebaseAI(\(modelName)): \(describeAIError(error))")
-                    break
+                    continue
                 }
             }
 
@@ -502,8 +505,8 @@ enum BarcodeAndAIService {
 
         var aiFailureReason = diagnosticErrors.isEmpty ? lastError?.localizedDescription : diagnosticErrors.joined(separator: " ｜ ")
         if let reason = aiFailureReason,
-           reason.localizedCaseInsensitiveContains("app check") || reason.localizedCaseInsensitiveContains("appcheck") {
-            aiFailureReason = "\(reason) —— 如果 error 提到 App Check：請確認已將 App 內顯示嘅真 Debug Token 登記到 Firebase Console（rememberbuy-ios）→ App Check → Apps → com.rememberbuy.ios → Manage debug tokens，並重新開啟 App。"
+           reason.contains("403") || reason.localizedCaseInsensitiveContains("permission denied") || reason.localizedCaseInsensitiveContains("app check") {
+            aiFailureReason = "\(reason) —— Sideload 測試版請先確認：已將 App 內顯示嘅真 Debug Token 加入 Firebase Console（rememberbuy-ios）→ App Check → Apps → com.rememberbuy.ios → Manage debug tokens，並重新開啟 App 後再試。唔好將 Generative Language API 加入公開 Firebase iOS 金鑰做正式解法。"
         }
 
         // Fallback 2: Barcode inside image
@@ -581,12 +584,12 @@ enum BarcodeAndAIService {
             throw NSError(domain: "RememberBuyAI", code: -11, userInfo: [NSLocalizedDescriptionKey: "圖片 JPEG 編碼失敗"])
         }
 
-        let models = ["gemini-2.5-flash", "gemini-2.5-flash-lite"]
+        let models = ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
         var lastError: Error?
 
         for modelName in models {
             let endpoint = useFirebaseVertexEndpoint
-                ? "https://firebasevertexai.googleapis.com/v1beta/projects/\(projectID)/models/\(modelName):generateContent"
+                ? "https://firebasevertexai.googleapis.com/v1beta/projects/\(projectID)/locations/global/publishers/google/models/\(modelName):generateContent"
                 : "https://generativelanguage.googleapis.com/v1beta/models/\(modelName):generateContent?key=\(apiKey)"
             guard let url = URL(string: endpoint) else { continue }
 
