@@ -4,6 +4,7 @@ import PhotosUI
 import UniformTypeIdentifiers
 import AVFoundation
 import FirebaseCore
+import FirebaseAppCheck
 import GoogleSignIn
 
 // MARK: - Google OAuth Client ID Helper (Prevents "Missing GoogleService-Info.plist clientID" & URL scheme crashes)
@@ -3224,7 +3225,19 @@ struct AIImageSearchDialog: View {
     @State private var errorMessage: String? = nil
     @State private var manualKeywordFallback = ""
 
-    private let debugAppCheckToken = "560c2fdf-f322-446c-8a3c-16b7ead562cd"
+    // SIDELOAD TEST BUILD ONLY: show this device's real App Check debug
+    // token (previously a hardcoded value that never matched the device).
+    // Register this exact value in Firebase Console (rememberbuy-ios) >
+    // App Check > Apps > com.rememberbuy.ios > Manage debug tokens, then
+    // restart the app. Keep the token secret; remove this card before
+    // any formal release.
+    private var debugAppCheckToken: String {
+        guard let app = FirebaseApp.app(),
+              let provider = AppCheckDebugProvider(app: app) else {
+            return "(未能取得，請重新開啟 App)"
+        }
+        return provider.currentDebugToken()
+    }
 
     var body: some View {
         ZStack {
@@ -3426,6 +3439,13 @@ struct AIImageSearchDialog: View {
                                     .font(.system(size: 12.5, design: .monospaced))
                                     .foregroundStyle(RBColor.warmIvoryText)
                                     .textSelection(.enabled)
+                                Text(l10n.text(
+                                    "複製上面呢串真 Token，去 Firebase Console（rememberbuy-ios）→ App Check → Apps → com.rememberbuy.ios → Manage debug tokens 登記，之後重新開啟 App 再試拍照搜尋。Token 係秘密，唔好公開分享；重裝 App 之後 Token 會變，要重新登記。",
+                                    "Copy this real token, register it in Firebase Console (rememberbuy-ios) > App Check > Apps > com.rememberbuy.ios > Manage debug tokens, then restart the app and retry photo search. Keep the token secret; reinstalling changes it."
+                                ))
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(RBColor.warmSandSubtext)
+                                .lineSpacing(3)
                                 Button {
                                     UIPasteboard.general.string = debugAppCheckToken
                                     tokenCopied = true

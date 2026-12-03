@@ -514,12 +514,7 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
             return
         }
 
-        let mapItem: MKMapItem
-        if #available(iOS 26.0, *) {
-            mapItem = MKMapItem(location: CLLocation(latitude: lat, longitude: lng), address: nil)
-        } else {
-            mapItem = MKMapItem(placemark: MKPlacemark(coordinate: store.coordinate))
-        }
+        let mapItem = MKMapItem(placemark: MKPlacemark(coordinate: store.coordinate))
         mapItem.name = store.name
         mapItem.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeWalking])
     }

@@ -36,6 +36,8 @@
 	<string>用於語音快速新增購物項目</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>用於上傳商品圖片進行 AI 搜價</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>記住買需要存取相簿以儲存圖片。</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>用於即時辨識廣東話或英文購物清單語音輸入</string>
 	<key>UIBackgroundModes</key>

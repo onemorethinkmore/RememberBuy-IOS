@@ -5,7 +5,23 @@ import GoogleSignIn
 import BackgroundTasks
 
 final class RememberBuyAppCheckFactory: NSObject, AppCheckProviderFactory {
+    // SIDELOAD TEST BUILD ONLY (2026-12-03):
+    // A free Apple ID sideload (unsigned CI IPA + Sideloadly) cannot pass
+    // App Attest, and the iOS app is not registered for App Check in the
+    // rememberbuy-ios Firebase project, so Firebase AI Logic returns 403.
+    // This flag forces the Debug provider even in Release builds so the
+    // device-generated debug token (shown in AIImageSearchDialog) can be
+    // registered in Firebase Console > App Check > Manage debug tokens.
+    // BEFORE any App Store / TestFlight release: set this to false,
+    // register App Attest in the console, add the App Attest entitlement,
+    // and remove the debug-token UI card. Never ship the debug provider
+    // to real users.
+    private let useSideloadDebugProvider = true
+
     func createProvider(with app: FirebaseApp) -> AppCheckProvider? {
+        if useSideloadDebugProvider {
+            return AppCheckDebugProvider(app: app)
+        }
         #if DEBUG || targetEnvironment(simulator)
         return AppCheckDebugProvider(app: app)
         #else

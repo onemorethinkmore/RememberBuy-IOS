@@ -196,7 +196,7 @@ enum BarcodeAndAIService {
                let parts = content["parts"] as? [[String: Any]],
                let text = parts.compactMap({ $0["text"] as? String }).first {
                 return text
-                    .replacingOccurrences(of: String(UnicodeScalar(34)), with: "")
+                    .replacingOccurrences(of: "\"", with: "")
                     .components(separatedBy: .newlines)
                     .first?
                     .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -495,7 +495,7 @@ enum BarcodeAndAIService {
         var aiFailureReason = diagnosticErrors.isEmpty ? lastError?.localizedDescription : diagnosticErrors.joined(separator: " ｜ ")
         if let reason = aiFailureReason,
            reason.contains("403") || reason.localizedCaseInsensitiveContains("permission denied") || reason.localizedCaseInsensitiveContains("app check") {
-            aiFailureReason = "\(reason) —— 請到 Google Cloud Console > API 與服務 > 憑證 > iOS API 金鑰，在「API 限制」加入「Generative Language API」與「Firebase AI Logic API」（或於 Firebase Console 確認已啟用 AI Logic 且暫未強制 App Check）。"
+            aiFailureReason = "\(reason) —— Sideload 測試版請先確認：已將 App 內顯示嘅真 Debug Token 加入 Firebase Console（rememberbuy-ios）→ App Check → Apps → com.rememberbuy.ios → Manage debug tokens，並重新開啟 App 後再試。唔好將 Generative Language API 加入公開 Firebase iOS 金鑰做正式解法。"
         }
 
         // Fallback 2: Barcode inside image
