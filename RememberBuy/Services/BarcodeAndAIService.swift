@@ -127,20 +127,36 @@ enum BarcodeAndAIService {
         text.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
     }
 
+    /// 判斷名稱是否已經以目標語言為主。
+    /// 中文：要有中文字，而且英文字母數量唔多過中文字（例如「Sweet 豉油 for Dimsum」中英夾雜、英文佔多數，會判為唔符合，要翻譯）。
+    /// 英文：唔可以有中文字。
+    private static func matchesLanguage(_ text: String, preferChinese: Bool) -> Bool {
+        var cjkCount = 0
+        var latinCount = 0
+        for scalar in text.unicodeScalars {
+            if (0x4E00...0x9FFF).contains(scalar.value) {
+                cjkCount += 1
+            } else if (65...90).contains(scalar.value) || (97...122).contains(scalar.value) {
+                latinCount += 1
+            }
+        }
+        if preferChinese {
+            return cjkCount > 0 && latinCount <= cjkCount
+        }
+        return cjkCount == 0
+    }
+
     private static func localizeProductName(_ rawName: String, barcode: String, preferChinese: Bool) async -> String {
         let trimmed = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return rawName }
-        let hasCJK = containsCJK(trimmed)
-        if (preferChinese && hasCJK) || (!preferChinese && !hasCJK) {
+        if matchesLanguage(trimmed, preferChinese: preferChinese) {
             return trimmed
         }
 
         if let aiTranslated = await translateProductNameWithGemini(trimmed, barcode: barcode, toChinese: preferChinese) {
             let clean = aiTranslated.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !clean.isEmpty {
-                if (preferChinese && containsCJK(clean)) || (!preferChinese && !containsCJK(clean)) {
-                    return clean
-                }
+            if !clean.isEmpty && matchesLanguage(clean, preferChinese: preferChinese) {
+                return clean
             }
         }
 
