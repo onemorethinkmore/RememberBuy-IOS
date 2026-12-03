@@ -4,6 +4,7 @@ import AVFoundation
 import Vision
 import FirebaseCore
 import FirebaseAI
+import FirebaseAppCheck
 import UIKit
 
 struct AIRecognizedProduct: Codable {
@@ -170,7 +171,7 @@ enum BarcodeAndAIService {
 
         var endpoints: [(url: String, isFirebaseVertex: Bool)] = []
         if let projectID = app.options.projectID, !projectID.isEmpty {
-            endpoints.append(("https://firebasevertexai.googleapis.com/v1beta/projects/\(projectID)/locations/global/publishers/google/models/gemini-2.5-flash-lite:generateContent", true))
+            endpoints.append(("https://firebasevertexai.googleapis.com/v1beta/projects/\(projectID)/models/gemini-2.5-flash-lite:generateContent", true))
         }
         endpoints.append(("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=\(apiKey)", false))
 
@@ -203,6 +204,13 @@ enum BarcodeAndAIService {
             }
         }
         return nil
+    }
+
+    /// 將 Firebase AI SDK 嘅 error 完整展開（SDK 嘅 localizedDescription 只會顯示 "error 0"，睇唔到真正原因）。
+    private static func describeAIError(_ error: Error) -> String {
+        let full = String(reflecting: error)
+        let trimmed = full.count > 700 ? String(full.prefix(700)) + "…" : full
+        return trimmed
     }
 
     private static func translateProductNameLocally(_ rawName: String, toChinese: Bool) -> String {
@@ -446,7 +454,7 @@ enum BarcodeAndAIService {
                     }
                 } catch {
                     lastError = error
-                    diagnosticErrors.append("FirebaseAI(\(modelName)): \(error.localizedDescription)")
+                    diagnosticErrors.append("FirebaseAI(\(modelName)): \(describeAIError(error))")
                     break
                 }
             }
@@ -494,8 +502,8 @@ enum BarcodeAndAIService {
 
         var aiFailureReason = diagnosticErrors.isEmpty ? lastError?.localizedDescription : diagnosticErrors.joined(separator: " ｜ ")
         if let reason = aiFailureReason,
-           reason.contains("403") || reason.localizedCaseInsensitiveContains("permission denied") || reason.localizedCaseInsensitiveContains("app check") {
-            aiFailureReason = "\(reason) —— Sideload 測試版請先確認：已將 App 內顯示嘅真 Debug Token 加入 Firebase Console（rememberbuy-ios）→ App Check → Apps → com.rememberbuy.ios → Manage debug tokens，並重新開啟 App 後再試。唔好將 Generative Language API 加入公開 Firebase iOS 金鑰做正式解法。"
+           reason.localizedCaseInsensitiveContains("app check") || reason.localizedCaseInsensitiveContains("appcheck") {
+            aiFailureReason = "\(reason) —— 如果 error 提到 App Check：請確認已將 App 內顯示嘅真 Debug Token 登記到 Firebase Console（rememberbuy-ios）→ App Check → Apps → com.rememberbuy.ios → Manage debug tokens，並重新開啟 App。"
         }
 
         // Fallback 2: Barcode inside image
@@ -578,7 +586,7 @@ enum BarcodeAndAIService {
 
         for modelName in models {
             let endpoint = useFirebaseVertexEndpoint
-                ? "https://firebasevertexai.googleapis.com/v1beta/projects/\(projectID)/locations/global/publishers/google/models/\(modelName):generateContent"
+                ? "https://firebasevertexai.googleapis.com/v1beta/projects/\(projectID)/models/\(modelName):generateContent"
                 : "https://generativelanguage.googleapis.com/v1beta/models/\(modelName):generateContent?key=\(apiKey)"
             guard let url = URL(string: endpoint) else { continue }
 
@@ -618,6 +626,9 @@ enum BarcodeAndAIService {
             if useFirebaseVertexEndpoint {
                 req.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
                 req.setValue(googleAppID, forHTTPHeaderField: "X-Firebase-AppId")
+                if let acToken = try? await AppCheck.appCheck().token(forcingRefresh: false).token {
+                    req.setValue(acToken, forHTTPHeaderField: "X-Firebase-AppCheck")
+                }
             }
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
 

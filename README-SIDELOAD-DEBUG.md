@@ -14,11 +14,9 @@
 - Google Cloud 入面相關 API 已啟用，但 iOS API key 嘅 allowlist 有 firebasevertexai、冇 generativelanguage，所以 code 入面直連 Gemini 嗰條 fallback 會俾 key restriction 擋。
 - App Check API 指標見到 ExchangeAppAttestAttestation 1 次、100% 錯誤：免費 sideload 過唔到 App Attest。
 - Android 版 remember-buy 入面 Android app 已用 Fraud Defense 註冊 App Check，攞到有效 token，所以 Android 正常。
-- voltaic-inn-189016 係舊帳戶 zero908@gmail.com 喺 Google AI Studio 開發到一半嘅 project（Wong 2026-12-03 確認）；專案 ZIP 轉去新帳戶 onemorethinkmore@gmail.com 繼續開發之後，Firebase 喺新帳戶開咗 rememberbuy-ios / remember-buy，所以用新帳戶登入見唔到 voltaic-inn-189016，以 rememberbuy-ios 為準。README_XCODE_SETUP.md 已喺清理版（v2）改返正確 project，詳見 PROJECT-MAPPING.md。
 
-## 呢版改咗咩（3 個檔案 + v2 文件清理）
+## 呢版改咗咩（3 個檔案）
 
-v2（2026-12-03 清理版，取代之前嗰份 sideload debug ZIP）：程式碼同 sideload debug 版一樣，只改文件同註解——`README_XCODE_SETUP.md` 改返用 rememberbuy-ios（唔再叫人去 voltaic-inn-189016 開 iOS App）、`Package.swift` 註解改返 rememberbuy-ios、新增 `PROJECT-MAPPING.md` 講清舊／新帳戶三個 project 嘅對照。CI build 結果同上一版一樣，唔使因為文件清理而改任何 Firebase 設定。
 
 1. `RememberBuy/App/RememberBuyApp.swift`
    - 加咗 `useSideloadDebugProvider = true`：Release build 都強制用 AppCheckDebugProvider，唔再用 App Attest。
