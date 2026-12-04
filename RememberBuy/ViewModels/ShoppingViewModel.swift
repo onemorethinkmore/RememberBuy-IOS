@@ -809,7 +809,15 @@ final class ShoppingViewModel {
 
     /// 轉存為單人操作清單：項目複製去新嘅私人清單，然後退出（建立者 = 解散）協作清單
     func convertSharedListToPrivate(_ shared: SharedList) async throws {
-        guard let user = firestore.currentUser, let sharedId = shared.id, shared.ownerId != "guest_user" else {
+        guard let sharedId = shared.id else { return }
+        if shared.ownerId == "guest_user" || firestore.currentUser == nil {
+            sharedLists.removeAll { $0.id == sharedId }
+            persistSharedLists()
+            syncSharedListsIntoLists()
+            saveGuestSnapshot()
+            return
+        }
+        guard let user = firestore.currentUser else {
             throw NSError(domain: "SharedList", code: 401, userInfo: [NSLocalizedDescriptionKey: "請先登入 Google 帳戶"])
         }
         let result = try await firestore.convertSharedListToPrivate(shared: shared, user: user)
@@ -820,6 +828,21 @@ final class ShoppingViewModel {
         items.insert(contentsOf: result.items, at: 0)
         activeListId = result.list.id ?? activeListId
         saveGuestSnapshot()
+    }
+
+    func regenerateInviteCode(for shared: SharedList) async throws -> String {
+        let newCode: String
+        if let user = firestore.currentUser, shared.ownerId != "guest_user" {
+            newCode = try await firestore.regenerateInviteCode(shared: shared, user: user)
+        } else {
+            let chars = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
+            newCode = String((0..<8).map { _ in chars.randomElement()! })
+        }
+        if let idx = sharedLists.firstIndex(where: { $0.id == shared.id }) {
+            sharedLists[idx].inviteCode = newCode
+            persistSharedLists()
+        }
+        return newCode
     }
 
     @discardableResult
@@ -970,6 +993,24 @@ final class ShoppingViewModel {
             self.lists = [defaultList]
             self.activeListId = defaultList.id ?? ""
         }
+    }
+
+    /// 手動定點備份（同 saveGuestSnapshot 一樣排除協作清單，雲端資料唔入本機備份）
+    func saveManualBackup() throws {
+        let shared = mergedSharedIds
+        let payload = BackupManager.buildPayload(
+            lists: lists.filter { !shared.contains($0.id ?? "") },
+            items: items.filter { !shared.contains($0.listId) },
+            userId: firestore.currentUser?.uid ?? "guest_user",
+            userEmail: currentUserEmail
+        )
+        try BackupManager.saveManualBackup(payload: payload)
+    }
+
+    func restoreManualBackup() throws -> ShoppingBackupPayload {
+        let payload = try BackupManager.loadManualBackup()
+        restoreFromBackupPayload(payload)
+        return payload
     }
 
     func saveGuestSnapshot() {

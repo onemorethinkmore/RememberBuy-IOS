@@ -2211,23 +2211,24 @@ struct SharedListsDialog: View {
                 .onTapGesture { onDismiss() }
 
             VStack(spacing: 0) {
-                // Header matching Reference Screenshot 1
-                HStack(alignment: .top, spacing: 12) {
+                // Header matching Reference Screenshot
+                HStack(alignment: .center, spacing: 12) {
                     ZStack {
                         Circle()
                             .fill(RBColor.oceanBlueSolid)
-                            .frame(width: 44, height: 44)
+                            .frame(width: 46, height: 46)
                         Image(systemName: "person.2")
-                            .font(.system(size: 18, weight: .bold))
+                            .font(.system(size: 19, weight: .bold))
                             .foregroundStyle(.white)
                     }
-                    VStack(alignment: .leading, spacing: 3) {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text(l10n.text("多人共同協作", "Real-Time Collaboration"))
-                            .font(.system(size: 19, weight: .bold))
+                            .font(.system(size: 20, weight: .bold))
                             .foregroundStyle(RBColor.warmIvoryText)
                         Text(l10n.text("與家人朋友即時同步更新清單與已購狀態", "Sync lists & purchased status in real time with family"))
-                            .font(.system(size: 12.5))
+                            .font(.system(size: 13))
                             .foregroundStyle(RBColor.warmSandSubtext)
+                            .lineSpacing(2)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 4)
@@ -2235,146 +2236,205 @@ struct SharedListsDialog: View {
                         Image(systemName: "xmark")
                             .font(.system(size: 14, weight: .bold))
                             .foregroundStyle(.white)
-                            .frame(width: 36, height: 36)
+                            .frame(width: 38, height: 38)
                             .background(RBColor.closeCancelButtonBg, in: Circle())
                     }
                 }
                 .padding(.horizontal, 20)
-                .padding(.top, 18)
+                .padding(.top, 20)
                 .padding(.bottom, 14)
 
                 Divider().overlay(RBColor.darkWarmBorder)
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
+                        if let statusMessage {
+                            Text(statusMessage)
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .foregroundStyle(isError ? RBColor.crimsonSolid : Color(hex: 0x15803D))
+                                .lineSpacing(3)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 12)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(
+                                    isError ? Color(hex: 0xFFF5F5) : Color(hex: 0xDCFCE7),
+                                    in: RoundedRectangle(cornerRadius: 14)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 14)
+                                        .stroke(isError ? RBColor.crimsonSolid.opacity(0.45) : Color(hex: 0x16B364).opacity(0.45), lineWidth: 1.2)
+                                )
+                        }
+
                         // Card 1: Upgrade current personal list OR show active shared invite code
-                        VStack(alignment: .leading, spacing: 10) {
+                        let isSharedActive = activeSharedMatch != nil
+                        VStack(alignment: .leading, spacing: 14) {
                             HStack {
                                 let rawActiveName = vm.activeList?.name ?? "日常購物"
                                 let displayActiveName = (l10n.language == .en && (rawActiveName == "日常購物" || rawActiveName == "日常買餸清單")) ? "Daily Groceries" : rawActiveName
                                 Text(displayActiveName)
-                                    .font(.system(size: 17, weight: .bold))
+                                    .font(.system(size: 18, weight: .bold))
                                     .foregroundStyle(RBColor.warmIvoryText)
                                 Spacer()
-                                if activeSharedMatch != nil {
-                                    Text(l10n.text("多人協作", "Shared"))
-                                        .font(.system(size: 12, weight: .bold))
+                                if let shared = activeSharedMatch {
+                                    let rawMembers = vm.sharedMembers[shared.id ?? ""] ?? []
+                                    let memberCount = max(1, max(rawMembers.count, shared.memberUids.count))
+                                    Text(l10n.text("協作中 (\(memberCount) 人)", "Shared (\(memberCount))"))
+                                        .font(.system(size: 12.5, weight: .bold))
                                         .foregroundStyle(.white)
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 5)
-                                        .background(RBColor.plumSolid, in: Capsule())
+                                        .padding(.horizontal, 14)
+                                        .padding(.vertical, 6)
+                                        .background(Color(hex: 0x1D8FE1), in: Capsule())
                                 } else {
                                     Text(l10n.text("個人清單", "Personal"))
-                                        .font(.system(size: 12, weight: .bold))
+                                        .font(.system(size: 12.5, weight: .bold))
                                         .foregroundStyle(.white)
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 5)
+                                        .padding(.horizontal, 13)
+                                        .padding(.vertical, 6)
                                         .background(Color(hex: 0x00BCE4), in: Capsule())
                                 }
                             }
 
                             if let shared = activeSharedMatch {
-                                Text(l10n.text(
-                                    "此清單已啟用多人即時協作，將邀請碼分享給家人朋友即可共同編輯與同步已購狀態。",
-                                    "Real-time collaboration is enabled. Share the invite code with family & friends to collaborate."
-                                ))
-                                .font(.system(size: 13))
-                                .foregroundStyle(RBColor.warmSandSubtext)
+                                let currentUid = vm.currentUserUid ?? "guest_user"
+                                let isSharedOwner = shared.ownerId == currentUid || shared.ownerId == "guest_user"
+                                let fetchedMembers = vm.sharedMembers[shared.id ?? ""] ?? []
+                                let displayMembers: [SharedListMember] = fetchedMembers.isEmpty
+                                    ? [SharedListMember(
+                                        id: shared.ownerId,
+                                        uid: shared.ownerId,
+                                        displayName: shared.ownerName,
+                                        role: "owner",
+                                        joinedAt: shared.createdAt
+                                    )]
+                                    : fetchedMembers
 
-                                HStack(spacing: 8) {
-                                    Text(l10n.text("邀請碼：\(shared.inviteCode)", "Invite Code: \(shared.inviteCode)"))
-                                        .font(.system(size: 20, weight: .bold, design: .monospaced))
-                                        .foregroundStyle(RBColor.plumSolid)
-                                        .padding(.horizontal, 14)
-                                        .padding(.vertical, 10)
-                                        .background(RBColor.plumSolid.opacity(0.12), in: Capsule())
-                                    Spacer()
-                                    Button {
-                                        UIPasteboard.general.string = shared.inviteCode
-                                        copiedCode = shared.inviteCode
-                                    } label: {
-                                        Label(
-                                            copiedCode == shared.inviteCode ? l10n.text("已複製", "Copied") : l10n.text("複製邀請碼", "Copy Code"),
-                                            systemImage: copiedCode == shared.inviteCode ? "checkmark" : "doc.on.doc"
-                                        )
-                                        .font(.system(size: 12.5, weight: .bold))
-                                        .foregroundStyle(.white)
-                                        .padding(.horizontal, 14)
-                                        .frame(minHeight: 38)
-                                        .background(RBColor.oceanBlueSolid, in: Capsule())
-                                    }
-                                }
+                                // Inner Invite Code Box
+                                VStack(alignment: .leading, spacing: 12) {
+                                    Text(l10n.text("協作邀請碼", "Invite Code"))
+                                        .font(.system(size: 13.5, weight: .medium))
+                                        .foregroundStyle(RBColor.warmSandSubtext)
 
-                                ShareLink(item: l10n.text(
-                                    "邀請你一起共同編輯「\(shared.name)」記住買清單！\n開啟「記住買」App 並輸入邀請碼：\(shared.inviteCode)",
-                                    "Join my shared shopping list “\(shared.name)” in RememberBuy!\nOpen the app and enter invite code: \(shared.inviteCode)"
-                                )) {
-                                    Label(l10n.text("傳送邀請", "Send Invite"), systemImage: "square.and.arrow.up")
-                                        .font(.system(size: 13.5, weight: .bold))
-                                        .foregroundStyle(.white)
-                                        .frame(maxWidth: .infinity, minHeight: 40)
-                                        .background(Color(hex: 0x1DB96B), in: Capsule())
-                                }
+                                    Text(shared.inviteCode)
+                                        .font(.system(size: 26, weight: .bold, design: .monospaced))
+                                        .kerning(3.0)
+                                        .foregroundStyle(Color(hex: 0x1D8FE1))
+                                        .textSelection(.enabled)
 
-                                let members = vm.sharedMembers[shared.id ?? ""] ?? []
-                                if !members.isEmpty {
-                                    VStack(alignment: .leading, spacing: 8) {
-                                        Text(l10n.text("協作成員 (\(members.count)/20)", "Members (\(members.count)/20)"))
+                                    HStack(spacing: 10) {
+                                        Button {
+                                            UIPasteboard.general.string = shared.inviteCode
+                                            copiedCode = shared.inviteCode
+                                        } label: {
+                                            Label(
+                                                copiedCode == shared.inviteCode ? l10n.text("已複製", "Copied") : l10n.text("複製邀請碼", "Copy Code"),
+                                                systemImage: copiedCode == shared.inviteCode ? "checkmark" : "doc.on.doc"
+                                            )
                                             .font(.system(size: 13.5, weight: .bold))
-                                            .foregroundStyle(RBColor.warmIvoryText)
-                                        ForEach(members) { member in
-                                            let isMe = member.uid == vm.currentUserUid
-                                            let isOwner = member.role == "owner"
-                                            HStack(spacing: 10) {
-                                                Text(String(member.displayName.prefix(1)).uppercased())
-                                                    .font(.system(size: 14, weight: .bold))
-                                                    .foregroundStyle(.white)
-                                                    .frame(width: 34, height: 34)
-                                                    .background(isOwner ? RBColor.plumSolid : RBColor.oceanBlueSolid, in: Circle())
-                                                Text(isMe ? l10n.text("\(member.displayName) (我)", "\(member.displayName) (Me)") : member.displayName)
-                                                    .font(.system(size: 14.5, weight: .semibold))
-                                                    .foregroundStyle(RBColor.warmIvoryText)
-                                                    .lineLimit(1)
-                                                Spacer(minLength: 6)
-                                                Text(isOwner ? l10n.text("建立者", "Owner") : l10n.text("協作者", "Editor"))
-                                                    .font(.system(size: 11.5, weight: .bold))
-                                                    .foregroundStyle(isOwner ? RBColor.plumSolid : RBColor.oceanBlueSolid)
-                                                    .padding(.horizontal, 10)
-                                                    .padding(.vertical, 4)
-                                                    .background((isOwner ? RBColor.plumSolid : RBColor.oceanBlueSolid).opacity(0.14), in: Capsule())
-                                            }
+                                            .lineLimit(1)
+                                            .minimumScaleFactor(0.85)
+                                            .foregroundStyle(.white)
                                             .padding(.horizontal, 10)
-                                            .padding(.vertical, 8)
-                                            .background(RBColor.darkCardElevated, in: RoundedRectangle(cornerRadius: 14))
-                                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(RBColor.darkWarmBorder, lineWidth: 1))
+                                            .frame(maxWidth: .infinity, minHeight: 46)
+                                            .background(Color(hex: 0x1D8FE1), in: Capsule())
+                                        }
+
+                                        ShareLink(item: l10n.text(
+                                            "邀請你一起共同編輯「\(shared.name)」記住買清單！\n開啟「記住買」App 並輸入邀請碼：\(shared.inviteCode)",
+                                            "Join my shared shopping list “\(shared.name)” in RememberBuy!\nOpen the app and enter invite code: \(shared.inviteCode)"
+                                        )) {
+                                            Label(l10n.text("傳送邀請", "Send Invite"), systemImage: "square.and.arrow.up")
+                                                .font(.system(size: 13.5, weight: .bold))
+                                                .lineLimit(1)
+                                                .minimumScaleFactor(0.85)
+                                                .foregroundStyle(.white)
+                                                .padding(.horizontal, 10)
+                                                .frame(maxWidth: .infinity, minHeight: 46)
+                                                .background(Color(hex: 0x16B364), in: Capsule())
                                         }
                                     }
-                                }
 
-                                let isSharedOwner = shared.ownerId == vm.currentUserUid
+                                    Button {
+                                        Task {
+                                            isWorking = true
+                                            isError = false
+                                            do {
+                                                let newCode = try await vm.regenerateInviteCode(for: shared)
+                                                copiedCode = nil
+                                                statusMessage = l10n.text(
+                                                    "已重設「\(shared.name)」協作邀請碼：\(newCode)",
+                                                    "Reset invite code for '\(shared.name)': \(newCode)"
+                                                )
+                                            } catch {
+                                                isError = true
+                                                statusMessage = error.localizedDescription
+                                            }
+                                            isWorking = false
+                                        }
+                                    } label: {
+                                        Label(l10n.text("重設邀請碼", "Reset Invite Code"), systemImage: "arrow.triangle.2.circlepath")
+                                            .font(.system(size: 14.5, weight: .bold))
+                                            .foregroundStyle(Color(hex: 0x0F172A))
+                                            .frame(maxWidth: .infinity, minHeight: 46)
+                                            .background(Color(hex: 0x00D2F2), in: Capsule())
+                                    }
+                                    .disabled(isWorking || !isSharedOwner)
+                                    .opacity((isWorking || !isSharedOwner) ? 0.55 : 1.0)
+                                }
+                                .padding(14)
+                                .background(.white, in: RoundedRectangle(cornerRadius: 18))
+                                .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color(hex: 0xCBD5E1), lineWidth: 1.1))
+
+                                // Members List
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text(l10n.text("協作成員 (\(displayMembers.count)/20)", "Members (\(displayMembers.count)/20)"))
+                                        .font(.system(size: 15, weight: .bold))
+                                        .foregroundStyle(RBColor.warmIvoryText)
+
+                                    ForEach(displayMembers) { member in
+                                        let isMe = member.uid == currentUid
+                                        let isOwner = member.role == "owner"
+                                        HStack(spacing: 10) {
+                                            Text(String(member.displayName.prefix(1)).uppercased())
+                                                .font(.system(size: 14.5, weight: .bold))
+                                                .foregroundStyle(.white)
+                                                .frame(width: 36, height: 36)
+                                                .background(isOwner ? Color(hex: 0x8347F2) : Color(hex: 0x1D8FE1), in: Circle())
+                                            Text(isMe ? l10n.text("\(member.displayName) (我)", "\(member.displayName) (Me)") : member.displayName)
+                                                .font(.system(size: 15, weight: .medium))
+                                                .foregroundStyle(RBColor.warmIvoryText)
+                                                .lineLimit(1)
+                                            Spacer(minLength: 6)
+                                            Text(isOwner ? l10n.text("建立者", "Owner") : l10n.text("協作者", "Editor"))
+                                                .font(.system(size: 12, weight: .bold))
+                                                .foregroundStyle(isOwner ? Color(hex: 0x8347F2) : Color(hex: 0x1D8FE1))
+                                                .padding(.horizontal, 10)
+                                                .padding(.vertical, 4)
+                                                .background((isOwner ? Color(hex: 0x8347F2) : Color(hex: 0x1D8FE1)).opacity(0.12), in: Capsule())
+                                        }
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 10)
+                                        .background(.white, in: RoundedRectangle(cornerRadius: 16))
+                                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(RBColor.darkWarmBorder, lineWidth: 1))
+                                    }
+                                }
 
                                 Button {
                                     confirmAction = .convert
                                 } label: {
-                                    HStack(spacing: 6) {
-                                        Image(systemName: "person.crop.circle.badge.checkmark")
-                                        Text(l10n.text("轉存為單人操作清單並退出", "Convert to Personal List & Leave"))
-                                            .lineLimit(2)
-                                            .multilineTextAlignment(.center)
-                                            .minimumScaleFactor(0.8)
-                                    }
-                                    .font(.system(size: 14, weight: .bold))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 14)
-                                    .frame(maxWidth: .infinity, minHeight: 48)
-                                    .background(Color(hex: 0x7C4DFF), in: Capsule())
+                                    Label(l10n.text("改為單人操作清單", "Switch to Personal List"), systemImage: "person.badge.minus")
+                                        .font(.system(size: 15, weight: .bold))
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 16)
+                                        .frame(maxWidth: .infinity, minHeight: 50)
+                                        .background(Color(hex: 0x8347F2), in: Capsule())
                                 }
                                 .disabled(isWorking)
                                 .alert(item: $confirmAction) { action in
                                     switch action {
                                     case .convert:
                                         return Alert(
-                                            title: Text(l10n.text("轉存為單人清單", "Convert to Personal List")),
+                                            title: Text(l10n.text("改為單人操作清單", "Switch to Personal List")),
                                             message: Text(isSharedOwner
                                                 ? l10n.text(
                                                     "你係建立者：轉存後協作清單會解散（雲端共享清單、成員同邀請碼會被刪除），其他成員將無法再存取。所有項目會保留喺你嘅單人清單。",
@@ -2389,8 +2449,8 @@ struct SharedListsDialog: View {
                                                     do {
                                                         try await vm.convertSharedListToPrivate(shared)
                                                         statusMessage = l10n.text(
-                                                            "已將「\(shared.name)」轉存為單人操作清單",
-                                                            "Converted '\(shared.name)' to a personal list"
+                                                            "已將「\(shared.name)」改為單人操作清單",
+                                                            "Switched '\(shared.name)' to a personal list"
                                                         )
                                                     } catch {
                                                         isError = true
@@ -2423,7 +2483,7 @@ struct SharedListsDialog: View {
                                     }
                                 }
 
-                                if !isSharedOwner {
+                                if !isSharedOwner && shared.ownerId != "guest_user" {
                                     Button {
                                         confirmAction = .leave
                                     } label: {
@@ -2440,9 +2500,9 @@ struct SharedListsDialog: View {
                                     "目前為個人專屬清單，可一鍵升級為即時協作清單並取得邀請碼，清單內現有商品將完整保留同步。",
                                     "Currently a personal list. Upgrade with one tap to get an invite code while keeping all existing items synced."
                                 ))
-                                .font(.system(size: 13))
+                                .font(.system(size: 13.5))
                                 .foregroundStyle(RBColor.warmSandSubtext)
-                                .lineSpacing(3)
+                                .lineSpacing(3.5)
 
                                 Button {
                                     Task {
@@ -2451,8 +2511,8 @@ struct SharedListsDialog: View {
                                         do {
                                             let upgraded = try await vm.upgradeActiveListToShared()
                                             statusMessage = l10n.text(
-                                                "已升級「\(upgraded.name)」為多人協作清單，邀請碼：\(upgraded.inviteCode)",
-                                                "Upgraded '\(upgraded.name)' to shared list. Code: \(upgraded.inviteCode)"
+                                                "已將「\(upgraded.name)」升級為多人即時協作清單！",
+                                                "Upgraded '\(upgraded.name)' to real-time shared list!"
                                             )
                                         } catch {
                                             isError = true
@@ -2461,40 +2521,51 @@ struct SharedListsDialog: View {
                                         isWorking = false
                                     }
                                 } label: {
-                                    HStack(spacing: 6) {
+                                    HStack(spacing: 8) {
                                         Image(systemName: "person.2")
+                                            .font(.system(size: 15, weight: .semibold))
                                         Text(l10n.text("將此清單升級為多人即時協作", "Upgrade to Shared List"))
                                             .lineLimit(1)
-                                            .minimumScaleFactor(0.8)
+                                            .minimumScaleFactor(0.75)
                                     }
-                                    .font(.system(size: 14, weight: .bold))
+                                    .font(.system(size: 15, weight: .bold))
                                     .foregroundStyle(.white)
-                                    .padding(.horizontal, 14)
-                                    .frame(maxWidth: .infinity, minHeight: 48)
-                                    .background(Color(hex: 0x7C4DFF), in: Capsule())
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 13)
+                                    .frame(maxWidth: .infinity, minHeight: 50)
+                                    .background(Color(hex: 0x8347F2), in: Capsule())
                                 }
                                 .disabled(isWorking)
                             }
                         }
                         .padding(16)
-                        .background(RBColor.darkCardElevated, in: RoundedRectangle(cornerRadius: 20))
-                        .overlay(RoundedRectangle(cornerRadius: 20).stroke(RBColor.darkWarmBorder, lineWidth: 1))
+                        .background(RBColor.darkCardElevated, in: RoundedRectangle(cornerRadius: 22))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 22)
+                                .stroke(isSharedActive ? Color(hex: 0x60A5FA) : RBColor.darkWarmBorder, lineWidth: isSharedActive ? 1.4 : 1)
+                        )
 
                         // Card 2: Join by Invite Code
-                        VStack(alignment: .leading, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 12) {
                             Text(l10n.text("輸入邀請碼加入清單", "Join List via Invite Code"))
-                                .font(.system(size: 15, weight: .bold))
+                                .font(.system(size: 15.5, weight: .bold))
                                 .foregroundStyle(RBColor.warmIvoryText)
 
-                            HStack(spacing: 8) {
-                                TextField(l10n.text("輸入 6-12 位邀請碼", "6-12 char invite code"), text: $inviteInput)
+                            HStack(alignment: .center, spacing: 10) {
+                                TextField(l10n.text("輸入 6-12 位英數字邀請碼", "Enter 6-12 char invite code"), text: $inviteInput, axis: .vertical)
                                     .textInputAutocapitalization(.characters)
-                                    .font(.system(size: 13.5))
-                                    .lineLimit(1)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 13)
+                                    .autocorrectionDisabled()
+                                    .font(.system(size: 14))
+                                    .lineLimit(1...2)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 14)
+                                    .frame(minHeight: 58, alignment: .leading)
                                     .background(.white, in: RoundedRectangle(cornerRadius: 16))
-                                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
+                                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(RBColor.darkWarmBorder, lineWidth: 1.2))
+                                    .onChange(of: inviteInput) { _, newValue in
+                                        let stripped = newValue.replacingOccurrences(of: "\n", with: "")
+                                        if stripped != newValue { inviteInput = stripped }
+                                    }
 
                                 Button(l10n.text("加入協作", "Join")) {
                                     Task {
@@ -2511,12 +2582,12 @@ struct SharedListsDialog: View {
                                         isWorking = false
                                     }
                                 }
-                                .font(.system(size: 13.5, weight: .bold))
+                                .font(.system(size: 14.5, weight: .bold))
                                 .lineLimit(1)
-                                .foregroundStyle(canJoin ? .white : RBColor.warmSandSubtext)
-                                .padding(.horizontal, 16)
-                                .frame(minHeight: 46)
-                                .background(canJoin ? RBColor.plumSolid : Color(hex: 0xDFDFDF), in: Capsule())
+                                .foregroundStyle(canJoin ? .white : Color(hex: 0x8B94A1))
+                                .padding(.horizontal, 18)
+                                .frame(minHeight: 50)
+                                .background(canJoin ? Color(hex: 0x8347F2) : Color(hex: 0xDFDFDF), in: Capsule())
                                 .fixedSize(horizontal: true, vertical: false)
                                 .disabled(!canJoin)
                             }
@@ -2526,19 +2597,24 @@ struct SharedListsDialog: View {
                         .overlay(RoundedRectangle(cornerRadius: 20).stroke(RBColor.darkWarmBorder, lineWidth: 1))
 
                         // Card 3: Create New Shared List
-                        VStack(alignment: .leading, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 12) {
                             Text(l10n.text("或直接建立新協作清單", "Or Create New Shared List"))
-                                .font(.system(size: 15, weight: .bold))
+                                .font(.system(size: 15.5, weight: .bold))
                                 .foregroundStyle(RBColor.warmIvoryText)
 
-                            HStack(spacing: 8) {
-                                TextField(l10n.text("例如：家庭每週採購", "e.g. Family Groceries"), text: $newSharedName)
-                                    .font(.system(size: 13.5))
-                                    .lineLimit(1)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 13)
+                            HStack(alignment: .center, spacing: 10) {
+                                TextField(l10n.text("例如：家庭每週採購清單", "e.g. Family Weekly Groceries"), text: $newSharedName, axis: .vertical)
+                                    .font(.system(size: 14))
+                                    .lineLimit(1...2)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 14)
+                                    .frame(minHeight: 58, alignment: .leading)
                                     .background(.white, in: RoundedRectangle(cornerRadius: 16))
-                                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
+                                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(RBColor.darkWarmBorder, lineWidth: 1.2))
+                                    .onChange(of: newSharedName) { _, newValue in
+                                        let stripped = newValue.replacingOccurrences(of: "\n", with: "")
+                                        if stripped != newValue { newSharedName = stripped }
+                                    }
 
                                 Button {
                                     Task {
@@ -2556,29 +2632,21 @@ struct SharedListsDialog: View {
                                     }
                                 } label: {
                                     Label(l10n.text("建立", "Create"), systemImage: "plus")
-                                        .font(.system(size: 14, weight: .bold))
+                                        .font(.system(size: 15, weight: .bold))
                                         .lineLimit(1)
                                         .foregroundStyle(.white)
-                                        .padding(.horizontal, 16)
-                                        .frame(minHeight: 46)
-                                        .background(RBColor.emeraldSolid, in: Capsule())
+                                        .padding(.horizontal, 22)
+                                        .frame(minHeight: 50)
+                                        .background(Color(hex: 0x16B364), in: Capsule())
                                 }
                                 .fixedSize(horizontal: true, vertical: false)
+                                .opacity(isWorking ? 0.6 : 1.0)
                                 .disabled(!canCreate)
                             }
                         }
                         .padding(16)
                         .background(RBColor.darkCardElevated, in: RoundedRectangle(cornerRadius: 20))
                         .overlay(RoundedRectangle(cornerRadius: 20).stroke(RBColor.darkWarmBorder, lineWidth: 1))
-
-                        if let statusMessage {
-                            Text(statusMessage)
-                                .font(.system(size: 12.5, weight: .semibold))
-                                .foregroundStyle(isError ? RBColor.crimsonSolid : RBColor.emeraldSolid)
-                                .padding(12)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(isError ? Color(hex: 0xFFF5F5) : Color(hex: 0xF4FBF7), in: RoundedRectangle(cornerRadius: 14))
-                        }
 
                         // Card 4: Google Account & Cloud Sync
                         VStack(alignment: .leading, spacing: 8) {
@@ -2788,23 +2856,23 @@ struct SharedListsDialog: View {
                     .padding(16)
                 }
 
-                Divider().overlay(RBColor.darkWarmBorder)
-
                 HStack {
                     Spacer()
                     Button(l10n.text("關閉", "Close"), action: onDismiss)
-                        .font(.system(size: 15, weight: .bold))
+                        .font(.system(size: 15.5, weight: .bold))
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 30)
-                        .frame(minHeight: 48)
+                        .padding(.horizontal, 28)
+                        .frame(minHeight: 46)
                         .background(RBColor.closeCancelButtonBg, in: Capsule())
                 }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 12)
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 16)
             }
-            .frame(maxWidth: 376, maxHeight: 710)
+            .frame(maxWidth: 380, maxHeight: 740)
             .background(.white, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(RBColor.darkWarmBorder, lineWidth: 1))
+            .shadow(color: .black.opacity(0.14), radius: 22, y: 10)
             .padding(14)
         }
         .ignoresSafeArea(.keyboard)
@@ -3018,9 +3086,9 @@ struct BackupDialog: View {
     let onDismiss: () -> Void
 
     @State private var selectedTab = 0 // 0 = Phone Storage, 1 = Google Drive
-    @State private var lastLocalTime = Date().formatted(.dateTime.year().month(.twoDigits).day(.twoDigits).hour().minute())
-    @State private var lastCloudTime = Date().formatted(.dateTime.year().month(.twoDigits).day(.twoDigits).hour().minute())
-    @State private var autoWeeklyCloud = true
+    @State private var lastLocalTime = BackupManager.manualBackupDate?.formatted(.dateTime.year().month(.twoDigits).day(.twoDigits).hour().minute()) ?? "未曾備份"
+    @State private var lastCloudTime = BackupManager.lastCloudBackupDate?.formatted(.dateTime.year().month(.twoDigits).day(.twoDigits).hour().minute()) ?? "未曾備份"
+    @State private var autoWeeklyCloud = BackupManager.autoWeeklyCloudEnabled
     @State private var showExporter = false
     @State private var showImporter = false
     @State private var isCloudBusy = false
@@ -3237,13 +3305,18 @@ struct BackupDialog: View {
             .overlay(RoundedRectangle(cornerRadius: 20).stroke(RBColor.darkWarmBorder, lineWidth: 1))
 
             Button {
-                vm.saveGuestSnapshot()
-                lastLocalTime = Date().formatted(.dateTime.year().month(.twoDigits).day(.twoDigits).hour().minute())
-                isErrorBanner = false
-                statusBanner = l10n.text(
-                    "已備份 \(vm.lists.count) 個清單與 \(vm.items.count) 項商品到手機本機",
-                    "Backed up \(vm.lists.count) lists & \(vm.items.count) items locally"
-                )
+                do {
+                    try vm.saveManualBackup()
+                    lastLocalTime = Date().formatted(.dateTime.year().month(.twoDigits).day(.twoDigits).hour().minute())
+                    isErrorBanner = false
+                    statusBanner = l10n.text(
+                        "已備份 \(vm.lists.count) 個清單與 \(vm.items.count) 項商品到手機本機",
+                        "Backed up \(vm.lists.count) lists & \(vm.items.count) items locally"
+                    )
+                } catch {
+                    isErrorBanner = true
+                    statusBanner = error.localizedDescription
+                }
             } label: {
                 Label(l10n.text("一鍵立即備份到手機", "Back Up to Phone Now"), systemImage: "bolt.fill")
                     .font(.system(size: 15, weight: .bold))
@@ -3253,7 +3326,17 @@ struct BackupDialog: View {
             }
 
             Button {
-                showImporter = true
+                do {
+                    let payload = try vm.restoreManualBackup()
+                    isErrorBanner = false
+                    statusBanner = l10n.text(
+                        "已從本機備份還原 \(payload.lists.count) 個清單與 \(payload.items.count) 項商品",
+                        "Restored \(payload.lists.count) lists and \(payload.items.count) items from local backup"
+                    )
+                } catch {
+                    isErrorBanner = true
+                    statusBanner = error.localizedDescription
+                }
             } label: {
                 Label(l10n.text("一鍵從本機檔案還原", "Restore from Local File"), systemImage: "arrow.counterclockwise")
                     .font(.system(size: 15, weight: .bold))
@@ -3323,6 +3406,7 @@ struct BackupDialog: View {
                         .foregroundStyle(RBColor.warmSandSubtext)
                 }
             }
+            .onChange(of: autoWeeklyCloud) { BackupManager.autoWeeklyCloudEnabled = autoWeeklyCloud }
             .tint(RBColor.emeraldSolid)
             .padding(14)
             .background(RBColor.darkCardElevated, in: RoundedRectangle(cornerRadius: 18))
@@ -3334,12 +3418,13 @@ struct BackupDialog: View {
                         let payload = BackupManager.buildPayload(lists: vm.lists, items: vm.items, userId: "guest_user", userEmail: vm.currentUserEmail)
                         do {
                             try await BackupManager.uploadToGoogleDrive(payload: payload)
+                            BackupManager.lastCloudBackupDate = Date()
                             lastCloudTime = Date().formatted(.dateTime.year().month(.twoDigits).day(.twoDigits).hour().minute())
                             isErrorBanner = false
                             statusBanner = l10n.text("已同步最新備份至 Google 雲端硬碟", "Synced backup to Google Drive")
                         } catch {
                             isErrorBanner = true
-                            statusBanner = l10n.text("請先登入 Google 帳號再進行雲端備份：\(error.localizedDescription)", "Please sign in with Google first: \(error.localizedDescription)")
+                            statusBanner = error.localizedDescription
                         }
                         isCloudBusy = false
                     }
@@ -3359,6 +3444,27 @@ struct BackupDialog: View {
                 .background(RBColor.oceanBlueSolid, in: Capsule())
                 .disabled(isCloudBusy)
             }
+
+            Button(l10n.text("由雲端還原", "Restore from Drive")) {
+                Task {
+                    isCloudBusy = true
+                    do {
+                        let payload = try await BackupManager.downloadFromGoogleDrive()
+                        vm.restoreFromBackupPayload(payload)
+                        isErrorBanner = false
+                        statusBanner = l10n.text("已由 Google 雲端硬碟還原備份", "Restored backup from Google Drive")
+                    } catch {
+                        isErrorBanner = true
+                        statusBanner = error.localizedDescription
+                    }
+                    isCloudBusy = false
+                }
+            }
+            .font(.system(size: 14, weight: .bold))
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(RBColor.plumSolid, in: Capsule())
+            .disabled(isCloudBusy)
         }
     }
 }

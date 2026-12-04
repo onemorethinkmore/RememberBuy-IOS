@@ -45,7 +45,11 @@ final class FirestoreService {
             throw NSError(domain: "RememberBuyAuth", code: -2, userInfo: [NSLocalizedDescriptionKey: "No active root ViewController"])
         }
 
-        let result = try await GIDSignIn.sharedInstance.signIn(withPresenting: rootVC)
+        let result = try await GIDSignIn.sharedInstance.signIn(
+            withPresenting: rootVC,
+            hint: nil,
+            additionalScopes: [BackupManager.driveScope]
+        )
         guard let idToken = result.user.idToken?.tokenString else {
             throw NSError(domain: "RememberBuyAuth", code: -3, userInfo: [NSLocalizedDescriptionKey: "Missing Google ID token"])
         }
@@ -447,6 +451,30 @@ final class FirestoreService {
         ]
         if let budget, budget >= 0 { updates["budget"] = budget } else { updates["budget"] = FieldValue.delete() }
         try await db.collection("sharedLists").document(listId).updateData(updates)
+    }
+
+    func regenerateInviteCode(shared: SharedList, user: User) async throws -> String {
+        let db = try requireDB()
+        guard let listId = shared.id else {
+            throw NSError(domain: "SharedList", code: 400, userInfo: [NSLocalizedDescriptionKey: "協作清單資料異常"])
+        }
+        let chars = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
+        let newCode = String((0..<8).map { _ in chars.randomElement()! })
+        // 先建新碼、更新清單，最後先刪舊碼，避免中途失敗時冇碼可用
+        try await db.collection("listInvites").document(newCode).setData([
+            "listId": listId,
+            "ownerId": user.uid,
+            "listName": String(shared.name.prefix(100)),
+            "createdAt": FieldValue.serverTimestamp()
+        ])
+        try await db.collection("sharedLists").document(listId).updateData([
+            "inviteCode": newCode,
+            "updatedAt": FieldValue.serverTimestamp()
+        ])
+        if !shared.inviteCode.isEmpty && shared.inviteCode != newCode {
+            try? await db.collection("listInvites").document(shared.inviteCode).delete()
+        }
+        return newCode
     }
 
     // MARK: - Merge Offline Guest Lists/Items on Sign-In
