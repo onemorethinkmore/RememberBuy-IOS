@@ -150,15 +150,48 @@ enum BackupManager {
     }
 
     // MARK: - Google Drive REST Backup (drive.file scope)
-    private static func driveAccessToken() throws -> String {
-        guard let user = GIDSignIn.sharedInstance.currentUser else {
+    private static func driveAccessToken() async throws -> String {
+        // GIDSignIn 嘅 currentUser 只會喺互動登入嗰次 session 先有值；
+        // 重新開 App 後 Firebase 登入狀態會自動回復，但 GIDSignIn 唔會，
+        // 要先 restorePreviousSignIn，唔係就會誤判「尚未登入」，
+        // 每週背景備份亦永遠行唔到。
+        var user = GIDSignIn.sharedInstance.currentUser
+        if user == nil {
+            user = try? await restoreGoogleSignIn()
+        }
+        guard let user else {
             throw NSError(domain: "RememberBuyBackup", code: 401, userInfo: [NSLocalizedDescriptionKey: "尚未登入 Google 帳戶，請先登入再進行雲端備份"])
         }
         let scopes = user.grantedScopes ?? []
         guard scopes.contains(driveScope) else {
             throw NSError(domain: "RememberBuyBackup", code: 403, userInfo: [NSLocalizedDescriptionKey: "未授權 Google Drive 存取，請登出後重新登入並同意 Drive 權限"])
         }
-        return user.accessToken.tokenString
+        let refreshed = try await refreshGoogleTokens(user)
+        return refreshed.accessToken.tokenString
+    }
+
+    private static func restoreGoogleSignIn() async throws -> GIDGoogleUser {
+        try await withCheckedThrowingContinuation { continuation in
+            GIDSignIn.sharedInstance.restorePreviousSignIn { user, error in
+                if let user {
+                    continuation.resume(returning: user)
+                } else {
+                    continuation.resume(throwing: error ?? NSError(domain: "RememberBuyBackup", code: 401, userInfo: [NSLocalizedDescriptionKey: "尚未登入 Google 帳戶，請先登入再進行雲端備份"]))
+                }
+            }
+        }
+    }
+
+    private static func refreshGoogleTokens(_ user: GIDGoogleUser) async throws -> GIDGoogleUser {
+        try await withCheckedThrowingContinuation { continuation in
+            user.refreshTokensIfNeeded { refreshedUser, error in
+                if let refreshedUser {
+                    continuation.resume(returning: refreshedUser)
+                } else {
+                    continuation.resume(throwing: error ?? NSError(domain: "RememberBuyBackup", code: 401, userInfo: [NSLocalizedDescriptionKey: "Google 登入已過期，請重新登入"]))
+                }
+            }
+        }
     }
 
     private static func findBackupFileId(token: String) async throws -> String? {
@@ -182,7 +215,7 @@ enum BackupManager {
     }
 
     static func uploadToGoogleDrive(payload: ShoppingBackupPayload) async throws {
-        let token = try driveAccessToken()
+        let token = try await driveAccessToken()
         let jsonData = try JSONEncoder().encode(payload)
         let existingId = try await findBackupFileId(token: token)
 
@@ -210,7 +243,7 @@ enum BackupManager {
     }
 
     static func downloadFromGoogleDrive() async throws -> ShoppingBackupPayload {
-        let token = try driveAccessToken()
+        let token = try await driveAccessToken()
         guard let fileId = try await findBackupFileId(token: token) else {
             throw NSError(domain: "RememberBuyBackup", code: 404, userInfo: [NSLocalizedDescriptionKey: "Google Drive 入面未有備份檔，請先備份一次"])
         }
