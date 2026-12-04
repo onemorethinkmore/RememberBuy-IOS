@@ -20,6 +20,17 @@ actor SupermarketPriceService {
     private var memoryCache: [String: CacheEntry] = [:]
     private let cacheTTL: TimeInterval = 6 * 3600 // 6 hours
 
+    /// 用條碼號碼直接搜百佳（同 Android 一致：Wellcome/消委會唔可靠索引 EAN 條碼，只用 PnS）
+    func searchByBarcode(_ code: String) async -> [SupermarketProductQuote] {
+        let key = "barcode:" + code.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if let cached = memoryCache[key], Date().timeIntervalSince(cached.timestamp) < cacheTTL {
+            return cached.quotes
+        }
+        let results = await fetchParknShop(keyword: code.trimmingCharacters(in: .whitespacesAndNewlines))
+        memoryCache[key] = CacheEntry(timestamp: Date(), quotes: results)
+        return results
+    }
+
     func searchPrices(keyword: String) async -> [SupermarketProductQuote] {
         let key = keyword.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !key.isEmpty else { return [] }

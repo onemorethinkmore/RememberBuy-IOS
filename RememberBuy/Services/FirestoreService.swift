@@ -322,6 +322,13 @@ final class FirestoreService {
     }
 
     // MARK: - Live Listeners (Android 版用 snapshots()，iOS 用 addSnapshotListener，兩邊即時同步)
+    /// 監聽登入狀態變化（App 啟動時 Auth 未必即時還原 session，bootstrap 攞唔到 user 時靠呢個補返）
+    func observeAuthState(onChange: @escaping (User?) -> Void) -> AuthStateDidChangeListenerHandle {
+        Auth.auth().addStateDidChangeListener { _, user in
+            onChange(user)
+        }
+    }
+
     func observeSharedLists(userId: String,
                             onChange: @escaping ([SharedList]) -> Void,
                             onError: @escaping (Error) -> Void) -> ListenerRegistration? {
@@ -351,6 +358,10 @@ final class FirestoreService {
                 guard let snap else { return }
                 if snap.metadata.isFromCache && snap.documents.isEmpty { return }
                 let parsed: [ShoppingItem] = snap.documents.compactMap { try? $0.data(as: ShoppingItem.self) }
+                if parsed.isEmpty && !snap.documents.isEmpty {
+                    onError(NSError(domain: "SharedSync", code: 1001, userInfo: [NSLocalizedDescriptionKey: "雲端有 \(snap.documents.count) 項商品但讀取失敗（欄位格式不符）"]))
+                    return
+                }
                 onChange(parsed)
             }
     }
@@ -365,6 +376,10 @@ final class FirestoreService {
                 guard let snap else { return }
                 if snap.metadata.isFromCache && snap.documents.isEmpty { return }
                 let parsed: [SharedListMember] = snap.documents.compactMap { try? $0.data(as: SharedListMember.self) }
+                if parsed.isEmpty && !snap.documents.isEmpty {
+                    onError(NSError(domain: "SharedSync", code: 1002, userInfo: [NSLocalizedDescriptionKey: "雲端有 \(snap.documents.count) 位成員但讀取失敗（欄位格式不符）"]))
+                    return
+                }
                 onChange(parsed)
             }
     }

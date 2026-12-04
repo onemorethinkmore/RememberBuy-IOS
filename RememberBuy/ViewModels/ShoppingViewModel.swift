@@ -35,6 +35,7 @@ final class ShoppingViewModel {
     var currentUserUid: String? { firestore.currentUser?.uid }
 
     private let firestore = FirestoreService()
+    @ObservationIgnored private var authStateHandle: AuthStateDidChangeListenerHandle?
     @ObservationIgnored private var sharedListListener: ListenerRegistration?
     @ObservationIgnored private var sharedItemListeners: [String: ListenerRegistration] = [:]
     @ObservationIgnored private var sharedMemberListeners: [String: ListenerRegistration] = [:]
@@ -138,6 +139,16 @@ final class ShoppingViewModel {
             isSignedIn = true
             currentUserEmail = user.email ?? user.displayName ?? "Google 帳戶"
             startSharedSync()
+        } else if authStateHandle == nil {
+            // Auth session 可能未還原完成，等登入狀態一有 user 就開始同步
+            authStateHandle = firestore.observeAuthState { [weak self] user in
+                guard let self, let user else { return }
+                Task { @MainActor in
+                    self.isSignedIn = true
+                    self.currentUserEmail = user.email ?? user.displayName ?? "Google 帳戶"
+                    self.startSharedSync()
+                }
+            }
         }
     }
 
@@ -579,6 +590,9 @@ final class ShoppingViewModel {
             }
         }
 
+        // 先更新 mergedSharedIds，監聽器第一個 snapshot 先唔會俾 guard 擋走
+        mergedSharedIds = ids
+
         for shared in cloud {
             guard let id = shared.id else { continue }
             if let idx = lists.firstIndex(where: { $0.id == id }) {
@@ -673,15 +687,21 @@ final class ShoppingViewModel {
             sharedLists.insert(created, at: 0)
             persistSharedLists()
             syncSharedListsIntoLists()
-            // 轉成協作清單：項目已複製去雲端，移除原本嘅私人版本（同 Android「轉為協作清單」一致）
-            if let oldId = current.id, lists.count > 1 {
-                lists.removeAll { $0.id == oldId }
-                items.removeAll { $0.listId == oldId }
-                Task {
-                    for item in currentItems {
-                        if let itemId = item.id { try? await firestore.deleteItem(id: itemId, userId: user.uid) }
+            // 轉成協作清單：項目已複製去雲端。本地項目直接改指向新嘅協作清單 ID
+            // （doc id 相同，監聽器之後會用雲端版本覆蓋），唔好刪走等監聽器補返，
+            // 避免監聽器未到之前清單變空。私人清單本身就移除（同 Android 一致）。
+            if let oldId = current.id, let newId = created.id {
+                for idx in items.indices where items[idx].listId == oldId {
+                    items[idx].listId = newId
+                }
+                if lists.count > 1 {
+                    lists.removeAll { $0.id == oldId }
+                    Task {
+                        for item in currentItems {
+                            if let itemId = item.id { try? await firestore.deleteItem(id: itemId, userId: user.uid) }
+                        }
+                        try? await firestore.deleteList(id: oldId, userId: user.uid)
                     }
-                    try? await firestore.deleteList(id: oldId, userId: user.uid)
                 }
             }
             activeListId = created.id ?? lists.first?.id ?? ""

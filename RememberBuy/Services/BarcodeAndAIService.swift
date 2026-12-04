@@ -76,7 +76,7 @@ enum BarcodeAndAIService {
             codeCandidates.append(String(cleanCode.dropFirst()))
         }
 
-        let zhKeys = ["product_name_zh_hk", "product_name_zh_tw", "product_name_zh", "generic_name_zh_hk", "generic_name_zh", "product_name", "product_name_en"]
+        let zhKeys = ["product_name_zh_hk", "product_name_zh_tw", "product_name_hant", "product_name_zh", "generic_name_zh_hk", "generic_name_zh", "product_name", "product_name_en"]
         let enKeys = ["product_name_en", "generic_name_en", "product_name", "product_name_zh_hk", "product_name_zh_tw", "product_name_zh"]
         let fieldOrder = preferChinese ? zhKeys : enKeys
 
@@ -100,6 +100,13 @@ enum BarcodeAndAIService {
                     if let name = pickedName {
                         let qty = (product["quantity"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                         let full = (!qty.isEmpty && !name.lowercased().contains(qty.lowercased())) ? "\(name) \(qty)" : name
+                        // 同 Android 一致：OFF 名冇中文時，用百佳條碼直搜嘅中文名
+                        if preferChinese && !containsCJK(full) {
+                            let storeQuotes = await SupermarketPriceService.shared.searchByBarcode(cleanCode)
+                            if let storeName = storeQuotes.first(where: { containsCJK($0.name) })?.name {
+                                return storeName
+                            }
+                        }
                         return await localizeProductName(full, barcode: cleanCode, preferChinese: preferChinese)
                     }
                 }
@@ -160,7 +167,10 @@ enum BarcodeAndAIService {
             }
         }
 
-        return translateProductNameLocally(trimmed, toChinese: preferChinese)
+        // 本地字典只做部分替換會做出「Sweet 豉油 for Dim Sum」咁嘅中英夾雜名；
+        // 替換後唔符合目標語言就寧願用返原名。
+        let local = translateProductNameLocally(trimmed, toChinese: preferChinese)
+        return matchesLanguage(local, preferChinese: preferChinese) ? local : trimmed
     }
 
     private static func translateProductNameWithGemini(_ name: String, barcode: String, toChinese: Bool) async -> String? {
@@ -172,6 +182,22 @@ enum BarcodeAndAIService {
         let prompt = toChinese
             ? "將以下香港超市條碼商品名稱翻譯成簡潔自然的香港繁體中文商品名稱（保留品牌、品名及容量／規格，例如「LKK's PREMIUM DARK SOY SAUCE 500ml」轉成「李錦記 特級老抽 500ml」）。只輸出商品名稱本身，不要任何解釋。條碼：\(barcode)，原名：\(name)"
             : "Translate the following Hong Kong supermarket product name into concise, natural English (keep brand, product name, and size/volume, e.g. '李錦記 特級老抽 500ml' -> 'Lee Kum Kee Premium Dark Soy Sauce 500ml'). Output ONLY the product name with no explanation. Barcode: \(barcode), Original: \(name)"
+
+        // 先用 Firebase AI SDK（同圖片搜尋同一條已驗證可用嘅路徑），失敗先行 REST
+        let ai = FirebaseAI.firebaseAI(backend: .googleAI())
+        for modelName in ["gemini-3.8-flash", "gemini-3.5-flash-lite"] {
+            let config = GenerationConfig(temperature: 0.1, maxOutputTokens: 96)
+            let model = ai.generativeModel(modelName: modelName, generationConfig: config)
+            if let response = try? await model.generateContent(prompt),
+               let text = response.text?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !text.isEmpty {
+                return text
+                    .replacingOccurrences(of: "\"", with: "")
+                    .components(separatedBy: .newlines)
+                    .first?
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
 
         let body: [String: Any] = [
             "contents": [[
