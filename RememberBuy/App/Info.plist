@@ -5,6 +5,7 @@
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>com.rememberbuy.ios.weeklyBackup</string>
+		<string>com.rememberbuy.ios.priceCheck</string>
 	</array>
 	<key>CFBundleDisplayName</key>
 	<string>記住買</string>

@@ -415,23 +415,24 @@ final class ShoppingViewModel {
         priceWatches.removeAll { $0.searchKeyword.lowercased() == trimmed.lowercased() }
         priceWatches.insert(watch, at: 0)
         persistPriceWatches()
+        // 第一次加入價格追蹤時申請本地通知權限（背景查價跌價時出通知）
+        PriceNotificationService.requestAuthorization()
+        PriceNotificationService.scheduleNextCheck()
     }
 
     func refreshAllPriceWatches() async {
         for idx in priceWatches.indices {
             let kw = priceWatches[idx].searchKeyword
             let quotes = await SupermarketPriceService.shared.searchPrices(keyword: kw)
-            let wQuote = quotes.first { $0.store.contains("惠康") }
-            let pQuote = quotes.first { $0.store.contains("百佳") }
-            let lowest = [wQuote?.price, pQuote?.price].compactMap { $0 }.min() ?? quotes.first?.price
-            priceWatches[idx].lastWellcomePrice = wQuote?.price ?? priceWatches[idx].lastWellcomePrice
-            priceWatches[idx].lastWellcomeOffer = wQuote?.offerText ?? priceWatches[idx].lastWellcomeOffer
-            priceWatches[idx].lastParknshopPrice = pQuote?.price ?? priceWatches[idx].lastParknshopPrice
-            priceWatches[idx].lastParknshopOffer = pQuote?.offerText ?? priceWatches[idx].lastParknshopOffer
-            priceWatches[idx].lastLowestPrice = lowest ?? priceWatches[idx].lastLowestPrice
-            priceWatches[idx].hasActivePromo = [wQuote?.offerText, pQuote?.offerText].compactMap { $0 }.contains { !$0.isEmpty }
-            priceWatches[idx].lastCheckedAtMillis = Int64(Date().timeIntervalSince1970 * 1000)
-            priceWatches[idx].updatedAt = Date()
+            let (updated, alert) = PriceNotificationService.evaluate(priceWatches[idx], quotes: quotes)
+            priceWatches[idx] = updated
+            if let alert {
+                await PriceNotificationService.postNotification(
+                    title: alert.title,
+                    body: alert.body,
+                    identifier: "price-\(updated.id ?? updated.searchKeyword)"
+                )
+            }
         }
         persistPriceWatches()
     }

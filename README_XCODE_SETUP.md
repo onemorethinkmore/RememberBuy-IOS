@@ -5,10 +5,10 @@
 本壓縮檔已內建 `project.yml` 與 `.github/workflows/build-ipa.yml`，不需 Mac 即可雲端編譯：
 
 1. **上傳到 GitHub 私有倉庫（Private Repo）**：
-   - 在 GitHub 建立一個 **Private** Repository（例如 `rememberbuy-ios`）。
+   - 在 GitHub 建立一個 **Private** Repository（例如 `remember-buy-ios-app`，只係 GitHub 倉庫名，同 Firebase project 無關）。
    - 將本 ZIP 解壓縮後的**所有檔案（包含隱藏資料夾 `.github/`）**上傳並 Push 到 `main` 分支。
 2. **（建議）加入 Firebase 設定檔**：
-   - 用 `onemorethinkmore@gmail.com` 登入 Firebase Console，專案揀 `rememberbuy-ios`（專案編號 853954834979），iOS App 已經存在（Bundle ID: `com.rememberbuy.ios`，App ID: `1:853954834979:ios:43feb7b040042c0622f796`），下載 `GoogleService-Info.plist`。本 ZIP 入面 `RememberBuy/Resources/GoogleService-Info.plist` 已經係呢個 project 嘅版本，一般唔使重新下載。
+   - 用 `onemorethinkmore@gmail.com` 登入 Firebase Console，專案揀 `remember-buy`（專案編號 768203542031），iOS App 已經存在（Bundle ID: `com.rememberbuy.ios`，App ID: `1:768203542031:ios:a197d2549b340fafeddd7a`），下載 `GoogleService-Info.plist`。本 ZIP 入面 `RememberBuy/Resources/GoogleService-Info.plist` 已經係呢個 project 嘅版本，一般唔使重新下載。
    - **做法 1（較安全）**：將 `GoogleService-Info.plist` 轉成 Base64，到 GitHub Repo → **Settings → Secrets and variables → Actions → New repository secret**，新增名稱為 `GOOGLE_SERVICE_INFO_PLIST_BASE64` 的 Secret。
    - **做法 2（私有 Repo 直接放）**：直接放入 `RememberBuy/Resources/GoogleService-Info.plist`。
    - *註：即使暫不放入此檔，App 仍會以「離線訪客模式」正常開啟供測試介面、條碼掃描、語音記帳與分店地圖。*
@@ -29,8 +29,11 @@
    - `https://github.com/firebase/firebase-ios-sdk.git` (`FirebaseAuth`, `FirebaseFirestore`, `FirebaseAppCheck`, `FirebaseAI`)
    - `https://github.com/google/GoogleSignIn-iOS.git` (`GoogleSignIn`, `GoogleSignInSwift`)
 
-## Firebase 專案對照（2026-12-03 核實，詳見 PROJECT-MAPPING.md）
-- **iOS（本專案）**: Firebase Project ID `rememberbuy-ios`，專案編號 `853954834979`，帳戶 `onemorethinkmore@gmail.com`，Bundle ID `com.rememberbuy.ios`，App ID `1:853954834979:ios:43feb7b040042c0622f796`
-- **iOS OAuth Client ID**（`GoogleService-Info.plist` 入面嘅 `CLIENT_ID`）: `853954834979-4um3ds1dok2qapbii75hfspnfil7gpkl.apps.googleusercontent.com`；`REVERSED_CLIENT_ID` 係 `com.googleusercontent.apps.853954834979-4um3ds1dok2qapbii75hfspnfil7gpkl`，已填入 `RememberBuy/App/Info.plist` 嘅 `CFBundleURLSchemes`，兩邊要完全一致。
-- **Android**: Firebase Project ID `remember-buy`，專案編號 `768203542031`，帳戶同上，Package `com.aistudio.rememberbuy.mzvqkp`，設定檔係 Android 專案入面嘅 `google-services.json`，同 iOS 係兩個唔同 project，Firestore 資料唔會自動互通。
+## Firebase 專案對照（2026-12-04 更新，詳見 PROJECT-MAPPING.md）
+- **iOS 同 Android 共用同一個 project**: Firebase Project ID `remember-buy`，專案編號 `768203542031`，帳戶 `onemorethinkmore@gmail.com`。
+- **iOS**: Bundle ID `com.rememberbuy.ios`，App ID `1:768203542031:ios:a197d2549b340fafeddd7a`
+- **iOS OAuth Client ID**（`GoogleService-Info.plist` 入面嘅 `CLIENT_ID`）: `768203542031-in7p3t984v7b7kgrpn8q4jce3j6etubb.apps.googleusercontent.com`；`REVERSED_CLIENT_ID` 係 `com.googleusercontent.apps.768203542031-in7p3t984v7b7kgrpn8q4jce3j6etubb`，已填入 `RememberBuy/App/Info.plist` 同 `project.yml` 嘅 `CFBundleURLSchemes`，三邊要完全一致。
+- **Android**: Package `com.aistudio.rememberbuy.mzvqkp`，設定檔係 Android 專案入面嘅 `google-services.json`。
+- **Firestore 資料庫**: Android 用命名資料庫 `ai-studio-android-29739433-54ea-41ab-b350-7b667fdd5ffb`，iOS 已指向同一個，所以兩邊可以共享協作清單（細節同注意事項見 PROJECT-MAPPING.md）。
+- 舊 project `rememberbuy-ios`（853954834979）已經唔再使用。
 - 若啟用 Google 登入，請將 `GoogleService-Info.plist` 內的 `REVERSED_CLIENT_ID` 填入 `RememberBuy/App/Info.plist` 的 `CFBundleURLSchemes`，並在 Signing & Capabilities 啟用 `Background Modes` 與 `App Attest`（正式版先需要 App Attest；sideload 測試版見 `README-SIDELOAD-DEBUG.md`）。

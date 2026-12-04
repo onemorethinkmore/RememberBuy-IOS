@@ -13,7 +13,7 @@ let package = Package(
     dependencies: [
         // Firebase iOS SDK (Auth, Firestore, AppCheck, FirebaseAI)
         .package(url: "https://github.com/firebase/firebase-ios-sdk.git", from: "11.13.0"),
-        // Google Sign-In for iOS (CLIENT_ID from rememberbuy-ios GoogleService-Info.plist)
+        // Google Sign-In for iOS (CLIENT_ID from remember-buy GoogleService-Info.plist)
         .package(url: "https://github.com/google/GoogleSignIn-iOS.git", from: "8.0.0")
     ],
     targets: [

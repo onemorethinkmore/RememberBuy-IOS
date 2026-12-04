@@ -49,6 +49,7 @@ struct RememberBuyApp: App {
             GoogleOAuthClientHelper.applyClientID(clientID)
         }
         BackupManager.registerBackgroundTask()
+        PriceNotificationService.registerBackgroundTask()
     }
 
     var body: some Scene {
@@ -63,6 +64,9 @@ struct RememberBuyApp: App {
                 .task {
                     await viewModel.bootstrap()
                     BackupManager.scheduleWeeklyBackup()
+                    PriceNotificationService.scheduleNextCheck()
+                    // 開 App 時即時查一次價（跌價會出本地通知）
+                    await viewModel.refreshAllPriceWatches()
                 }
         }
     }

@@ -7,8 +7,18 @@ import UIKit
 
 @MainActor
 final class FirestoreService {
+    /// Android 版（res/values/firebase_applet_config.xml 的 firestore_database_id）用嘅係命名資料庫，
+    /// 唔係 "(default)"。iOS 必須用同一個 ID，兩邊先會讀寫同一份資料。
+    static let firestoreDatabaseID = "ai-studio-android-29739433-54ea-41ab-b350-7b667fdd5ffb"
+
     private var db: Firestore? {
-        FirebaseApp.app() != nil ? Firestore.firestore() : nil
+        FirebaseApp.app() != nil ? Firestore.firestore(database: Self.firestoreDatabaseID) : nil
+    }
+
+    /// 顯示名稱不可為空（Firestore rules 要求 1–80 字）
+    private func safeName(_ user: User, fallback: String) -> String {
+        let raw = (user.displayName ?? user.email ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return String((raw.isEmpty ? fallback : raw).prefix(80))
     }
 
     var currentUser: User? {
@@ -137,7 +147,7 @@ final class FirestoreService {
 
         try await listRef.collection("members").document(user.uid).setData([
             "uid": user.uid,
-            "displayName": user.displayName ?? "成員",
+            "displayName": safeName(user, fallback: "協作者"),
             "role": "editor",
             "joinedAt": FieldValue.serverTimestamp()
         ], merge: true)
@@ -162,12 +172,14 @@ final class FirestoreService {
         let chars = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
         let inviteCode = String((0..<8).map { _ in chars.randomElement()! })
         let listRef = db.collection("sharedLists").document()
+        let ownerName = safeName(user, fallback: "發起人")
+        let listName = String(name.prefix(100))
         var payload: [String: Any] = [
             "ownerId": user.uid,
-            "ownerName": user.displayName ?? user.email ?? "發起人",
-            "name": String(name.prefix(100)),
+            "ownerName": ownerName,
+            "name": listName,
             "colorHex": "#8B5CF6",
-            "iconName": "person.2.fill",
+            "iconName": "cart",
             "inviteCode": inviteCode,
             "memberUids": [user.uid],
             "createdAt": FieldValue.serverTimestamp(),
@@ -178,11 +190,12 @@ final class FirestoreService {
         try await db.collection("listInvites").document(inviteCode).setData([
             "listId": listRef.documentID,
             "ownerId": user.uid,
+            "listName": listName,
             "createdAt": FieldValue.serverTimestamp()
         ])
         try await listRef.collection("members").document(user.uid).setData([
             "uid": user.uid,
-            "displayName": user.displayName ?? user.email ?? "發起人",
+            "displayName": ownerName,
             "role": "owner",
             "joinedAt": FieldValue.serverTimestamp()
         ])
@@ -194,6 +207,8 @@ final class FirestoreService {
                 "category": String(item.category.prefix(50)),
                 "quantity": min(max(item.quantity, 1), 99999),
                 "isPurchased": item.isPurchased,
+                "updatedByUid": user.uid,
+                "updatedByName": ownerName,
                 "createdAt": FieldValue.serverTimestamp(),
                 "updatedAt": FieldValue.serverTimestamp()
             ]
@@ -221,10 +236,83 @@ final class FirestoreService {
 
     func leaveSharedList(listId: String, userId: String) async throws {
         let db = try requireDB()
-        try await db.collection("sharedLists").document(listId).updateData([
+        let listRef = db.collection("sharedLists").document(listId)
+        try? await listRef.collection("members").document(userId).delete()
+        try await listRef.updateData([
             "memberUids": FieldValue.arrayRemove([userId]),
             "updatedAt": FieldValue.serverTimestamp()
         ])
+    }
+
+    // MARK: - Shared List Items (/sharedLists/{listId}/items) — 欄位同 Android / firestore.rules 一致
+    func fetchSharedMembers(listId: String) async throws -> [SharedListMember] {
+        let db = try requireDB()
+        let snap = try await db.collection("sharedLists").document(listId).collection("members").getDocuments()
+        return snap.documents.compactMap { try? $0.data(as: SharedListMember.self) }
+    }
+
+    func fetchSharedItems(listId: String) async throws -> [ShoppingItem] {
+        let db = try requireDB()
+        let snap = try await db.collection("sharedLists").document(listId).collection("items").getDocuments()
+        return snap.documents.compactMap { try? $0.data(as: ShoppingItem.self) }
+    }
+
+    func createSharedItem(_ item: ShoppingItem, listId: String, user: User) async throws -> String {
+        let db = try requireDB()
+        let ref = db.collection("sharedLists").document(listId).collection("items").document()
+        var payload: [String: Any] = [
+            "userId": user.uid,
+            "listId": listId,
+            "name": String(item.name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(100)),
+            "category": String(item.category.prefix(50)),
+            "quantity": min(max(item.quantity, 1), 99999),
+            "isPurchased": item.isPurchased,
+            "updatedByUid": user.uid,
+            "updatedByName": safeName(user, fallback: "協作者"),
+            "createdAt": FieldValue.serverTimestamp(),
+            "updatedAt": FieldValue.serverTimestamp()
+        ]
+        if let unit = item.unit, !unit.isEmpty { payload["unit"] = String(unit.prefix(20)) }
+        if let price = item.price, price >= 0 { payload["price"] = price }
+        if let notes = item.notes, !notes.isEmpty { payload["notes"] = String(notes.prefix(500)) }
+        if let expiry = item.expiryDate { payload["expiryDate"] = Timestamp(date: expiry) }
+        try await ref.setData(payload)
+        return ref.documentID
+    }
+
+    func updateSharedItem(_ item: ShoppingItem, listId: String, user: User) async throws {
+        guard let id = item.id else { return }
+        let db = try requireDB()
+        let ref = db.collection("sharedLists").document(listId).collection("items").document(id)
+        var updates: [String: Any] = [
+            "name": String(item.name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(100)),
+            "category": String(item.category.prefix(50)),
+            "quantity": min(max(item.quantity, 1), 99999),
+            "isPurchased": item.isPurchased,
+            "updatedByUid": user.uid,
+            "updatedByName": safeName(user, fallback: "協作者"),
+            "updatedAt": FieldValue.serverTimestamp()
+        ]
+        if let unit = item.unit, !unit.isEmpty { updates["unit"] = String(unit.prefix(20)) } else { updates["unit"] = FieldValue.delete() }
+        if let price = item.price, price >= 0 { updates["price"] = price } else { updates["price"] = FieldValue.delete() }
+        if let notes = item.notes, !notes.isEmpty { updates["notes"] = String(notes.prefix(500)) } else { updates["notes"] = FieldValue.delete() }
+        if let expiry = item.expiryDate { updates["expiryDate"] = Timestamp(date: expiry) } else { updates["expiryDate"] = FieldValue.delete() }
+        try await ref.updateData(updates)
+    }
+
+    func toggleSharedItemPurchased(itemId: String, isPurchased: Bool, listId: String, user: User) async throws {
+        let db = try requireDB()
+        try await db.collection("sharedLists").document(listId).collection("items").document(itemId).updateData([
+            "isPurchased": isPurchased,
+            "updatedByUid": user.uid,
+            "updatedByName": safeName(user, fallback: "協作者"),
+            "updatedAt": FieldValue.serverTimestamp()
+        ])
+    }
+
+    func deleteSharedItem(itemId: String, listId: String) async throws {
+        let db = try requireDB()
+        try await db.collection("sharedLists").document(listId).collection("items").document(itemId).delete()
     }
 
     // MARK: - Merge Offline Guest Lists/Items on Sign-In

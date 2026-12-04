@@ -1,14 +1,15 @@
 # 「記住買」iOS Sideload Debug 版說明（只供自己測試）
 
-日期：2026-12-03
+日期：2026-12-03（2026-12-04 更新 project 名稱）
+**重要（2026-12-04）：App 已由 `rememberbuy-ios` 轉用 `remember-buy`（專案編號 768203542031），同 Android 共用。下面所有 Console 步驟都要喺 `remember-buy` 做。**
 用途：解決免費 Apple ID sideload 版「拍照／圖片上傳搜尋商品價錢」出現 403 嘅問題。
 **警告：呢版只適合你自己部 iPad／iPhone 測試，唔好用嚟上 App Store、唔好派俾其他用戶。正式版要轉返 App Attest。**
 
-## 點解原本會 403（已喺 Firebase Console 核實，2026-12-03）
+## 點解原本會 403（以下係 2026-12-03 喺舊 project `rememberbuy-ios` 核實嘅紀錄，只作歷史參考）
 
 用 onemorethinkmore@gmail.com 登入 Firebase Console 唯讀檢查結果：
 
-- iOS 用緊 Firebase project **rememberbuy-ios（853954834979）**，iOS app `com.rememberbuy.ios` 同 GoogleService-Info.plist 對得上，AI Logic（Gemini Developer API）已啟用。
+- 當時 iOS 用緊舊 Firebase project `rememberbuy-ios（853954834979）`，現已改用 `remember-buy`（2026-12-04 已唯讀核實：AI Logic Gemini Developer API 已啟用、Google 登入已啟用）。
 - 但 App Check → Apps 入面，iOS app 係「未註冊」，debug token 數量係 0。
 - App Check → APIs 入面，Firebase AI Logic 係 Baseline 未強制執行（2027-01-21 先強制）、Replay protection 已停用。
 - Google Cloud 入面相關 API 已啟用，但 iOS API key 嘅 allowlist 有 firebasevertexai、冇 generativelanguage，所以 code 入面直連 Gemini 嗰條 fallback 會俾 key restriction 擋。
@@ -30,14 +31,15 @@
 3. `RememberBuy/Services/BarcodeAndAIService.swift`
    - 403 時嘅提示文字改為叫你去登記真 Debug Token，唔再建議將 Generative Language API 加落公開 Firebase iOS key。
 
-冇改：Firebase project、GoogleService-Info.plist、bundle ID、CI workflow、其他功能。
+冇改（呢段指最初嗰版 sideload debug）：bundle ID、CI workflow、其他功能。Firebase project 已喺之後版本轉為 `remember-buy`。
 
 ## 使用步驟
 
 1. 將呢份專案推上 GitHub / Codemagic，同之前一樣 build unsigned IPA，再用 Sideloadly 裝入 iPad（免費 Apple ID，7 日要重簽）。
 2. 開 App，去「拍照／上載圖片」嗰個畫面，下面會見到「測試版 App Check Debug Token」卡，入面嗰串就係部機真 token。撳「複製 Token」。
-3. 用電腦開 Firebase Console，登入 **onemorethinkmore@gmail.com**，揀 project **rememberbuy-ios**。
+3. 用電腦開 Firebase Console，登入 **onemorethinkmore@gmail.com**，揀 project **remember-buy**。
 4. 左邊揀 App Check → Apps → `com.rememberbuy.ios` 右邊 ⋮ → **Manage debug tokens** → 新增／登記，貼上啱啱複製嘅 token，俾佢一個名（例如「Wong iPad sideload」），儲存。
+   - 之前登記喺 `rememberbuy-ios` 嘅 token 唔可以沿用，要喺 `remember-buy` 重新登記。
    - 每個 app 最多 20 個 debug token；重裝 App 之後 token 會變，要重新登記新嗰個，舊嘅可以喺 Console 刪走。
    - Token 係秘密，唔好貼去公開地方、唔好 commit 入公開 repo。
 5. 完全關閉 App 再重新開啟（等佢重新攞 App Check token），再試「拍照搜尋」／「從相簿上載圖片」。
@@ -47,7 +49,7 @@
 
 1. `RememberBuyApp.swift` 將 `useSideloadDebugProvider` 改為 `false`。
 2. 刪走 `FeatureDialogs.swift` 入面成張 Debug Token 卡（正式用戶唔應該見到 token）。
-3. 用付費 Apple Developer 帳戶（US$99／年）簽名，加 App Attest entitlement（production），喺 Firebase Console（rememberbuy-ios）App Check → Apps 註冊 App Attest，行 TestFlight 測試。
+3. 用付費 Apple Developer 帳戶（US$99／年）簽名，加 App Attest entitlement（production），喺 Firebase Console（remember-buy）App Check → Apps 註冊 App Attest，行 TestFlight 測試。
 4. 喺 Firebase Console 撤銷所有測試用 debug token。
 
 ## 未能喺呢部機驗證嘅嘢
