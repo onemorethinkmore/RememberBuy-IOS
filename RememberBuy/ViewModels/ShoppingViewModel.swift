@@ -139,6 +139,7 @@ final class ShoppingViewModel {
             isSignedIn = true
             currentUserEmail = user.email ?? user.displayName ?? "Google 帳戶"
             startSharedSync()
+            await refreshSharedData()
         } else if authStateHandle == nil {
             // Auth session 可能未還原完成，等登入狀態一有 user 就開始同步
             authStateHandle = firestore.observeAuthState { [weak self] user in
@@ -147,6 +148,7 @@ final class ShoppingViewModel {
                     self.isSignedIn = true
                     self.currentUserEmail = user.email ?? user.displayName ?? "Google 帳戶"
                     self.startSharedSync()
+                    await self.refreshSharedData()
                 }
             }
         }
@@ -560,6 +562,24 @@ final class ShoppingViewModel {
         )
     }
 
+    /// 一次性拉取所有協作清單嘅商品同成員（監聽器失效時嘅後備，getDocuments 已驗證可用）
+    func refreshSharedData() async {
+        guard firestore.currentUser != nil else { return }
+        for shared in sharedLists where shared.ownerId != "guest_user" {
+            guard let id = shared.id else { continue }
+            if let remoteItems = try? await firestore.fetchSharedItems(listId: id) {
+                items.removeAll { $0.listId == id }
+                items.append(contentsOf: remoteItems.sorted { ($0.createdAt ?? Date()) > ($1.createdAt ?? Date()) })
+            }
+            if let members = try? await firestore.fetchSharedMembers(listId: id) {
+                sharedMembers[id] = members.sorted { a, b in
+                    if (a.role == "owner") != (b.role == "owner") { return a.role == "owner" }
+                    return (a.joinedAt ?? Date()) < (b.joinedAt ?? Date())
+                }
+            }
+        }
+    }
+
     func stopSharedSync() {
         sharedListListener?.remove()
         sharedListListener = nil
@@ -623,6 +643,7 @@ final class ShoppingViewModel {
                     },
                     onError: { [weak self] error in
                         self?.sharedSyncError = "協作成員同步失敗：\(error.localizedDescription)"
+                        self?.sharedMemberListeners[id] = nil
                     }
                 )
             }
@@ -638,6 +659,7 @@ final class ShoppingViewModel {
                     },
                     onError: { [weak self] error in
                         self?.sharedSyncError = "協作項目同步失敗：\(error.localizedDescription)"
+                        self?.sharedItemListeners[id] = nil
                     }
                 )
             }
@@ -662,6 +684,7 @@ final class ShoppingViewModel {
         let privateItems = items.filter { !mergedSharedIds.contains($0.listId) }
         try? await firestore.mergeOfflineData(lists: privateLists, items: privateItems, userId: user.uid)
         startSharedSync()
+        await refreshSharedData()
     }
 
     func signOut() {
@@ -779,6 +802,7 @@ final class ShoppingViewModel {
             persistSharedLists()
         }
         syncSharedListsIntoLists()
+        await refreshSharedData()
         activeListId = joined.id ?? activeListId
         return joined
     }

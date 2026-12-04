@@ -2203,6 +2203,9 @@ struct SharedListsDialog: View {
         let canCreate = !newSharedName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isWorking
 
         ZStack {
+            // 開視窗時主動拉一次協作商品同成員（監聽器失效時都顯示到最新資料）
+            Color.clear
+                .task { await vm.refreshSharedData() }
             Color.black.opacity(0.45)
                 .ignoresSafeArea()
                 .onTapGesture { onDismiss() }
@@ -2280,10 +2283,10 @@ struct SharedListsDialog: View {
 
                                 HStack(spacing: 8) {
                                     Text(l10n.text("邀請碼：\(shared.inviteCode)", "Invite Code: \(shared.inviteCode)"))
-                                        .font(.system(size: 13.5, weight: .bold, design: .monospaced))
+                                        .font(.system(size: 20, weight: .bold, design: .monospaced))
                                         .foregroundStyle(RBColor.plumSolid)
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 8)
+                                        .padding(.horizontal, 14)
+                                        .padding(.vertical, 10)
                                         .background(RBColor.plumSolid.opacity(0.12), in: Capsule())
                                     Spacer()
                                     Button {
@@ -2732,10 +2735,10 @@ struct SharedListsDialog: View {
 
                                         HStack(spacing: 8) {
                                             Text(l10n.text("邀請碼：\(list.inviteCode)", "Code: \(list.inviteCode)"))
-                                                .font(.system(size: 12.5, weight: .bold, design: .monospaced))
+                                                .font(.system(size: 16, weight: .bold, design: .monospaced))
                                                 .foregroundStyle(RBColor.plumSolid)
-                                                .padding(.horizontal, 10)
-                                                .padding(.vertical, 5)
+                                                .padding(.horizontal, 12)
+                                                .padding(.vertical, 7)
                                                 .background(RBColor.plumSolid.opacity(0.12), in: Capsule())
 
                                             Button {
