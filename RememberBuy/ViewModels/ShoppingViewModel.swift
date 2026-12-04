@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import FirebaseAuth
+import FirebaseFirestore
 
 enum ItemFilterMode: String, CaseIterable {
     case all = "全部"
@@ -27,7 +28,18 @@ final class ShoppingViewModel {
     var currentUserEmail: String = "本機離線訪客"
     var isSignedIn: Bool = false
 
+    /// 共享清單同步失敗時嘅提示（協作視窗會顯示）
+    var sharedSyncError: String? = nil
+    /// 每份協作清單嘅成員（key = 協作清單 ID），建立者排第一，之後按加入時間
+    var sharedMembers: [String: [SharedListMember]] = [:]
+    var currentUserUid: String? { firestore.currentUser?.uid }
+
     private let firestore = FirestoreService()
+    @ObservationIgnored private var sharedListListener: ListenerRegistration?
+    @ObservationIgnored private var sharedItemListeners: [String: ListenerRegistration] = [:]
+    @ObservationIgnored private var sharedMemberListeners: [String: ListenerRegistration] = [:]
+    /// 已經合併入 `lists` 嘅雲端共享清單 ID（用嚟喺本機存檔時排除，避免當成私人清單上傳）
+    @ObservationIgnored private var mergedSharedIds: Set<String> = []
     private let docsDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
     private var guestFileURL: URL { docsDir.appendingPathComponent("rememberbuy_guest_backup.json") }
     private var watchesFileURL: URL { docsDir.appendingPathComponent("rb_price_watches.json") }
@@ -125,23 +137,50 @@ final class ShoppingViewModel {
         if let user = firestore.currentUser {
             isSignedIn = true
             currentUserEmail = user.email ?? user.displayName ?? "Google 帳戶"
-            if let remoteShared = try? await firestore.fetchSharedLists(userId: user.uid), !remoteShared.isEmpty {
-                self.sharedLists = remoteShared
-                persistSharedLists()
-            }
+            startSharedSync()
         }
     }
 
     // MARK: - Shopping Item CRUD
+    // 共享（協作）清單嘅項目寫去 sharedLists/{id}/items；私人清單寫去 users/{uid}/items。
+    private func pushSharedUpdate(_ item: ShoppingItem) {
+        guard let user = firestore.currentUser else { return }
+        let listId = item.listId
+        Task {
+            do {
+                try await firestore.updateSharedItem(item, listId: listId, user: user)
+            } catch {
+                sharedSyncError = "同步到協作清單失敗：\(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func pushSharedCreate(_ item: ShoppingItem) {
+        guard let user = firestore.currentUser else { return }
+        let listId = item.listId
+        Task {
+            do {
+                _ = try await firestore.createSharedItem(item, listId: listId, user: user)
+            } catch {
+                sharedSyncError = "新增到協作清單失敗：\(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func pushItemUpdate(_ item: ShoppingItem) {
+        if isCloudSharedList(item.listId) {
+            pushSharedUpdate(item)
+        } else if let uid = firestore.currentUser?.uid {
+            Task { _ = try? await firestore.upsertItem(item, userId: uid) }
+        }
+    }
+
     func togglePurchased(_ item: ShoppingItem) {
         guard let idx = items.firstIndex(where: { $0.id == item.id }) else { return }
         items[idx].isPurchased.toggle()
         items[idx].updatedAt = Date()
         saveGuestSnapshot()
-        if let uid = firestore.currentUser?.uid {
-            let updated = items[idx]
-            Task { _ = try? await firestore.upsertItem(updated, userId: uid) }
-        }
+        pushItemUpdate(items[idx])
     }
 
     func adjustItemQuantity(_ item: ShoppingItem, delta: Int) {
@@ -149,10 +188,7 @@ final class ShoppingViewModel {
         items[idx].quantity = min(999, max(1, items[idx].quantity + delta))
         items[idx].updatedAt = Date()
         saveGuestSnapshot()
-        if let uid = firestore.currentUser?.uid {
-            let updated = items[idx]
-            Task { _ = try? await firestore.upsertItem(updated, userId: uid) }
-        }
+        pushItemUpdate(items[idx])
     }
 
     func addItem(
@@ -186,7 +222,9 @@ final class ShoppingViewModel {
                 updatedAt: Date()
             )
             items.insert(newItem, at: 0)
-            if let uid = firestore.currentUser?.uid {
+            if isCloudSharedList(targetListId) {
+                pushSharedCreate(newItem)
+            } else if let uid = firestore.currentUser?.uid {
                 Task { _ = try? await firestore.upsertItem(newItem, userId: uid) }
             }
         }
@@ -217,17 +255,20 @@ final class ShoppingViewModel {
         items[idx].expiryDate = expiryDate
         items[idx].updatedAt = Date()
         saveGuestSnapshot()
-        if let uid = firestore.currentUser?.uid {
-            let updated = items[idx]
-            Task { _ = try? await firestore.upsertItem(updated, userId: uid) }
-        }
+        pushItemUpdate(items[idx])
     }
 
     func deleteItem(_ item: ShoppingItem) {
         guard let targetId = item.id else { return }
+        let listId = item.listId
         items.removeAll { $0.id == targetId }
         saveGuestSnapshot()
-        if let uid = firestore.currentUser?.uid {
+        if isCloudSharedList(listId) {
+            Task {
+                do { try await firestore.deleteSharedItem(itemId: targetId, listId: listId) }
+                catch { sharedSyncError = "由協作清單刪除失敗：\(error.localizedDescription)" }
+            }
+        } else if let uid = firestore.currentUser?.uid {
             Task { try? await firestore.deleteItem(id: targetId, userId: uid) }
         }
     }
@@ -304,7 +345,12 @@ final class ShoppingViewModel {
         lists[idx].budget = budget
         lists[idx].updatedAt = Date()
         saveGuestSnapshot()
-        if let uid = firestore.currentUser?.uid {
+        if isCloudSharedList(id) {
+            Task {
+                do { try await firestore.updateSharedListMeta(listId: id, name: trimmed, colorHex: colorHex, budget: budget) }
+                catch { sharedSyncError = "更新協作清單失敗：\(error.localizedDescription)" }
+            }
+        } else if let uid = firestore.currentUser?.uid {
             let updated = lists[idx]
             Task { _ = try? await firestore.upsertList(updated, userId: uid) }
         }
@@ -312,6 +358,13 @@ final class ShoppingViewModel {
 
     func deleteList(id: String) {
         guard lists.count > 1 else { return }
+        // 協作清單唔可以當私人清單刪除：非建立者 = 退出；建立者 = 提示
+        if isCloudSharedList(id) {
+            if let shared = sharedLists.first(where: { $0.id == id }) {
+                Task { await leaveSharedList(shared) }
+            }
+            return
+        }
         lists.removeAll { $0.id == id }
         items.removeAll { $0.listId == id }
         if activeListId == id || !lists.contains(where: { $0.id == activeListId }) {
@@ -325,8 +378,18 @@ final class ShoppingViewModel {
 
     func clearPurchasedInActiveList() {
         guard let targetListId = activeList?.id else { return }
+        let purchased = items.filter { $0.listId == targetListId && $0.isPurchased }
         items.removeAll { $0.listId == targetListId && $0.isPurchased }
         saveGuestSnapshot()
+        if isCloudSharedList(targetListId) {
+            Task {
+                for item in purchased {
+                    guard let id = item.id else { continue }
+                    do { try await firestore.deleteSharedItem(itemId: id, listId: targetListId) }
+                    catch { sharedSyncError = "清除已購買項目失敗：\(error.localizedDescription)" }
+                }
+            }
+        }
     }
 
     func deleteActiveList() {
@@ -459,19 +522,136 @@ final class ShoppingViewModel {
         persistPriceWatches()
     }
 
+    // MARK: - Shared Lists Live Sync
+    /// 雲端協作清單（排除只存在本機嘅訪客假清單）
+    func isCloudSharedList(_ id: String?) -> Bool {
+        guard let id else { return false }
+        return sharedLists.contains { $0.id == id && $0.ownerId != "guest_user" }
+    }
+
+    /// 開始監聽：我所屬嘅協作清單 + 每份清單嘅項目。Android 改動會即時反映到 iOS，反之亦然。
+    func startSharedSync() {
+        guard let uid = firestore.currentUser?.uid else { return }
+        sharedListListener?.remove()
+        sharedListListener = firestore.observeSharedLists(
+            userId: uid,
+            onChange: { [weak self] remote in
+                guard let self else { return }
+                self.sharedSyncError = nil
+                let guestLocal = self.sharedLists.filter { $0.ownerId == "guest_user" }
+                self.sharedLists = remote + guestLocal
+                self.persistSharedLists()
+                self.syncSharedListsIntoLists()
+            },
+            onError: { [weak self] error in
+                self?.sharedSyncError = "協作清單同步失敗：\(error.localizedDescription)"
+            }
+        )
+    }
+
+    func stopSharedSync() {
+        sharedListListener?.remove()
+        sharedListListener = nil
+        sharedItemListeners.values.forEach { $0.remove() }
+        sharedItemListeners = [:]
+        sharedMemberListeners.values.forEach { $0.remove() }
+        sharedMemberListeners = [:]
+        sharedMembers = [:]
+        syncSharedListsIntoLists(forceEmpty: true)
+    }
+
+    /// 將雲端協作清單合併入 `lists`（令主畫面清單切換器睇到），並為每份清單掛項目監聽
+    private func syncSharedListsIntoLists(forceEmpty: Bool = false) {
+        let cloud = forceEmpty ? [] : sharedLists.filter { $0.ownerId != "guest_user" }
+        let ids = Set(cloud.compactMap { $0.id })
+
+        // 移除已經唔再屬於我嘅協作清單
+        let removed = mergedSharedIds.subtracting(ids)
+        if !removed.isEmpty {
+            lists.removeAll { removed.contains($0.id ?? "") }
+            items.removeAll { removed.contains($0.listId) }
+            for id in removed {
+                sharedItemListeners[id]?.remove()
+                sharedItemListeners[id] = nil
+                sharedMemberListeners[id]?.remove()
+                sharedMemberListeners[id] = nil
+                sharedMembers[id] = nil
+            }
+        }
+
+        for shared in cloud {
+            guard let id = shared.id else { continue }
+            if let idx = lists.firstIndex(where: { $0.id == id }) {
+                lists[idx].name = shared.name
+                lists[idx].colorHex = shared.colorHex
+                lists[idx].budget = shared.budget
+            } else {
+                lists.append(ShoppingList(
+                    id: id,
+                    userId: shared.ownerId,
+                    name: shared.name,
+                    colorHex: shared.colorHex,
+                    iconName: "person.2.fill",
+                    budget: shared.budget,
+                    createdAt: shared.createdAt,
+                    updatedAt: shared.updatedAt
+                ))
+            }
+            if sharedMemberListeners[id] == nil {
+                sharedMemberListeners[id] = firestore.observeSharedMembers(
+                    listId: id,
+                    onChange: { [weak self] members in
+                        guard let self, self.mergedSharedIds.contains(id) else { return }
+                        self.sharedMembers[id] = members.sorted { a, b in
+                            if (a.role == "owner") != (b.role == "owner") { return a.role == "owner" }
+                            return (a.joinedAt ?? Date()) < (b.joinedAt ?? Date())
+                        }
+                    },
+                    onError: { [weak self] error in
+                        self?.sharedSyncError = "協作成員同步失敗：\(error.localizedDescription)"
+                    }
+                )
+            }
+            if sharedItemListeners[id] == nil {
+                sharedItemListeners[id] = firestore.observeSharedItems(
+                    listId: id,
+                    onChange: { [weak self] remoteItems in
+                        guard let self, self.mergedSharedIds.contains(id) else { return }
+                        self.sharedSyncError = nil
+                        self.items.removeAll { $0.listId == id }
+                        let sorted = remoteItems.sorted { ($0.createdAt ?? Date()) > ($1.createdAt ?? Date()) }
+                        self.items.append(contentsOf: sorted)
+                    },
+                    onError: { [weak self] error in
+                        self?.sharedSyncError = "協作項目同步失敗：\(error.localizedDescription)"
+                    }
+                )
+            }
+        }
+        mergedSharedIds = ids
+
+        if lists.isEmpty {
+            lists = [ShoppingList(id: "default-hk", userId: "guest_user", name: "日常購物", colorHex: "#FF6B4A", iconName: "cart.fill", budget: 600)]
+        }
+        if !lists.contains(where: { $0.id == activeListId }) {
+            activeListId = lists.first?.id ?? ""
+        }
+    }
+
     // MARK: - Shared Lists & Google Sign-In
     func signInWithGoogle() async throws {
         let user = try await firestore.signInWithGoogle()
         isSignedIn = true
         currentUserEmail = user.email ?? user.displayName ?? "Google 帳戶"
-        try? await firestore.mergeOfflineData(lists: lists, items: items, userId: user.uid)
-        if let remoteShared = try? await firestore.fetchSharedLists(userId: user.uid) {
-            self.sharedLists = remoteShared
-            persistSharedLists()
-        }
+        // 協作清單屬於雲端共享資料，唔好當成訪客清單上傳去私人空間
+        let privateLists = lists.filter { !mergedSharedIds.contains($0.id ?? "") }
+        let privateItems = items.filter { !mergedSharedIds.contains($0.listId) }
+        try? await firestore.mergeOfflineData(lists: privateLists, items: privateItems, userId: user.uid)
+        startSharedSync()
     }
 
     func signOut() {
+        stopSharedSync()
         try? firestore.signOut()
         isSignedIn = false
         currentUserEmail = "本機離線訪客"
@@ -481,6 +661,9 @@ final class ShoppingViewModel {
         guard let current = activeList else {
             return try await createSharedList(name: "日常購物", budget: nil)
         }
+        if isCloudSharedList(current.id), let existing = sharedLists.first(where: { $0.id == current.id }) {
+            return existing
+        }
         if let existing = sharedLists.first(where: { $0.name == current.name }) {
             return existing
         }
@@ -489,6 +672,20 @@ final class ShoppingViewModel {
             let created = try await firestore.createSharedList(name: current.name, budget: current.budget, items: currentItems, user: user)
             sharedLists.insert(created, at: 0)
             persistSharedLists()
+            syncSharedListsIntoLists()
+            // 轉成協作清單：項目已複製去雲端，移除原本嘅私人版本（同 Android「轉為協作清單」一致）
+            if let oldId = current.id, lists.count > 1 {
+                lists.removeAll { $0.id == oldId }
+                items.removeAll { $0.listId == oldId }
+                Task {
+                    for item in currentItems {
+                        if let itemId = item.id { try? await firestore.deleteItem(id: itemId, userId: user.uid) }
+                    }
+                    try? await firestore.deleteList(id: oldId, userId: user.uid)
+                }
+            }
+            activeListId = created.id ?? lists.first?.id ?? ""
+            saveGuestSnapshot()
             return created
         } else {
             let chars = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
@@ -522,6 +719,8 @@ final class ShoppingViewModel {
             let created = try await firestore.createSharedList(name: trimmed, budget: budget, items: [], user: user)
             sharedLists.insert(created, at: 0)
             persistSharedLists()
+            syncSharedListsIntoLists()
+            activeListId = created.id ?? activeListId
             return created
         } else {
             let chars = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
@@ -559,16 +758,43 @@ final class ShoppingViewModel {
             sharedLists.insert(joined, at: 0)
             persistSharedLists()
         }
+        syncSharedListsIntoLists()
+        activeListId = joined.id ?? activeListId
         return joined
+    }
+
+    /// 轉存為單人操作清單：項目複製去新嘅私人清單，然後退出（建立者 = 解散）協作清單
+    func convertSharedListToPrivate(_ shared: SharedList) async throws {
+        guard let user = firestore.currentUser, let sharedId = shared.id, shared.ownerId != "guest_user" else {
+            throw NSError(domain: "SharedList", code: 401, userInfo: [NSLocalizedDescriptionKey: "請先登入 Google 帳戶"])
+        }
+        let result = try await firestore.convertSharedListToPrivate(shared: shared, user: user)
+        sharedLists.removeAll { $0.id == sharedId }
+        persistSharedLists()
+        syncSharedListsIntoLists()
+        lists.append(result.list)
+        items.insert(contentsOf: result.items, at: 0)
+        activeListId = result.list.id ?? activeListId
+        saveGuestSnapshot()
     }
 
     func leaveSharedList(_ list: SharedList) async {
         guard let id = list.id else { return }
-        if let uid = firestore.currentUser?.uid {
-            try? await firestore.leaveSharedList(listId: id, userId: uid)
+        if let uid = firestore.currentUser?.uid, list.ownerId != "guest_user" {
+            if list.ownerId == uid {
+                sharedSyncError = "你係呢份協作清單嘅建立者，規則唔容許建立者直接退出（Android 版一樣）。"
+                return
+            }
+            do {
+                try await firestore.leaveSharedList(listId: id, userId: uid)
+            } catch {
+                sharedSyncError = "退出協作清單失敗：\(error.localizedDescription)"
+                return
+            }
         }
         sharedLists.removeAll { $0.id == id }
         persistSharedLists()
+        syncSharedListsIntoLists()
     }
 
     func activeListShareText(isEnglish: Bool = false) -> String {
@@ -701,9 +927,10 @@ final class ShoppingViewModel {
     }
 
     func saveGuestSnapshot() {
+        let shared = mergedSharedIds
         let payload = BackupManager.buildPayload(
-            lists: lists,
-            items: items,
+            lists: lists.filter { !shared.contains($0.id ?? "") },
+            items: items.filter { !shared.contains($0.listId) },
             userId: firestore.currentUser?.uid ?? "guest_user",
             userEmail: currentUserEmail
         )

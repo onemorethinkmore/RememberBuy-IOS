@@ -259,7 +259,13 @@ final class FirestoreService {
 
     func createSharedItem(_ item: ShoppingItem, listId: String, user: User) async throws -> String {
         let db = try requireDB()
-        let ref = db.collection("sharedLists").document(listId).collection("items").document()
+        let itemsRef = db.collection("sharedLists").document(listId).collection("items")
+        let ref: DocumentReference
+        if let existingId = item.id, !existingId.isEmpty {
+            ref = itemsRef.document(existingId)
+        } else {
+            ref = itemsRef.document()
+        }
         var payload: [String: Any] = [
             "userId": user.uid,
             "listId": listId,
@@ -313,6 +319,119 @@ final class FirestoreService {
     func deleteSharedItem(itemId: String, listId: String) async throws {
         let db = try requireDB()
         try await db.collection("sharedLists").document(listId).collection("items").document(itemId).delete()
+    }
+
+    // MARK: - Live Listeners (Android 版用 snapshots()，iOS 用 addSnapshotListener，兩邊即時同步)
+    func observeSharedLists(userId: String,
+                            onChange: @escaping ([SharedList]) -> Void,
+                            onError: @escaping (Error) -> Void) -> ListenerRegistration? {
+        guard let db else { return nil }
+        return db.collection("sharedLists")
+            .whereField("memberUids", arrayContains: userId)
+            .addSnapshotListener { snap, error in
+                if let error { onError(error); return }
+                guard let snap else { return }
+                if snap.metadata.isFromCache && snap.documents.isEmpty { return }
+                let parsed: [SharedList] = snap.documents.compactMap { doc in
+                    guard var list = try? doc.data(as: SharedList.self) else { return nil }
+                    list.id = doc.documentID
+                    return list
+                }
+                onChange(parsed)
+            }
+    }
+
+    func observeSharedItems(listId: String,
+                            onChange: @escaping ([ShoppingItem]) -> Void,
+                            onError: @escaping (Error) -> Void) -> ListenerRegistration? {
+        guard let db else { return nil }
+        return db.collection("sharedLists").document(listId).collection("items")
+            .addSnapshotListener { snap, error in
+                if let error { onError(error); return }
+                guard let snap else { return }
+                if snap.metadata.isFromCache && snap.documents.isEmpty { return }
+                let parsed: [ShoppingItem] = snap.documents.compactMap { try? $0.data(as: ShoppingItem.self) }
+                onChange(parsed)
+            }
+    }
+
+    func observeSharedMembers(listId: String,
+                              onChange: @escaping ([SharedListMember]) -> Void,
+                              onError: @escaping (Error) -> Void) -> ListenerRegistration? {
+        guard let db else { return nil }
+        return db.collection("sharedLists").document(listId).collection("members")
+            .addSnapshotListener { snap, error in
+                if let error { onError(error); return }
+                guard let snap else { return }
+                if snap.metadata.isFromCache && snap.documents.isEmpty { return }
+                let parsed: [SharedListMember] = snap.documents.compactMap { try? $0.data(as: SharedListMember.self) }
+                onChange(parsed)
+            }
+    }
+
+    /// 轉存為單人清單（同 Android convertSharedListToPrivate 一致）：
+    /// 1) 將雲端項目複製去私人清單；2) 建立者 = 解散協作清單（刪邀請碼、項目、成員、清單）；非建立者 = 退出。
+    func convertSharedListToPrivate(shared: SharedList, user: User) async throws -> (list: ShoppingList, items: [ShoppingItem]) {
+        let db = try requireDB()
+        guard let sharedId = shared.id else {
+            throw NSError(domain: "SharedList", code: 400, userInfo: [NSLocalizedDescriptionKey: "協作清單資料異常"])
+        }
+        let sharedItems = try await fetchSharedItems(listId: sharedId)
+
+        let trimmedName = shared.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        var newList = ShoppingList(
+            id: nil,
+            userId: user.uid,
+            name: trimmedName.isEmpty ? "日常清單" : trimmedName,
+            colorHex: shared.colorHex,
+            iconName: "cart.fill",
+            budget: shared.budget,
+            createdAt: Date(),
+            updatedAt: Date()
+        )
+        let newListId = try await upsertList(newList, userId: user.uid)
+        newList.id = newListId
+
+        var copied: [ShoppingItem] = []
+        for item in sharedItems {
+            var copy = item
+            copy.id = nil
+            copy.userId = user.uid
+            copy.listId = newListId
+            let newId = try await upsertItem(copy, userId: user.uid)
+            copy.id = newId
+            copied.append(copy)
+        }
+
+        let sharedRef = db.collection("sharedLists").document(sharedId)
+        if shared.ownerId == user.uid {
+            if !shared.inviteCode.isEmpty {
+                try? await db.collection("listInvites").document(shared.inviteCode).delete()
+            }
+            for item in sharedItems {
+                if let id = item.id { try? await sharedRef.collection("items").document(id).delete() }
+            }
+            let memberDocs = try await sharedRef.collection("members").getDocuments()
+            for doc in memberDocs.documents {
+                try? await doc.reference.delete()
+            }
+            try await sharedRef.delete()
+        } else {
+            try await leaveSharedList(listId: sharedId, userId: user.uid)
+        }
+        return (newList, copied)
+    }
+
+    /// 協作者／建立者修改共享清單名稱、顏色、預算（符合 Android 規則 Action 1／2）
+    func updateSharedListMeta(listId: String, name: String, colorHex: String, budget: Double?) async throws {
+        let db = try requireDB()
+        var updates: [String: Any] = [
+            "name": String(name.prefix(100)),
+            "colorHex": String(colorHex.prefix(16)),
+            "updatedAt": FieldValue.serverTimestamp()
+        ]
+        if let budget, budget >= 0 { updates["budget"] = budget } else { updates["budget"] = FieldValue.delete() }
+        try await db.collection("sharedLists").document(listId).updateData(updates)
     }
 
     // MARK: - Merge Offline Guest Lists/Items on Sign-In
