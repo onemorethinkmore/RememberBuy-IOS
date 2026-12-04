@@ -105,6 +105,7 @@ struct QuickPresetItem: Identifiable, Codable, Hashable {
     var category: String
     var unit: String
     var defaultPrice: Double?
+    var emoji: String? = nil
 }
 
 // MARK: - Cross-Platform Backup Schema (100% compatible with Android v54.0)

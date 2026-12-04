@@ -61,31 +61,31 @@ final class ShoppingViewModel {
     }
 
     static let defaultHKPresets: [QuickPresetItem] = [
-        .init(id: "preset-1", name: "菜心", category: "蔬菜", unit: "斤", defaultPrice: 14),
-        .init(id: "preset-2", name: "唐生菜", category: "蔬菜", unit: "個", defaultPrice: 10),
-        .init(id: "preset-3", name: "番茄", category: "蔬菜", unit: "磅", defaultPrice: 15),
-        .init(id: "preset-4", name: "富士蘋果", category: "生果", unit: "個", defaultPrice: 28),
-        .init(id: "preset-5", name: "香蕉", category: "生果", unit: "排", defaultPrice: 16),
-        .init(id: "preset-6", name: "鮮雞蛋", category: "肉品", unit: "盒", defaultPrice: 25),
-        .init(id: "preset-7", name: "急凍中雞翼", category: "冷凍", unit: "磅", defaultPrice: 34),
-        .init(id: "preset-8", name: "瘦肉 / 豬扒", category: "肉品", unit: "斤", defaultPrice: 48),
-        .init(id: "preset-9", name: "三文魚柳", category: "海鮮", unit: "份", defaultPrice: 68),
-        .init(id: "preset-10", name: "海蝦", category: "海鮮", unit: "斤", defaultPrice: 78),
-        .init(id: "preset-11", name: "維記鮮牛奶", category: "飲料", unit: "盒", defaultPrice: 25),
-        .init(id: "preset-12", name: "維他檸檬茶 6包裝", category: "飲料", unit: "排", defaultPrice: 19),
-        .init(id: "preset-13", name: "可口可樂 8罐裝", category: "飲料", unit: "排", defaultPrice: 33),
-        .init(id: "preset-14", name: "益力多 5支裝", category: "飲料", unit: "排", defaultPrice: 15),
-        .init(id: "preset-15", name: "方包 / 吐司", category: "零食", unit: "袋", defaultPrice: 18),
-        .init(id: "preset-16", name: "出前一丁 5包裝", category: "乾貨", unit: "袋", defaultPrice: 22),
-        .init(id: "preset-17", name: "金象頂上茉莉香米 5kg", category: "乾貨", unit: "包", defaultPrice: 67),
-        .init(id: "preset-18", name: "李錦記頭抽", category: "調味料", unit: "瓶", defaultPrice: 24),
-        .init(id: "preset-19", name: "花生油 900ml", category: "調味料", unit: "瓶", defaultPrice: 38),
-        .init(id: "preset-20", name: "Tempo 盒裝面紙", category: "日常用品", unit: "排", defaultPrice: 27),
-        .init(id: "preset-21", name: "捲裝廁紙 10卷", category: "日常用品", unit: "袋", defaultPrice: 35),
-        .init(id: "preset-22", name: "洗潔精", category: "日常用品", unit: "瓶", defaultPrice: 22),
-        .init(id: "preset-23", name: "急凍水餃", category: "冷凍", unit: "包", defaultPrice: 29),
-        .init(id: "preset-24", name: "牛油 / 芝士片", category: "冷凍", unit: "盒", defaultPrice: 26)
+        .init(id: "preset_milk", name: "鮮奶", category: "飲料", unit: "瓶", defaultPrice: 28, emoji: "🥛"),
+        .init(id: "preset_egg", name: "雞蛋", category: "肉品", unit: "盒", defaultPrice: 32, emoji: "🥚"),
+        .init(id: "preset_bread", name: "吐司", category: "零食", unit: "包", defaultPrice: 16, emoji: "🍞"),
+        .init(id: "preset_apple", name: "蘋果", category: "生果", unit: "顆", defaultPrice: 15, emoji: "🍎"),
+        .init(id: "preset_veggie", name: "蔬菜", category: "蔬菜", unit: "包", defaultPrice: 18, emoji: "🥬"),
+        .init(id: "preset_tissue", name: "衛生紙", category: "日常用品", unit: "串", defaultPrice: 42, emoji: "🧻"),
+        .init(id: "preset_pork", name: "豬肉片", category: "肉品", unit: "盒", defaultPrice: 55, emoji: "🥩"),
+        .init(id: "preset_coffee", name: "咖啡", category: "飲料", unit: "罐", defaultPrice: 22, emoji: "☕")
     ]
+
+    static func guessPresetEmoji(name: String) -> String {
+        let keywords: [(String, String)] = [
+            ("奶", "🥛"), ("咖啡", "☕"), ("可樂", "🥤"), ("檸檬茶", "🧃"), ("益力多", "🧃"),
+            ("蛋", "🥚"), ("吐司", "🍞"), ("方包", "🍞"), ("麵包", "🍞"),
+            ("蘋果", "🍎"), ("香蕉", "🍌"), ("番茄", "🥬"), ("菜", "🥬"),
+            ("雞", "🍗"), ("肉", "🥩"), ("豬", "🥩"), ("牛", "🥩"),
+            ("魚", "🐟"), ("蝦", "🦐"), ("紙", "🧻"), ("米", "🍚"),
+            ("麵", "🍜"), ("一丁", "🍜"), ("啤酒", "🍺"), ("芝士", "🧀"), ("牛油", "🧀"),
+            ("洗潔精", "🧴"), ("油", "🧴"), ("豉油", "🍯"), ("水餃", "🥟")
+        ]
+        for (keyword, emoji) in keywords where name.contains(keyword) {
+            return emoji
+        }
+        return "🛒"
+    }
 
     var activeList: ShoppingList? {
         lists.first { $0.id == activeListId } ?? lists.first
@@ -416,11 +416,22 @@ final class ShoppingViewModel {
     }
 
     // MARK: - Quick Presets & Custom Categories
-    func addCustomPreset(name: String, category: String, unit: String = "個", price: Double? = nil) {
+    func addCustomPreset(name: String, category: String, unit: String = "個", price: Double? = nil, emoji: String = "🛒") {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        let preset = QuickPresetItem(id: UUID().uuidString, name: trimmed, category: category, unit: unit, defaultPrice: price)
+        let preset = QuickPresetItem(id: UUID().uuidString, name: trimmed, category: category, unit: unit, defaultPrice: price, emoji: emoji)
         quickPresets.insert(preset, at: 0)
+        persistPresets()
+    }
+
+    func updatePreset(_ preset: QuickPresetItem) {
+        guard let idx = quickPresets.firstIndex(where: { $0.id == preset.id }) else { return }
+        quickPresets[idx] = preset
+        persistPresets()
+    }
+
+    func restoreDefaultPresets() {
+        quickPresets = Self.defaultHKPresets
         persistPresets()
     }
 
@@ -927,7 +938,11 @@ final class ShoppingViewModel {
 
     private func loadAuxLocalStores() {
         if let decoded = decodeStore([QuickPresetItem].self, fileURL: presetsFileURL, defaultsKey: presetsDefaultsKey), !decoded.isEmpty {
-            self.quickPresets = decoded
+            self.quickPresets = decoded.map { preset in
+                var p = preset
+                if p.emoji == nil { p.emoji = Self.guessPresetEmoji(name: p.name) }
+                return p
+            }
         } else {
             self.quickPresets = Self.defaultHKPresets
         }

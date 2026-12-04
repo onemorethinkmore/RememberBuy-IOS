@@ -2,7 +2,7 @@ import SwiftUI
 
 enum ActiveNavDialog: Identifiable {
     case storage, priceCompare, storeMap, priceMonitor, sharedLists
-    case presets, barcode, aiScan, voice, search, backup, about, newList
+    case presets, managePresets, barcode, aiScan, voice, search, backup, about, newList
     case editList, deleteList, customCategories, shareText
 
     var id: Self { self }
@@ -323,7 +323,7 @@ struct MainShoppingView: View {
                             activeDialog = .customCategories
                         }
                         morePlainRow(title: l10n.text("管理常備快捷項目", "Manage Quick Presets"), symbol: "slider.horizontal.3", tint: RBColor.warmSandSubtext) {
-                            activeDialog = .presets
+                            activeDialog = .managePresets
                         }
                         if vm.activeList != nil {
                             morePlainRow(title: l10n.text("編輯清單名稱／預算", "Edit List"), symbol: "pencil", tint: RBColor.warmSandSubtext) {
@@ -953,6 +953,8 @@ struct MainShoppingView: View {
             SharedListsDialog { activeDialog = nil }
         case .presets:
             QuickPresetsDialog { activeDialog = nil }
+        case .managePresets:
+            QuickPresetsDialog(startInManage: true) { activeDialog = nil }
         case .backup:
             BackupDialog { activeDialog = nil }
         case .aiScan:

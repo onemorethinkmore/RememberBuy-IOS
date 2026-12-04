@@ -138,8 +138,8 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
 
         let loaded = await withTaskGroup(of: [SupermarketStore].self) { group in
             group.addTask { await Self.fetchParknShopStores() }
-            group.addTask { await Self.fetchWellcomeStores(endpoint: "https://www.wellcome.com.hk/api/index/storeLocator/location") }
-            group.addTask { await Self.fetchWellcomeStores(endpoint: "https://www.marketplacehk.com/api/index/storeLocator/location") }
+            group.addTask { await Self.fetchWellcomeGroupStores(isMarketPlace: false) }
+            group.addTask { await Self.fetchWellcomeGroupStores(isMarketPlace: true) }
             group.addTask { await Self.fetchOverpassHKStores() }
 
             var combined = Self.baselineHKStores
@@ -192,18 +192,19 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
 
     private nonisolated static func fetchOverpassHKStores() async -> [SupermarketStore] {
         let mirrors = [
+            "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
             "https://overpass-api.de/api/interpreter",
-            "https://overpass.kumi.systems/api/interpreter",
-            "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
+            "https://overpass.kumi.systems/api/interpreter"
         ]
-        let ql = #"[out:json][timeout:18];(node[shop~"supermarket|convenience|department_store"][name~"百佳|PARKnSHOP|TASTE|FUSION|FOOD LE PARC|GREAT|FRESH|惠康|Wellcome|Market Place|3hreesixty|Oliver",i](22.15,113.82,22.56,114.44);way[shop~"supermarket|convenience|department_store"][name~"百佳|PARKnSHOP|TASTE|FUSION|FOOD LE PARC|GREAT|FRESH|惠康|Wellcome|Market Place|3hreesixty|Oliver",i](22.15,113.82,22.56,114.44););out center 800;"#
+        let ql = #"[out:json][timeout:25];(nwr[shop~"supermarket|convenience|department_store|greengrocer"][name~"Wellcome|惠康|Market Place|PARKnSHOP|百佳|TASTE|FUSION|International|food le parc|3hreesixty",i](22.15,113.82,22.58,114.45);nwr[shop~"supermarket|convenience|department_store|greengrocer"][brand~"Wellcome|惠康|Market Place|PARKnSHOP|百佳|TASTE|FUSION|International|food le parc|3hreesixty",i](22.15,113.82,22.58,114.45););out center tags;"#
 
         for endpoint in mirrors {
             guard let url = URL(string: endpoint) else { continue }
-            var req = URLRequest(url: url, timeoutInterval: 12.0)
+            var req = URLRequest(url: url, timeoutInterval: 30.0)
             req.httpMethod = "POST"
             req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-            req.setValue("RememberBuy-iOS/1.0", forHTTPHeaderField: "User-Agent")
+            req.setValue("application/json", forHTTPHeaderField: "Accept")
+            req.setValue("RememberBuyHK/1.1 (iOS; Supermarket Store Locator)", forHTTPHeaderField: "User-Agent")
             req.httpBody = ("data=" + (ql.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")).data(using: .utf8)
 
             do {
@@ -218,12 +219,14 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
                 var seenIDs = Set<String>()
                 return elements.compactMap { el in
                     let tags = el["tags"] as? [String: Any] ?? [:]
-                    guard let name = (tags["name:zh"] as? String) ?? (tags["name"] as? String) else { return nil }
+                    guard let name = (tags["name:zh-Hant"] as? String) ?? (tags["name:zh"] as? String) ?? (tags["name"] as? String) else { return nil }
                     let center = el["center"] as? [String: Any]
                     guard let lat = (el["lat"] as? Double) ?? (center?["lat"] as? Double),
-                          let lng = (el["lon"] as? Double) ?? (center?["lon"] as? Double) else { return nil }
+                          let lng = (el["lon"] as? Double) ?? (center?["lon"] as? Double),
+                          isInHKBounds(lat: lat, lng: lng) else { return nil }
 
-                    guard let brand = classifyBrand(name: name) else { return nil }
+                    let brandTag = (tags["brand"] as? String) ?? ""
+                    guard let brand = classifyBrand(name: name + " " + brandTag) else { return nil }
 
                     let osmID: String
                     if let rawID = el["id"] as? Int64 {
@@ -249,7 +252,7 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
                         address: addr.isEmpty ? name : addr,
                         coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lng),
                         openingHours: tags["opening_hours"] as? String,
-                        phone: tags["phone"] as? String
+                        phone: (tags["phone"] as? String) ?? (tags["contact:phone"] as? String)
                     )
                 }
             } catch {
@@ -261,7 +264,7 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
 
     private nonisolated static func classifyBrand(name: String) -> StoreBrand? {
         let lower = name.lowercased()
-        let pnsKeywords = ["百佳", "parknshop", "taste", "fusion", "food le parc", "great food hall", "international by parknshop", "新鮮生活"]
+        let pnsKeywords = ["百佳", "parknshop", "taste", "fusion", "food le parc", "great food hall", "international by parknshop", "international", "新鮮生活"]
         if pnsKeywords.contains(where: { lower.contains($0) }) || lower == "great" || lower.hasPrefix("great ") {
             return .parknshop
         }
@@ -417,11 +420,12 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
     ]
 
     private nonisolated static func fetchParknShopStores() async -> [SupermarketStore] {
-        guard let url = URL(string: "https://api.pns.hk/api/v2/pnshk/stores?fields=FULL&pageSize=500&lang=zh_HK&curr=HKD") else { return [] }
+        guard let url = URL(string: "https://api.pns.hk/api/v2/pnshk/stores?fields=FULL&pageSize=400&lang=zh_HK") else { return [] }
         do {
-            var req = URLRequest(url: url, timeoutInterval: 8.0)
+            var req = URLRequest(url: url, timeoutInterval: 15.0)
             req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
-            req.setValue("application/json", forHTTPHeaderField: "Accept")
+            req.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
+            req.setValue("zh-HK,zh-Hant;q=0.9,en;q=0.8", forHTTPHeaderField: "Accept-Language")
             req.setValue("https://www.pns.hk", forHTTPHeaderField: "Origin")
             req.setValue("https://www.pns.hk/", forHTTPHeaderField: "Referer")
             let (data, response) = try await URLSession.shared.data(for: req)
@@ -436,15 +440,35 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
                 guard let name = (item["displayName"] as? String) ?? (item["name"] as? String),
                       let geo = item["geoPoint"] as? [String: Any],
                       let lat = (geo["latitude"] as? NSNumber)?.doubleValue ?? Double("\(geo["latitude"] ?? "")"),
-                      let lng = (geo["longitude"] as? NSNumber)?.doubleValue ?? Double("\(geo["longitude"] ?? "")") else { return nil }
+                      let lng = (geo["longitude"] as? NSNumber)?.doubleValue ?? Double("\(geo["longitude"] ?? "")"),
+                      isInHKBounds(lat: lat, lng: lng) else { return nil }
 
                 let storeID = "pns-\(name)-\(String(format: "%.5f,%.5f", lat, lng))"
                 guard seenIDs.insert(storeID).inserted else { return nil }
 
                 let addressDict = item["address"] as? [String: Any]
-                let addr = addressDict?["formattedAddress"] as? String ?? ""
-                let rawDistrict = addressDict?["town"] as? String
+                var addr = addressDict?["formattedAddress"] as? String ?? ""
+                if addr.isEmpty {
+                    let line1 = (addressDict?["line1"] as? String) ?? ""
+                    let line2 = (addressDict?["line2"] as? String) ?? ""
+                    addr = [line1, line2].filter { !$0.isEmpty }.joined(separator: " ")
+                }
+                let rawDistrict = (addressDict?["district"] as? String) ?? (addressDict?["town"] as? String)
                 let district = (rawDistrict?.isEmpty == false ? rawDistrict! : inferHKDistrict(lat: lat, lng: lng))
+
+                var hours: String? = nil
+                if let opening = item["openingHours"] as? [String: Any],
+                   let weekList = opening["weekDayOpeningList"] as? [[String: Any]],
+                   let first = weekList.first {
+                    let open = ((first["openingTime"] as? [String: Any])?["formattedHour"] as? String) ?? ""
+                    let close = ((first["closingTime"] as? [String: Any])?["formattedHour"] as? String) ?? ""
+                    if !open.isEmpty && !close.isEmpty {
+                        hours = "\(open) - \(close)"
+                    }
+                }
+                if hours == nil, let content = item["storeContent"] as? String, content.contains(":") {
+                    hours = content
+                }
 
                 return SupermarketStore(
                     id: storeID,
@@ -453,7 +477,7 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
                     district: district,
                     address: addr,
                     coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lng),
-                    openingHours: nil,
+                    openingHours: hours,
                     phone: addressDict?["phone"] as? String
                 )
             }
@@ -462,12 +486,55 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
         }
     }
 
-    private nonisolated static func fetchWellcomeStores(endpoint: String) async -> [SupermarketStore] {
-        guard let url = URL(string: endpoint) else { return [] }
+    private nonisolated static func isInHKBounds(lat: Double, lng: Double) -> Bool {
+        (22.10...22.62).contains(lat) && (113.78...114.50).contains(lng)
+    }
+
+    private nonisolated static func fetchWellcomeGroupStores(isMarketPlace: Bool) async -> [SupermarketStore] {
+        let origin = isMarketPlace ? "https://www.marketplacehk.com" : "https://www.wellcome.com.hk"
+        let domainFlag = isMarketPlace ? "marketplace" : "wellcome"
+        guard let initURL = URL(string: "\(origin)/api/terns/init"),
+              let storesURL = URL(string: "\(origin)/api/index/storeLocator/location") else { return [] }
+
+        // 1) 先 call init 攞 venderId / venderBrandId / dmTenantId（攞唔到就用 Android 版嘅預設值）
+        var venderId = 5
+        var venderBrandId = isMarketPlace ? 5 : 6
+        var dmTenantId = isMarketPlace ? 0 : 15
         do {
-            var req = URLRequest(url: url, timeoutInterval: 8.0)
+            var initReq = URLRequest(url: initURL, timeoutInterval: 10.0)
+            initReq.httpMethod = "POST"
+            initReq.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
+            initReq.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
+            initReq.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+            initReq.setValue(domainFlag, forHTTPHeaderField: "domain-flag")
+            initReq.setValue(origin, forHTTPHeaderField: "Origin")
+            initReq.setValue("\(origin)/", forHTTPHeaderField: "Referer")
+            initReq.httpBody = #"{"param":{},"comm":{}}"#.data(using: .utf8)
+            let (initData, initResponse) = try await URLSession.shared.data(for: initReq)
+            if let http = initResponse as? HTTPURLResponse, (200...299).contains(http.statusCode),
+               let root = try? JSONSerialization.jsonObject(with: initData) as? [String: Any],
+               let dataDict = root["data"] as? [String: Any] {
+                if let v = (dataDict["venderId"] as? NSNumber)?.intValue { venderId = v }
+                if let v = (dataDict["venderBrandId"] as? NSNumber)?.intValue { venderBrandId = v }
+                if let v = (dataDict["dmTenantId"] as? NSNumber)?.intValue { dmTenantId = v }
+            }
+        } catch {
+            // init 失敗就用預設值繼續
+        }
+
+        // 2) POST 攞分店清單
+        do {
+            var req = URLRequest(url: storesURL, timeoutInterval: 15.0)
+            req.httpMethod = "POST"
             req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
-            req.setValue("application/json", forHTTPHeaderField: "Accept")
+            req.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
+            req.setValue("zh-HK,zh-Hant;q=0.9,en;q=0.8", forHTTPHeaderField: "Accept-Language")
+            req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+            req.setValue(domainFlag, forHTTPHeaderField: "domain-flag")
+            req.setValue(origin, forHTTPHeaderField: "Origin")
+            req.setValue("\(origin)/zh-hant/store_locator", forHTTPHeaderField: "Referer")
+            let payload = "{\"param\":{\"venderBrandId\":\(venderBrandId)},\"comm\":{\"venderId\":\(venderId),\"venderBrandId\":\(venderBrandId),\"dmTenantId\":\(dmTenantId)}}"
+            req.httpBody = payload.data(using: .utf8)
             let (data, response) = try await URLSession.shared.data(for: req)
             if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
                 return []
@@ -477,11 +544,20 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
 
             var seenIDs = Set<String>()
             return list.compactMap { item in
-                guard let name = (item["storeName"] as? String) ?? (item["name"] as? String),
+                guard let rawName = (item["storeName"] as? String) ?? (item["name"] as? String),
                       let lat = (item["latitude"] as? NSNumber)?.doubleValue ?? Double("\(item["latitude"] ?? "")") ?? Double("\(item["lat"] ?? "")"),
-                      let lng = (item["longitude"] as? NSNumber)?.doubleValue ?? Double("\(item["longitude"] ?? "")") ?? Double("\(item["lng"] ?? "")") else { return nil }
+                      let lng = (item["longitude"] as? NSNumber)?.doubleValue ?? Double("\(item["longitude"] ?? "")") ?? Double("\(item["lng"] ?? "")"),
+                      isInHKBounds(lat: lat, lng: lng) else { return nil }
 
-                let storeID = "wlc-\(name)-\(String(format: "%.5f,%.5f", lat, lng))"
+                let prefix = isMarketPlace ? "Market Place" : "惠康超級市場"
+                let name: String
+                if rawName.contains("惠康") || rawName.localizedCaseInsensitiveContains("Market Place") || rawName.localizedCaseInsensitiveContains("3hreesixty") {
+                    name = rawName
+                } else {
+                    name = "\(prefix)（\(rawName)）"
+                }
+
+                let storeID = (isMarketPlace ? "mp-" : "wlc-") + "\(rawName)-\(String(format: "%.5f,%.5f", lat, lng))"
                 guard seenIDs.insert(storeID).inserted else { return nil }
 
                 let rawDistrict = item["district"] as? String
@@ -492,10 +568,10 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
                     brand: .wellcome,
                     name: name,
                     district: district,
-                    address: (item["address"] as? String) ?? "",
+                    address: (item["storeAddress"] as? String) ?? (item["address"] as? String) ?? "",
                     coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lng),
                     openingHours: item["openingHours"] as? String,
-                    phone: item["phone"] as? String
+                    phone: (item["tel"] as? String) ?? (item["phone"] as? String)
                 )
             }
         } catch {

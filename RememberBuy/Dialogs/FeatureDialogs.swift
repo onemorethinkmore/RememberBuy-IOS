@@ -2929,14 +2929,15 @@ struct QuickPresetsDialog: View {
     @Environment(LocalizationManager.self) private var l10n
     let onDismiss: () -> Void
 
-    @State private var newName = ""
-    @State private var newCategory = "蔬菜"
-    @State private var isEditingPresets = false
     @State private var toastMessage: String? = nil
+    @State private var showManagePresets: Bool
 
-    private let cats = ["蔬菜", "生果", "肉品", "海鮮", "飲料", "零食", "乾貨", "調味料", "日常用品", "冷凍", "其他"]
+    init(startInManage: Bool = false, onDismiss: @escaping () -> Void) {
+        self.onDismiss = onDismiss
+        _showManagePresets = State(initialValue: startInManage)
+    }
 
-    private static let presetEnMap: [String: String] = [
+    static let presetEnMap: [String: String] = [
         "菜心": "Choy Sum",
         "唐生菜": "Iceberg Lettuce",
         "芥蘭": "Gai Lan",
@@ -2989,18 +2990,24 @@ struct QuickPresetsDialog: View {
         StandardNavDialog(title: l10n.text("一鍵常備快捷", "One-Tap Quick Presets"), systemImage: "bolt.fill", accentColor: Color(hex: "#E84C8E"), onDismiss: onDismiss) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
-                    Text(l10n.text("點擊膠囊即可一鍵加入「\(activeListName)」", "Tap any pill to add to '\(activeListName)'"))
+                    Text(l10n.text("點選品項即可加入記住買", "Tap items to add to list"))
                         .font(.system(size: 12.5))
                         .foregroundStyle(RBColor.warmSandSubtext)
                     Spacer()
-                    Button(isEditingPresets ? l10n.text("完成", "Done") : l10n.text("管理刪除", "Manage")) {
-                        isEditingPresets.toggle()
+                    Button {
+                        showManagePresets = true
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "slider.horizontal.3")
+                                .font(.system(size: 12, weight: .bold))
+                            Text(l10n.text("自訂快捷", "Edit Presets"))
+                                .font(.system(size: 13, weight: .bold))
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 38)
+                        .background(RBColor.plumSolid, in: Capsule())
                     }
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(isEditingPresets ? .white : RBColor.plumSolid)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(isEditingPresets ? RBColor.plumSolid : RBColor.plumSolid.opacity(0.12), in: Capsule())
                 }
 
                 if let toastMessage {
@@ -3012,70 +3019,338 @@ struct QuickPresetsDialog: View {
                         .background(Color(hex: 0xF4FBF7), in: RoundedRectangle(cornerRadius: 12))
                 }
 
-                // Add Custom Preset Bar
-                HStack(spacing: 8) {
-                    TextField(l10n.text("自訂常備商品名稱...", "Custom preset item name..."), text: $newName)
-                        .font(.system(size: 13.5))
-                        .padding(10)
-                        .background(.white, in: RoundedRectangle(cornerRadius: 12))
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
-
-                    Picker(l10n.text("分類", "Category"), selection: $newCategory) {
-                        ForEach(cats, id: \.self) { Text(l10n.category($0)).tag($0) }
-                    }
-                    .pickerStyle(.menu)
-
-                    Button(l10n.text("+ 新增", "+ Add")) {
-                        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !trimmed.isEmpty else { return }
-                        vm.addCustomPreset(name: trimmed, category: newCategory)
-                        newName = ""
-                        toastMessage = l10n.text("已新增常備項目「\(trimmed)」", "Added preset '\(trimmed)'")
-                    }
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: 40)
-                    .background(RBColor.coralCTA, in: Capsule())
-                }
-
                 FlowLayout(spacing: 8) {
                     ForEach(vm.quickPresets) { preset in
                         let shownName = displayPresetName(preset.name)
                         Button {
-                            if isEditingPresets {
-                                vm.deletePreset(id: preset.id)
-                            } else {
-                                vm.addItem(name: shownName, category: preset.category, unit: preset.unit, price: preset.defaultPrice)
-                                toastMessage = l10n.text(
-                                    "已將「\(shownName)」加入「\(activeListName)」",
-                                    "Added '\(shownName)' to '\(activeListName)'"
-                                )
-                            }
+                            vm.addItem(name: shownName, category: preset.category, unit: preset.unit, price: preset.defaultPrice)
+                            toastMessage = l10n.text(
+                                "已將「\(shownName)」加入「\(activeListName)」",
+                                "Added '\(shownName)' to '\(activeListName)'"
+                            )
                         } label: {
                             HStack(spacing: 5) {
-                                Image(systemName: isEditingPresets ? "xmark.circle.fill" : "plus")
-                                    .font(.system(size: 12, weight: .bold))
+                                Text(preset.emoji ?? "🛒")
+                                    .font(.system(size: 15))
                                 Text(shownName)
                                     .font(.system(size: 14, weight: .semibold))
-                                if let p = preset.defaultPrice, !isEditingPresets {
+                                if let p = preset.defaultPrice {
                                     Text("$\(Int(p))")
                                         .font(.system(size: 11, weight: .bold))
                                         .opacity(0.88)
                                 }
+                                Image(systemName: "plus")
+                                    .font(.system(size: 12, weight: .bold))
                             }
                             .foregroundStyle(.white)
                             .padding(.horizontal, 14)
                             .frame(minHeight: 42)
-                            .background(
-                                isEditingPresets ? RBColor.crimsonSolid : CategoryPalette.colors(for: preset.category).accent,
-                                in: Capsule()
-                            )
+                            .background(CategoryPalette.colors(for: preset.category).accent, in: Capsule())
+                        }
+                    }
+                }
+
+                if vm.quickPresets.isEmpty {
+                    Text(l10n.text("目前沒有快捷品項，可點擊「自訂快捷」新增或恢復預設。", "No quick presets configured."))
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(RBColor.warmSandSubtext)
+                }
+            }
+        } footerActions: {
+            Text(l10n.text("共 \(vm.quickPresets.count) 個常備品項", "\(vm.quickPresets.count) presets"))
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(RBColor.warmSandSubtext)
+        }
+        .sheet(isPresented: $showManagePresets) {
+            ManagePresetsSheet(onDismiss: { showManagePresets = false })
+                .environment(vm)
+                .environment(l10n)
+        }
+    }
+}
+
+struct ManagePresetsSheet: View {
+    @Environment(ShoppingViewModel.self) private var vm
+    @Environment(LocalizationManager.self) private var l10n
+    let onDismiss: () -> Void
+
+    @State private var showAddEditor = false
+    @State private var editingPreset: QuickPresetItem? = nil
+    @State private var showRestoreConfirm = false
+
+    private func displayPresetName(_ raw: String) -> String {
+        l10n.language == .en ? (QuickPresetsDialog.presetEnMap[raw] ?? raw) : raw
+    }
+
+    var body: some View {
+        StandardNavDialog(title: l10n.text("自訂常備快捷物品", "Customize Quick Presets"), systemImage: "slider.horizontal.3", accentColor: RBColor.plumSolid, onDismiss: onDismiss) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(l10n.text("點擊上方快捷可直接加入購物單。您可在下方編輯、刪除或新增您常買的物品。", "Tap a preset to add it to your list. Edit, delete or add your regular items below."))
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(RBColor.warmSandSubtext)
+
+                HStack(spacing: 10) {
+                    Button {
+                        showAddEditor = true
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "plus")
+                                .font(.system(size: 13, weight: .bold))
+                            Text(l10n.text("新增快捷品項", "Add Preset"))
+                                .font(.system(size: 14, weight: .bold))
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 44)
+                        .background(RBColor.coralCTA, in: Capsule())
+                    }
+                    Spacer()
+                    Button {
+                        showRestoreConfirm = true
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "arrow.counterclockwise")
+                                .font(.system(size: 13, weight: .bold))
+                            Text(l10n.text("恢復預設快捷", "Reset to Default"))
+                                .font(.system(size: 14, weight: .bold))
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 44)
+                        .background(RBColor.darkButtonNeutral, in: Capsule())
+                    }
+                }
+
+                if vm.quickPresets.isEmpty {
+                    Text(l10n.text("目前沒有快捷品項，可點擊上方按鈕新增或恢復預設。", "No quick presets configured."))
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(RBColor.warmSandSubtext)
+                        .padding(.vertical, 8)
+                } else {
+                    VStack(spacing: 10) {
+                        ForEach(vm.quickPresets) { preset in
+                            presetRow(preset)
                         }
                     }
                 }
             }
         }
+        .alert(l10n.text("恢復預設快捷", "Reset to Default"), isPresented: $showRestoreConfirm) {
+            Button(l10n.text("確定", "Confirm")) {
+                vm.restoreDefaultPresets()
+            }
+            Button(l10n.text("取消", "Cancel"), role: .cancel) { }
+        } message: {
+            Text(l10n.text("確定要恢復預設的 8 種常用商品快捷嗎？此操作將覆寫您目前的自訂快捷設定。", "Reset to the 8 default presets? This will overwrite your current custom presets."))
+        }
+        .sheet(isPresented: $showAddEditor) {
+            PresetEditSheet(preset: nil, onDismiss: { showAddEditor = false })
+                .environment(vm)
+                .environment(l10n)
+        }
+        .sheet(item: $editingPreset) { preset in
+            PresetEditSheet(preset: preset, onDismiss: { editingPreset = nil })
+                .environment(vm)
+                .environment(l10n)
+        }
+    }
+
+    private func presetRow(_ preset: QuickPresetItem) -> some View {
+        let colors = CategoryPalette.colors(for: preset.category)
+        return HStack(spacing: 12) {
+            Text(preset.emoji ?? "🛒")
+                .font(.system(size: 21))
+                .frame(width: 48, height: 48)
+                .background(.white, in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(RBColor.darkWarmBorder, lineWidth: 1))
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text(displayPresetName(preset.name))
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(RBColor.warmIvoryText)
+                    HStack(spacing: 3) {
+                        Image(systemName: colors.sfSymbol)
+                            .font(.system(size: 9, weight: .bold))
+                        Text(l10n.category(preset.category))
+                            .font(.system(size: 11, weight: .bold))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(colors.accent, in: Capsule())
+                }
+                Text(presetDetailText(preset))
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(RBColor.warmSandSubtext)
+            }
+
+            Spacer()
+
+            Button {
+                editingPreset = preset
+            } label: {
+                Image(systemName: "pencil")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 40, height: 40)
+                    .background(RBColor.oceanBlueSolid, in: Circle())
+            }
+            Button {
+                vm.deletePreset(id: preset.id)
+            } label: {
+                Image(systemName: "trash")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 40, height: 40)
+                    .background(RBColor.crimsonSolid, in: Circle())
+            }
+        }
+        .padding(12)
+        .background(RBColor.darkCardElevated, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(RBColor.darkWarmBorder, lineWidth: 1))
+    }
+
+    private func presetDetailText(_ preset: QuickPresetItem) -> String {
+        if let p = preset.defaultPrice {
+            let priceText = String(format: "%.1f", p)
+            return l10n.text("預設單位： \(preset.unit)  約 HK$\(priceText)", "Unit: \(preset.unit)  ~HK$\(priceText)")
+        }
+        return l10n.text("預設單位： \(preset.unit)", "Unit: \(preset.unit)")
+    }
+}
+
+struct PresetEditSheet: View {
+    @Environment(ShoppingViewModel.self) private var vm
+    @Environment(LocalizationManager.self) private var l10n
+    let preset: QuickPresetItem?
+    let onDismiss: () -> Void
+
+    @State private var name: String
+    @State private var category: String
+    @State private var unit: String
+    @State private var priceText: String
+    @State private var emoji: String
+    @State private var showNameError = false
+
+    private let cats = ["蔬菜", "生果", "肉品", "海鮮", "飲料", "零食", "乾貨", "調味料", "日常用品", "冷凍", "其他"]
+    private let units = ["個", "隻", "排", "瓶", "盒", "包", "份", "克", "罐", "條", "串", "袋", "斤", "公斤", "磅"]
+    private let emojis = ["🥛", "🥚", "🍞", "🍎", "🥬", "🥩", "☕", "🧻", "🧴", "🧀", "🍌", "🍪", "🧃", "🍜", "🧼", "🍺", "🍚", "🛒", "🥐", "🍗", "🐟", "🥤", "🍯", "🥫"]
+
+    init(preset: QuickPresetItem?, onDismiss: @escaping () -> Void) {
+        self.preset = preset
+        self.onDismiss = onDismiss
+        _name = State(initialValue: preset?.name ?? "")
+        _category = State(initialValue: preset?.category ?? "其他")
+        _unit = State(initialValue: preset?.unit ?? "個")
+        _priceText = State(initialValue: preset?.defaultPrice.map { String(format: "%.1f", $0) } ?? "")
+        _emoji = State(initialValue: preset?.emoji ?? "🛒")
+    }
+
+    var body: some View {
+        StandardNavDialog(title: preset == nil ? l10n.text("新增快捷品項", "Add Preset") : l10n.text("編輯快捷品項", "Edit Preset"), systemImage: "pencil", accentColor: RBColor.coralCTA, onDismiss: onDismiss) {
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(l10n.text("選擇圖示", "Choose Icon"))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(RBColor.warmSandSubtext)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(emojis, id: \.self) { e in
+                                Button {
+                                    emoji = e
+                                } label: {
+                                    Text(e)
+                                        .font(.system(size: 20))
+                                        .frame(width: 46, height: 46)
+                                        .background(emoji == e ? RBColor.oceanBlueSolid : RBColor.oceanBlueSolid.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
+                                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(emoji == e ? RBColor.warmIvoryText : Color.clear, lineWidth: 2))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    TextField(l10n.text("商品名稱", "Item Name"), text: $name)
+                        .font(.system(size: 15))
+                        .padding(12)
+                        .background(.white, in: RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(showNameError ? RBColor.crimsonSolid : RBColor.inputLightGrayBorder, lineWidth: 1))
+                    if showNameError {
+                        Text(l10n.text("商品名稱不能為空", "Item name cannot be empty"))
+                            .font(.system(size: 12))
+                            .foregroundStyle(RBColor.crimsonSolid)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(l10n.text("分類標籤", "Category"))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(RBColor.warmSandSubtext)
+                    Picker(l10n.text("分類標籤", "Category"), selection: $category) {
+                        ForEach(cats, id: \.self) { Text(l10n.category($0)).tag($0) }
+                    }
+                    .pickerStyle(.menu)
+                    .padding(.horizontal, 8)
+                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                    .background(.white, in: RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(l10n.text("預設單位", "Default Unit"))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(RBColor.warmSandSubtext)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(units, id: \.self) { u in
+                                Button {
+                                    unit = u
+                                } label: {
+                                    Text(u)
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(.white)
+                                        .frame(width: 46, height: 46)
+                                        .background(unit == u ? RBColor.coralCTA : RBColor.oceanBlueSolid, in: Circle())
+                                }
+                            }
+                        }
+                    }
+                }
+
+                TextField(l10n.text("預估單價 (HK$)", "Est. Price (HK$)"), text: $priceText)
+                    .keyboardType(.decimalPad)
+                    .font(.system(size: 15))
+                    .padding(12)
+                    .background(.white, in: RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
+            }
+        } footerActions: {
+            Button(l10n.text("儲存", "Save")) {
+                save()
+            }
+            .font(.system(size: 15, weight: .bold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 22)
+            .frame(minHeight: 48)
+            .background(RBColor.coralCTA, in: Capsule())
+        }
+    }
+
+    private func save() {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            showNameError = true
+            return
+        }
+        let price = Double(priceText.trimmingCharacters(in: .whitespaces))
+        if let preset {
+            vm.updatePreset(QuickPresetItem(id: preset.id, name: trimmed, category: category, unit: unit, defaultPrice: price, emoji: emoji))
+        } else {
+            vm.addCustomPreset(name: trimmed, category: category, unit: unit, price: price, emoji: emoji)
+        }
+        onDismiss()
     }
 }
 
