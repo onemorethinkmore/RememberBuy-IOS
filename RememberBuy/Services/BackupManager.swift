@@ -155,11 +155,11 @@ enum BackupManager {
         // 重新開 App 後 Firebase 登入狀態會自動回復，但 GIDSignIn 唔會，
         // 要先 restorePreviousSignIn，唔係就會誤判「尚未登入」，
         // 每週背景備份亦永遠行唔到。
-        var user = GIDSignIn.sharedInstance.currentUser
-        if user == nil {
-            user = try? await restoreGoogleSignIn()
+        var candidate = GIDSignIn.sharedInstance.currentUser
+        if candidate == nil {
+            candidate = try? await restoreGoogleSignIn()
         }
-        guard let user else {
+        guard let user = candidate else {
             throw NSError(domain: "RememberBuyBackup", code: 401, userInfo: [NSLocalizedDescriptionKey: "尚未登入 Google 帳戶，請先登入再進行雲端備份"])
         }
         let scopes = user.grantedScopes ?? []
