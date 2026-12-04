@@ -2186,8 +2186,12 @@ struct SharedListsDialog: View {
     @State private var showClientIDSetup = false
     @State private var clientIDInput = ""
     @State private var copiedScheme = false
-    @State private var confirmConvert = false
-    @State private var confirmLeave = false
+    // 用單一 alert(item:) 處理轉存／退出確認（同一畫面兩個 .alert 會令第二個彈唔出）
+    private enum SharedConfirmAction: Identifiable {
+        case convert, leave
+        var id: String { self == .convert ? "convert" : "leave" }
+    }
+    @State private var confirmAction: SharedConfirmAction? = nil
 
     private var activeSharedMatch: SharedList? {
         guard let active = vm.activeList else { return nil }
@@ -2347,7 +2351,7 @@ struct SharedListsDialog: View {
                                 let isSharedOwner = shared.ownerId == vm.currentUserUid
 
                                 Button {
-                                    confirmConvert = true
+                                    confirmAction = .convert
                                 } label: {
                                     HStack(spacing: 6) {
                                         Image(systemName: "person.crop.circle.badge.checkmark")
@@ -2363,38 +2367,62 @@ struct SharedListsDialog: View {
                                     .background(Color(hex: 0x7C4DFF), in: Capsule())
                                 }
                                 .disabled(isWorking)
-                                .alert(l10n.text("轉存為單人清單", "Convert to Personal List"), isPresented: $confirmConvert) {
-                                    Button(l10n.text("取消", "Cancel"), role: .cancel) {}
-                                    Button(l10n.text("確定", "Confirm"), role: .destructive) {
-                                        Task {
-                                            isWorking = true
-                                            isError = false
-                                            do {
-                                                try await vm.convertSharedListToPrivate(shared)
-                                                statusMessage = l10n.text(
-                                                    "已將「\(shared.name)」轉存為單人操作清單",
-                                                    "Converted '\(shared.name)' to a personal list"
-                                                )
-                                            } catch {
-                                                isError = true
-                                                statusMessage = error.localizedDescription
-                                            }
-                                            isWorking = false
-                                        }
+                                .alert(item: $confirmAction) { action in
+                                    switch action {
+                                    case .convert:
+                                        return Alert(
+                                            title: Text(l10n.text("轉存為單人清單", "Convert to Personal List")),
+                                            message: Text(isSharedOwner
+                                                ? l10n.text(
+                                                    "你係建立者：轉存後協作清單會解散（雲端共享清單、成員同邀請碼會被刪除），其他成員將無法再存取。所有項目會保留喺你嘅單人清單。",
+                                                    "You are the owner: the shared list will be dissolved (cloud list, members and invite code deleted) and other members lose access. All items are kept in your personal list.")
+                                                : l10n.text(
+                                                    "會將「\(shared.name)」所有項目複製到你嘅單人清單，然後退出協作。原本嘅協作清單同其他成員唔受影響。",
+                                                    "All items will be copied to your personal list and you will leave the shared list. The shared list and other members are not affected.")),
+                                            primaryButton: .destructive(Text(l10n.text("確定", "Confirm"))) {
+                                                Task {
+                                                    isWorking = true
+                                                    isError = false
+                                                    do {
+                                                        try await vm.convertSharedListToPrivate(shared)
+                                                        statusMessage = l10n.text(
+                                                            "已將「\(shared.name)」轉存為單人操作清單",
+                                                            "Converted '\(shared.name)' to a personal list"
+                                                        )
+                                                    } catch {
+                                                        isError = true
+                                                        statusMessage = error.localizedDescription
+                                                    }
+                                                    isWorking = false
+                                                }
+                                            },
+                                            secondaryButton: .cancel(Text(l10n.text("取消", "Cancel")))
+                                        )
+                                    case .leave:
+                                        return Alert(
+                                            title: Text(l10n.text("退出協作清單", "Leave Shared List")),
+                                            message: Text(l10n.text(
+                                                "退出後你將無法再睇到或編輯「\(shared.name)」。",
+                                                "You will no longer see or edit '\(shared.name)' after leaving.")),
+                                            primaryButton: .destructive(Text(l10n.text("退出", "Leave"))) {
+                                                Task {
+                                                    isWorking = true
+                                                    let left = await vm.leaveSharedList(shared)
+                                                    isError = !left
+                                                    statusMessage = left
+                                                        ? l10n.text("已退出協作清單「\(shared.name)」", "Left shared list '\(shared.name)'")
+                                                        : (vm.sharedSyncError ?? l10n.text("退出失敗", "Failed to leave"))
+                                                    isWorking = false
+                                                }
+                                            },
+                                            secondaryButton: .cancel(Text(l10n.text("取消", "Cancel")))
+                                        )
                                     }
-                                } message: {
-                                    Text(isSharedOwner
-                                        ? l10n.text(
-                                            "你係建立者：轉存後協作清單會解散（雲端共享清單、成員同邀請碼會被刪除），其他成員將無法再存取。所有項目會保留喺你嘅單人清單。",
-                                            "You are the owner: the shared list will be dissolved (cloud list, members and invite code deleted) and other members lose access. All items are kept in your personal list.")
-                                        : l10n.text(
-                                            "會將「\(shared.name)」所有項目複製到你嘅單人清單，然後退出協作。原本嘅協作清單同其他成員唔受影響。",
-                                            "All items will be copied to your personal list and you will leave the shared list. The shared list and other members are not affected."))
                                 }
 
                                 if !isSharedOwner {
                                     Button {
-                                        confirmLeave = true
+                                        confirmAction = .leave
                                     } label: {
                                         Label(l10n.text("退出此協作清單", "Leave Shared List"), systemImage: "rectangle.portrait.and.arrow.right")
                                             .font(.system(size: 14, weight: .bold))
@@ -2403,16 +2431,6 @@ struct SharedListsDialog: View {
                                             .background(RBColor.crimsonSolid, in: Capsule())
                                     }
                                     .disabled(isWorking)
-                                    .alert(l10n.text("退出協作清單", "Leave Shared List"), isPresented: $confirmLeave) {
-                                        Button(l10n.text("取消", "Cancel"), role: .cancel) {}
-                                        Button(l10n.text("退出", "Leave"), role: .destructive) {
-                                            Task { await vm.leaveSharedList(shared) }
-                                        }
-                                    } message: {
-                                        Text(l10n.text(
-                                            "退出後你將無法再睇到或編輯「\(shared.name)」。",
-                                            "You will no longer see or edit '\(shared.name)' after leaving."))
-                                    }
                                 }
                             } else {
                                 Text(l10n.text(
@@ -2737,15 +2755,23 @@ struct SharedListsDialog: View {
 
                                             Spacer()
 
-                                            Button {
-                                                Task { await vm.leaveSharedList(list) }
-                                            } label: {
-                                                Text(l10n.text("退出", "Leave"))
-                                                    .font(.system(size: 12, weight: .bold))
-                                                    .foregroundStyle(RBColor.crimsonSolid)
-                                                    .padding(.horizontal, 12)
-                                                    .padding(.vertical, 6)
-                                                    .background(RBColor.crimsonSolid.opacity(0.12), in: Capsule())
+                                            if list.ownerId != vm.currentUserUid {
+                                                Button {
+                                                    Task {
+                                                        let left = await vm.leaveSharedList(list)
+                                                        isError = !left
+                                                        statusMessage = left
+                                                            ? l10n.text("已退出協作清單「\(list.name)」", "Left shared list '\(list.name)'")
+                                                            : (vm.sharedSyncError ?? l10n.text("退出失敗", "Failed to leave"))
+                                                    }
+                                                } label: {
+                                                    Text(l10n.text("退出", "Leave"))
+                                                        .font(.system(size: 12, weight: .bold))
+                                                        .foregroundStyle(RBColor.crimsonSolid)
+                                                        .padding(.horizontal, 12)
+                                                        .padding(.vertical, 6)
+                                                        .background(RBColor.crimsonSolid.opacity(0.12), in: Capsule())
+                                                }
                                             }
                                         }
                                     }

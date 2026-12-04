@@ -798,23 +798,25 @@ final class ShoppingViewModel {
         saveGuestSnapshot()
     }
 
-    func leaveSharedList(_ list: SharedList) async {
-        guard let id = list.id else { return }
+    @discardableResult
+    func leaveSharedList(_ list: SharedList) async -> Bool {
+        guard let id = list.id else { return false }
         if let uid = firestore.currentUser?.uid, list.ownerId != "guest_user" {
             if list.ownerId == uid {
                 sharedSyncError = "你係呢份協作清單嘅建立者，規則唔容許建立者直接退出（Android 版一樣）。"
-                return
+                return false
             }
             do {
                 try await firestore.leaveSharedList(listId: id, userId: uid)
             } catch {
                 sharedSyncError = "退出協作清單失敗：\(error.localizedDescription)"
-                return
+                return false
             }
         }
         sharedLists.removeAll { $0.id == id }
         persistSharedLists()
         syncSharedListsIntoLists()
+        return true
     }
 
     func activeListShareText(isEnglish: Bool = false) -> String {
