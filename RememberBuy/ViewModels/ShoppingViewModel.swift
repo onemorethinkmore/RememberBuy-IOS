@@ -97,6 +97,7 @@ final class ShoppingViewModel {
     var selectedCategory: String = "全部"
     var collapsedCategories: Set<String> = []
     var searchQuery: String = ""
+    var selectedStoreFilter: String? = nil
     var currentUserEmail: String = "本機離線訪客"
     var isSignedIn: Bool = false
 
@@ -302,7 +303,11 @@ final class ShoppingViewModel {
     var activeItems: [ShoppingItem] {
         let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return items.filter { item in
-            guard item.listId == activeList?.id else { return false }
+            if let storeFilter = selectedStoreFilter {
+                guard item.storeName == storeFilter else { return false }
+            } else {
+                guard item.listId == activeList?.id else { return false }
+            }
             switch filterMode {
             case .all: break
             case .pending: if item.isPurchased { return false }

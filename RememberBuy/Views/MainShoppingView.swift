@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 enum ActiveNavDialog: Identifiable {
     case storage, priceCompare, storeMap, priceMonitor, sharedLists
@@ -591,6 +592,8 @@ struct MainShoppingView: View {
                     .padding(10)
                     .background(.white, in: RoundedRectangle(cornerRadius: 14))
                 }
+                .id(safeIndex)
+                .transition(.opacity)
             } else {
                 Button {
                     activeDialog = .priceMonitor
@@ -613,7 +616,11 @@ struct MainShoppingView: View {
 
             HStack {
                 Button {
-                    if !watches.isEmpty { watchCarouselIndex = (safeIndex - 1 + watches.count) % watches.count }
+                    if !watches.isEmpty {
+                        withAnimation(.easeInOut(duration: 0.35)) {
+                            watchCarouselIndex = (safeIndex - 1 + watches.count) % watches.count
+                        }
+                    }
                 } label: {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 14, weight: .bold))
@@ -631,7 +638,11 @@ struct MainShoppingView: View {
                     .monospacedDigit()
                 Spacer()
                 Button {
-                    if !watches.isEmpty { watchCarouselIndex = (safeIndex + 1) % watches.count }
+                    if !watches.isEmpty {
+                        withAnimation(.easeInOut(duration: 0.35)) {
+                            watchCarouselIndex = (safeIndex + 1) % watches.count
+                        }
+                    }
                 } label: {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 14, weight: .bold))
@@ -651,6 +662,12 @@ struct MainShoppingView: View {
             in: RoundedRectangle(cornerRadius: 20, style: .continuous)
         )
         .shadow(color: .black.opacity(0.12), radius: 10, x: 0, y: 4)
+        .onReceive(Timer.publish(every: 3.5, on: .main, in: .common).autoconnect()) { _ in
+            guard watches.count > 1 else { return }
+            withAnimation(.easeInOut(duration: 0.35)) {
+                watchCarouselIndex = (safeIndex + 1) % watches.count
+            }
+        }
     }
 
     // MARK: - InlineQuickAddBar
@@ -763,10 +780,23 @@ struct MainShoppingView: View {
     private var storeActionsStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(vm.storeTags) { tag in
+                if vm.selectedStoreFilter != nil {
                     Button {
-                        storeBrowseInitialStore = tag.name
-                        activeDialog = .storeBrowse
+                        vm.selectedStoreFilter = nil
+                    } label: {
+                        Label(l10n.text("全部店舖", "All Stores"), systemImage: "xmark")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 36)
+                            .background(RBColor.warmMutedHint, in: Capsule())
+                    }
+                }
+
+                ForEach(vm.storeTags) { tag in
+                    let isStoreSelected = vm.selectedStoreFilter == tag.name
+                    Button {
+                        vm.selectedStoreFilter = isStoreSelected ? nil : tag.name
                     } label: {
                         HStack(spacing: 5) {
                             Image(systemName: "tag.fill")
@@ -778,6 +808,8 @@ struct MainShoppingView: View {
                         .padding(.horizontal, 14)
                         .frame(minHeight: 36)
                         .background(Color(hex: tag.colorHex), in: Capsule())
+                        .overlay(Capsule().stroke(.white, lineWidth: isStoreSelected ? 2.5 : 0))
+                        .opacity(vm.selectedStoreFilter == nil || isStoreSelected ? 1 : 0.55)
                     }
                 }
 
@@ -824,6 +856,7 @@ struct MainShoppingView: View {
                     let isSelected = list.id == vm.activeList?.id
                     let displayName = (l10n.language == .en && (list.name == "日常買餸清單" || list.name == "日常購物")) ? "Daily Groceries" : list.name
                     Button {
+                        vm.selectedStoreFilter = nil
                         vm.activeListId = list.id ?? ""
                     } label: {
                         HStack(spacing: 6) {
