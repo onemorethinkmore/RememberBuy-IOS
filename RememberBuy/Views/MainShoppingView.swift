@@ -127,9 +127,9 @@ struct MainShoppingView: View {
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "plus")
-                            .font(.system(size: 19, weight: .bold))
+                            .font(.system(size: 21, weight: .bold))
                         Text(l10n.text("新增", "Add"))
-                            .font(.system(size: 17, weight: .bold))
+                            .font(.system(size: 19, weight: .bold))
                     }
                     .foregroundStyle(.white)
                     .padding(.horizontal, 22)
@@ -269,17 +269,17 @@ struct MainShoppingView: View {
         if !q.isEmpty {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 14, weight: .bold))
+                    .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(RBColor.amberSolid)
                 Text(l10n.text("搜尋篩選：「\(q)」（共 \(vm.activeItems.count) 項）", "Filter: '\(q)' (\(vm.activeItems.count) items)"))
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .font(.system(size: 15.5, weight: .semibold))
                     .foregroundStyle(RBColor.warmIvoryText)
                     .lineLimit(1)
                 Spacer()
                 Button(l10n.text("清除", "Clear")) {
                     vm.searchQuery = ""
                 }
-                .font(.system(size: 13, weight: .bold))
+                .font(.system(size: 15, weight: .bold))
                 .foregroundStyle(.white)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
@@ -322,7 +322,7 @@ struct MainShoppingView: View {
                         }
                     } label: {
                         Image(systemName: entry.1)
-                            .font(.system(size: 14, weight: .semibold))
+                            .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(.white)
                             .frame(width: 28, height: 28)
                             .background(entry.2, in: Circle())
@@ -336,7 +336,7 @@ struct MainShoppingView: View {
                     }
                 } label: {
                     Image(systemName: "ellipsis")
-                        .font(.system(size: 14, weight: .bold))
+                        .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(.white)
                         .frame(width: 28, height: 28)
                         .background(Color(hex: "#868E96"), in: Circle())
@@ -387,13 +387,13 @@ struct MainShoppingView: View {
                             } label: {
                                 HStack(spacing: 12) {
                                     Image(systemName: entry.symbol)
-                                        .font(.system(size: 14, weight: .semibold))
+                                        .font(.system(size: 16, weight: .semibold))
                                         .foregroundStyle(.white)
                                         .frame(width: 26, height: 26)
                                         .background(entry.color, in: Circle())
 
                                     Text(entry.title)
-                                        .font(.system(size: 15, weight: .medium))
+                                        .font(.system(size: 17, weight: .medium))
                                         .foregroundStyle(RBColor.warmIvoryText)
                                         .lineLimit(1)
 
@@ -401,7 +401,7 @@ struct MainShoppingView: View {
 
                                     if let badge = entry.badge, badge > 0 {
                                         Text("\(badge)")
-                                            .font(.system(size: 12, weight: .bold))
+                                            .font(.system(size: 14, weight: .bold))
                                             .foregroundStyle(.white)
                                             .frame(width: 22, height: 22)
                                             .background(RBColor.stampApricot, in: Circle())
@@ -445,13 +445,13 @@ struct MainShoppingView: View {
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: "info.circle")
-                                .font(.system(size: 18))
+                                .font(.system(size: 20))
                                 .foregroundStyle(RBColor.coralCTA)
                             Text(l10n.text("關於", "About"))
-                                .font(.system(size: 15, weight: .medium))
+                                .font(.system(size: 17, weight: .medium))
                                 .foregroundStyle(RBColor.warmIvoryText)
                             Text("v54.0")
-                                .font(.system(size: 11, weight: .bold))
+                                .font(.system(size: 13, weight: .bold))
                                 .foregroundStyle(RBColor.coralCTA)
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 2)
@@ -468,7 +468,7 @@ struct MainShoppingView: View {
                             vm.signOut()
                         } label: {
                             Label(l10n.text("登出", "Sign Out"), systemImage: "rectangle.portrait.and.arrow.right")
-                                .font(.system(size: 13, weight: .medium))
+                                .font(.system(size: 15, weight: .medium))
                                 .foregroundStyle(RBColor.warmSandSubtext)
                                 .frame(minHeight: 44)
                         }
@@ -493,11 +493,11 @@ struct MainShoppingView: View {
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: symbol)
-                    .font(.system(size: 16))
+                    .font(.system(size: 18))
                     .foregroundStyle(tint)
                     .frame(width: 26, height: 26)
                 Text(title)
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.system(size: 17, weight: .medium))
                     .foregroundStyle(tint == RBColor.crimsonSolid ? RBColor.crimsonSolid : RBColor.warmIvoryText)
                 Spacer()
             }
@@ -515,17 +515,17 @@ struct MainShoppingView: View {
             HStack(spacing: 8) {
                 Capsule().fill(.white).frame(width: 3, height: 18)
                 Image(systemName: "bell")
-                    .font(.system(size: 14, weight: .bold))
+                    .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(RBColor.stampRose)
                     .frame(width: 28, height: 28)
                     .background(.white, in: RoundedRectangle(cornerRadius: 8))
 
                 Text(l10n.text("價格追蹤", "Price Watch"))
-                    .font(.system(size: 16, weight: .bold))
+                    .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(.white)
 
                 Text(l10n.text("\(watches.count) 特價", "\(watches.count) Deals"))
-                    .font(.system(size: 12, weight: .bold))
+                    .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 3)
@@ -537,7 +537,7 @@ struct MainShoppingView: View {
                     activeDialog = .priceMonitor
                 } label: {
                     Text(l10n.text("管理 (\(watches.count))", "Manage (\(watches.count))"))
-                        .font(.system(size: 12, weight: .bold))
+                        .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
@@ -559,11 +559,11 @@ struct MainShoppingView: View {
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 6) {
                                 Text(watch.productName)
-                                    .font(.system(size: 15, weight: .bold))
+                                    .font(.system(size: 17, weight: .bold))
                                     .foregroundStyle(RBColor.warmIvoryText)
                                     .lineLimit(1)
                                 Text(watch.hasActivePromo ? l10n.text("特價優惠", "Promo") : l10n.text("追蹤中", "Watching"))
-                                    .font(.system(size: 11, weight: .bold))
+                                    .font(.system(size: 13, weight: .bold))
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 7)
                                     .padding(.vertical, 2)
@@ -575,14 +575,14 @@ struct MainShoppingView: View {
                                     ? (rawStore.contains("百佳") ? "PARKnSHOP" : "Wellcome")
                                     : rawStore
                                 Text("\(storeLabel) HK$\(lowest, specifier: "%.1f")")
-                                    .font(.system(size: 13, weight: .medium))
+                                    .font(.system(size: 15, weight: .medium))
                                     .foregroundStyle(RBColor.burntTerracotta)
                                     .lineLimit(1)
                             }
                         }
                         Spacer()
                         Image(systemName: "chevron.right")
-                            .font(.system(size: 13, weight: .bold))
+                            .font(.system(size: 15, weight: .bold))
                             .foregroundStyle(RBColor.warmSandSubtext)
                     }
                     .padding(10)
@@ -594,10 +594,10 @@ struct MainShoppingView: View {
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "bell.badge")
-                            .font(.system(size: 15))
+                            .font(.system(size: 17))
                             .foregroundStyle(.white)
                         Text(l10n.text("尚未設定追蹤商品，點此加入百佳／惠康特價監控", "No tracked items yet — tap to add Price Watch"))
-                            .font(.system(size: 13, weight: .medium))
+                            .font(.system(size: 15, weight: .medium))
                             .foregroundStyle(.white.opacity(0.95))
                             .lineLimit(1)
                         Spacer()
@@ -613,14 +613,14 @@ struct MainShoppingView: View {
                     if !watches.isEmpty { watchCarouselIndex = (safeIndex - 1 + watches.count) % watches.count }
                 } label: {
                     Image(systemName: "chevron.left")
-                        .font(.system(size: 12, weight: .bold))
+                        .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(RBColor.stampRose)
                         .frame(width: 26, height: 26)
                         .background(.white.opacity(0.9), in: Circle())
                 }
                 Spacer()
                 Text("\(watches.isEmpty ? 0 : safeIndex + 1)/\(watches.count)")
-                    .font(.system(size: 12, weight: .bold))
+                    .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 2)
@@ -631,7 +631,7 @@ struct MainShoppingView: View {
                     if !watches.isEmpty { watchCarouselIndex = (safeIndex + 1) % watches.count }
                 } label: {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .bold))
+                        .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(RBColor.stampRose)
                         .frame(width: 26, height: 26)
                         .background(.white.opacity(0.9), in: Circle())
@@ -666,14 +666,14 @@ struct MainShoppingView: View {
                     .background(RBColor.oceanBlueSolid, in: Circle())
             }
             TextField(l10n.text("快速新增品項...", "Quick add item..."), text: $quickAddText)
-                .font(.system(size: 15))
+                .font(.system(size: 17))
                 .foregroundStyle(RBColor.warmIvoryText)
                 .onSubmit { submitQuickAdd() }
 
             Button(l10n.text("加入", "Add")) {
                 submitQuickAdd()
             }
-            .font(.system(size: 14, weight: .bold))
+            .font(.system(size: 16, weight: .bold))
             .foregroundStyle(.white)
             .padding(.horizontal, 16)
             .frame(minHeight: 36)
@@ -711,7 +711,7 @@ struct MainShoppingView: View {
                     vm.filterMode = mode
                 } label: {
                     Text("\(title) (\(count))")
-                        .font(.system(size: 14, weight: .bold))
+                        .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(active ? .white : RBColor.warmIvoryText)
                         .frame(maxWidth: .infinity, minHeight: 38)
                         .background(active ? RBColor.coralCTA : RBColor.darkButtonNeutral, in: Capsule())
@@ -740,10 +740,10 @@ struct MainShoppingView: View {
                         HStack(spacing: 5) {
                             if cat != "全部" {
                                 Image(systemName: palette.sfSymbol)
-                                    .font(.system(size: 12))
+                                    .font(.system(size: 14))
                             }
                             Text(l10n.category(cat))
-                                .font(.system(size: 13, weight: .bold))
+                                .font(.system(size: 15, weight: .bold))
                         }
                         .foregroundStyle(.white)
                         .padding(.horizontal, 13)
@@ -770,10 +770,10 @@ struct MainShoppingView: View {
                                 Circle().fill(RBColor.warmIvoryText).frame(width: 7, height: 7)
                             }
                             Text(displayName)
-                                .font(.system(size: 14, weight: .bold))
+                                .font(.system(size: 16, weight: .bold))
                             if vm.isCloudSharedList(list.id) {
                                 Image(systemName: "person.2.fill")
-                                    .font(.system(size: 12, weight: .bold))
+                                    .font(.system(size: 14, weight: .bold))
                             }
                         }
                         .foregroundStyle(isSelected ? RBColor.warmIvoryText : .white)
@@ -787,7 +787,7 @@ struct MainShoppingView: View {
                     activeDialog = .newList
                 } label: {
                     Text(l10n.text("+ 建立新清單", "+ New List"))
-                        .font(.system(size: 14, weight: .bold))
+                        .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 14)
                         .frame(minHeight: 36)
@@ -798,7 +798,7 @@ struct MainShoppingView: View {
                     activeDialog = .editList
                 } label: {
                     Label(l10n.text("編輯清單", "Edit"), systemImage: "pencil")
-                        .font(.system(size: 14, weight: .bold))
+                        .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 14)
                         .frame(minHeight: 36)
@@ -809,7 +809,7 @@ struct MainShoppingView: View {
                     activeDialog = .deleteList
                 } label: {
                     Label(l10n.text("刪除清單", "Delete"), systemImage: "trash")
-                        .font(.system(size: 14, weight: .bold))
+                        .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 14)
                         .frame(minHeight: 36)
@@ -820,7 +820,7 @@ struct MainShoppingView: View {
                     activeDialog = .sharedLists
                 } label: {
                     Label(l10n.text("多人協力", "Share"), systemImage: "person.2")
-                        .font(.system(size: 14, weight: .bold))
+                        .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 14)
                         .frame(minHeight: 36)
@@ -836,13 +836,13 @@ struct MainShoppingView: View {
             if vm.groupedItems.isEmpty {
                 VStack(spacing: 10) {
                     Image(systemName: "cart.badge.plus")
-                        .font(.system(size: 31))
+                        .font(.system(size: 33))
                         .foregroundStyle(RBColor.coralCTA)
                     Text(l10n.text("此清單暫未有購物項目", "No shopping items here yet"))
-                        .font(.system(size: 16, weight: .bold))
+                        .font(.system(size: 18, weight: .bold))
                         .foregroundStyle(RBColor.warmIvoryText)
                     Text(l10n.text("可使用上方快速輸入條、語音、掃碼或點右下角「+ 新增」加入項目", "Use quick add, voice, barcode, or tap + Add below"))
-                        .font(.system(size: 13.5))
+                        .font(.system(size: 15.5))
                         .foregroundStyle(RBColor.warmSandSubtext)
                         .multilineTextAlignment(.center)
                 }
@@ -864,23 +864,23 @@ struct MainShoppingView: View {
                         HStack(spacing: 10) {
                             Capsule().fill(.white).frame(width: 3, height: 18)
                             Image(systemName: palette.sfSymbol)
-                                .font(.system(size: 15, weight: .semibold))
+                                .font(.system(size: 17, weight: .semibold))
                                 .foregroundStyle(palette.accent)
                                 .frame(width: 30, height: 30)
                                 .background(.white, in: RoundedRectangle(cornerRadius: 9))
                             Text(l10n.category(group.category))
-                                .font(.system(size: 16, weight: .bold))
+                                .font(.system(size: 18, weight: .bold))
                                 .foregroundStyle(.white)
                             Spacer()
                             Text("\(doneInGroup) / \(group.items.count)")
-                                .font(.system(size: 13, weight: .bold))
+                                .font(.system(size: 15, weight: .bold))
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 3)
                                 .background(.white.opacity(0.22), in: Capsule())
                                 .monospacedDigit()
                             Image(systemName: isCollapsed ? "chevron.down" : "chevron.up")
-                                .font(.system(size: 13, weight: .bold))
+                                .font(.system(size: 15, weight: .bold))
                                 .foregroundStyle(.white)
                         }
                         .padding(.horizontal, 14)
@@ -895,21 +895,21 @@ struct MainShoppingView: View {
                                     vm.togglePurchased(item)
                                 } label: {
                                     Image(systemName: item.isPurchased ? "checkmark.circle.fill" : "circle")
-                                        .font(.system(size: 25))
+                                        .font(.system(size: 27))
                                         .foregroundStyle(item.isPurchased ? RBColor.emeraldSolid : palette.accent)
                                 }
 
                                 VStack(alignment: .leading, spacing: 5) {
                                     HStack(spacing: 6) {
                                         Text(item.name)
-                                            .font(.system(size: 16, weight: .bold))
+                                            .font(.system(size: 18, weight: .bold))
                                             .strikethrough(item.isPurchased)
                                             .foregroundStyle(item.isPurchased ? RBColor.warmMutedHint : RBColor.warmIvoryText)
                                             .lineLimit(1)
 
                                         if item.isPurchased {
                                             Text(l10n.text("已購", "Bought"))
-                                                .font(.system(size: 12, weight: .bold))
+                                                .font(.system(size: 14, weight: .bold))
                                                 .foregroundStyle(.white)
                                                 .padding(.horizontal, 8)
                                                 .padding(.vertical, 2)
@@ -920,9 +920,9 @@ struct MainShoppingView: View {
                                     HStack(spacing: 6) {
                                         HStack(spacing: 3) {
                                             Image(systemName: palette.sfSymbol)
-                                                .font(.system(size: 11))
+                                                .font(.system(size: 13))
                                             Text(l10n.category(item.category))
-                                                .font(.system(size: 12, weight: .semibold))
+                                                .font(.system(size: 14, weight: .semibold))
                                         }
                                         .foregroundStyle(item.isPurchased ? RBColor.warmMutedHint : palette.accent)
                                         .padding(.horizontal, 8)
@@ -931,7 +931,7 @@ struct MainShoppingView: View {
                                         .overlay(Capsule().stroke(item.isPurchased ? RBColor.warmMutedHint.opacity(0.5) : palette.border, lineWidth: 1))
 
                                         Text("\(item.quantity) \(l10n.unit(item.unit ?? "個"))")
-                                            .font(.system(size: 12, weight: .bold))
+                                            .font(.system(size: 14, weight: .bold))
                                             .foregroundStyle(.white)
                                             .padding(.horizontal, 8)
                                             .padding(.vertical, 2)
@@ -940,9 +940,9 @@ struct MainShoppingView: View {
                                         if let storeName = item.storeName, !storeName.isEmpty {
                                             HStack(spacing: 3) {
                                                 Image(systemName: "tag.fill")
-                                                    .font(.system(size: 10))
+                                                    .font(.system(size: 12))
                                                 Text(storeName)
-                                                    .font(.system(size: 12, weight: .bold))
+                                                    .font(.system(size: 14, weight: .bold))
                                             }
                                             .foregroundStyle(.white)
                                             .padding(.horizontal, 8)
@@ -952,7 +952,7 @@ struct MainShoppingView: View {
 
                                         if let price = item.price {
                                             Text("HK$\(price * Double(item.quantity), specifier: "%.0f")")
-                                                .font(.system(size: 13, weight: .bold))
+                                                .font(.system(size: 15, weight: .bold))
                                                 .foregroundStyle(item.isPurchased ? RBColor.warmMutedHint : palette.accent)
                                                 .monospacedDigit()
                                         }
@@ -961,9 +961,9 @@ struct MainShoppingView: View {
                                     // 日期（協作清單加埋最後更新者人名）
                                     HStack(spacing: 4) {
                                         Image(systemName: "calendar")
-                                            .font(.system(size: 11))
+                                            .font(.system(size: 13))
                                         Text(itemMetaText(item))
-                                            .font(.system(size: 12))
+                                            .font(.system(size: 14))
                                             .lineLimit(1)
                                     }
                                     .foregroundStyle(RBColor.warmMutedHint)
@@ -979,14 +979,14 @@ struct MainShoppingView: View {
                                             }
                                         } label: {
                                             Image(systemName: "minus")
-                                                .font(.system(size: 12, weight: .bold))
+                                                .font(.system(size: 14, weight: .bold))
                                                 .foregroundStyle(RBColor.warmIvoryText)
                                                 .frame(width: 26, height: 26)
                                                 .background(RBColor.darkButtonNeutral, in: Circle())
                                         }
                                         .buttonStyle(.borderless)
                                         Text("\(item.quantity)")
-                                            .font(.system(size: 14, weight: .bold))
+                                            .font(.system(size: 16, weight: .bold))
                                             .monospacedDigit()
                                         Button {
                                             withAnimation(.easeOut(duration: 0.15)) {
@@ -994,7 +994,7 @@ struct MainShoppingView: View {
                                             }
                                         } label: {
                                             Image(systemName: "plus")
-                                                .font(.system(size: 12, weight: .bold))
+                                                .font(.system(size: 14, weight: .bold))
                                                 .foregroundStyle(.white)
                                                 .frame(width: 26, height: 26)
                                                 .background(palette.accent, in: Circle())
@@ -1010,7 +1010,7 @@ struct MainShoppingView: View {
                                             activeDialog = .priceCompare
                                         } label: {
                                             Image(systemName: "storefront.fill")
-                                                .font(.system(size: 12))
+                                                .font(.system(size: 14))
                                                 .foregroundStyle(.white)
                                                 .frame(width: 28, height: 28)
                                                 .background(RBColor.oceanBlueSolid, in: Circle())
@@ -1021,7 +1021,7 @@ struct MainShoppingView: View {
                                             openEditModal(for: item)
                                         } label: {
                                             Image(systemName: "pencil")
-                                                .font(.system(size: 12))
+                                                .font(.system(size: 14))
                                                 .foregroundStyle(.white)
                                                 .frame(width: 28, height: 28)
                                                 .background(RBColor.plumSolid, in: Circle())
@@ -1034,7 +1034,7 @@ struct MainShoppingView: View {
                                             }
                                         } label: {
                                             Image(systemName: "trash.fill")
-                                                .font(.system(size: 12))
+                                                .font(.system(size: 14))
                                                 .foregroundStyle(.white)
                                                 .frame(width: 28, height: 28)
                                                 .background(RBColor.crimsonSolid, in: Circle())
@@ -1188,7 +1188,7 @@ struct MainShoppingView: View {
             VStack(spacing: 0) {
                 HStack {
                     Text(isEditing ? l10n.text("編輯購物項目", "Edit Shopping Item") : l10n.text("新增購物項目", "Add Shopping Item"))
-                        .font(.system(size: 22, weight: .medium))
+                        .font(.system(size: 24, weight: .medium))
                         .foregroundStyle(RBColor.warmIvoryText)
                     Spacer()
                     Button {
@@ -1196,7 +1196,7 @@ struct MainShoppingView: View {
                         showAddSheet = false
                     } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 14, weight: .bold))
+                            .font(.system(size: 16, weight: .bold))
                             .foregroundStyle(.white)
                             .frame(width: 30, height: 30)
                             .background(RBColor.closeCancelButtonBg, in: Circle())
@@ -1211,7 +1211,7 @@ struct MainShoppingView: View {
                         // 1. Product Name Input + Circular Blue Mic Button
                         HStack(spacing: 8) {
                             TextField(l10n.text("商品名稱 *", "Item Name *"), text: $newItemName)
-                                .font(.system(size: 16))
+                                .font(.system(size: 18))
                                 .foregroundStyle(RBColor.warmIvoryText)
                                 .onChange(of: newItemName) { _, next in
                                     if !next.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -1223,7 +1223,7 @@ struct MainShoppingView: View {
                                 activeDialog = .voice
                             } label: {
                                 Image(systemName: "mic.fill")
-                                    .font(.system(size: 15, weight: .semibold))
+                                    .font(.system(size: 17, weight: .semibold))
                                     .foregroundStyle(.white)
                                     .frame(width: 34, height: 34)
                                     .background(RBColor.oceanBlueSolid, in: Circle())
@@ -1246,21 +1246,21 @@ struct MainShoppingView: View {
                         } label: {
                             HStack(spacing: 10) {
                                 Image(systemName: "storefront.fill")
-                                    .font(.system(size: 15))
+                                    .font(.system(size: 17))
                                     .foregroundStyle(.white)
                                     .frame(width: 32, height: 32)
                                     .background(.white.opacity(0.22), in: RoundedRectangle(cornerRadius: 9))
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(l10n.text("查詢香港惠康與百佳超市即時價錢", "Check HK Wellcome & PARKnSHOP Prices"))
-                                        .font(.system(size: 15, weight: .bold))
+                                        .font(.system(size: 17, weight: .bold))
                                         .foregroundStyle(.white)
                                     Text(l10n.text("香港消委會連線・現價/特價/優惠一鍵套用", "Consumer Council live feed • Apply price & deals"))
-                                        .font(.system(size: 13))
+                                        .font(.system(size: 15))
                                         .foregroundStyle(.white.opacity(0.9))
                                 }
                                 Spacer()
                                 Image(systemName: "magnifyingglass")
-                                    .font(.system(size: 15, weight: .semibold))
+                                    .font(.system(size: 17, weight: .semibold))
                                     .foregroundStyle(.white)
                             }
                             .padding(.horizontal, 12)
@@ -1275,21 +1275,21 @@ struct MainShoppingView: View {
                         } label: {
                             HStack(spacing: 10) {
                                 Image(systemName: "barcode.viewfinder")
-                                    .font(.system(size: 15))
+                                    .font(.system(size: 17))
                                     .foregroundStyle(.white)
                                     .frame(width: 32, height: 32)
                                     .background(.white.opacity(0.22), in: RoundedRectangle(cornerRadius: 9))
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(l10n.text("掃描條碼填入", "Scan Barcode to Auto-Fill"))
-                                        .font(.system(size: 15, weight: .bold))
+                                        .font(.system(size: 17, weight: .bold))
                                         .foregroundStyle(.white)
                                     Text(l10n.text("自動帶入名稱及格價", "Auto-fill product name & HK prices"))
-                                        .font(.system(size: 13))
+                                        .font(.system(size: 15))
                                         .foregroundStyle(.white.opacity(0.9))
                                 }
                                 Spacer()
                                 Image(systemName: "camera")
-                                    .font(.system(size: 15, weight: .semibold))
+                                    .font(.system(size: 17, weight: .semibold))
                                     .foregroundStyle(.white)
                             }
                             .padding(.horizontal, 12)
@@ -1301,10 +1301,10 @@ struct MainShoppingView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             HStack(spacing: 6) {
                                 Text(l10n.text("加入清單 *（可多選）", "Add to Lists * (Multi-select)"))
-                                    .font(.system(size: 13, weight: .bold))
+                                    .font(.system(size: 15, weight: .bold))
                                     .foregroundStyle(RBColor.warmSandSubtext)
                                 Text(l10n.text("已選 \(effectiveTargets.count) 個", "\(effectiveTargets.count) selected"))
-                                    .font(.system(size: 12, weight: .bold))
+                                    .font(.system(size: 14, weight: .bold))
                                     .foregroundStyle(RBColor.oceanBlueSolid)
                                     .padding(.horizontal, 8)
                                     .padding(.vertical, 2)
@@ -1329,10 +1329,10 @@ struct MainShoppingView: View {
                                             HStack(spacing: 5) {
                                                 if checked {
                                                     Image(systemName: "checkmark")
-                                                        .font(.system(size: 12, weight: .bold))
+                                                        .font(.system(size: 14, weight: .bold))
                                                 }
                                                 Text(list.name)
-                                                    .font(.system(size: 14, weight: .bold))
+                                                    .font(.system(size: 16, weight: .bold))
                                             }
                                             .foregroundStyle(checked ? .white : RBColor.warmIvoryText)
                                             .padding(.horizontal, 14)
@@ -1347,7 +1347,7 @@ struct MainShoppingView: View {
                         // 5. Category Tags Horizontal Strip
                         VStack(alignment: .leading, spacing: 6) {
                             Text(l10n.text("分類標籤", "Category"))
-                                .font(.system(size: 13, weight: .medium))
+                                .font(.system(size: 15, weight: .medium))
                                 .foregroundStyle(RBColor.warmSandSubtext)
 
                             ScrollView(.horizontal, showsIndicators: false) {
@@ -1360,9 +1360,9 @@ struct MainShoppingView: View {
                                         } label: {
                                             HStack(spacing: 5) {
                                                 Image(systemName: palette.sfSymbol)
-                                                    .font(.system(size: 12))
+                                                    .font(.system(size: 14))
                                                 Text(l10n.category(cat))
-                                                    .font(.system(size: 13, weight: .bold))
+                                                    .font(.system(size: 15, weight: .bold))
                                             }
                                             .foregroundStyle(.white)
                                             .padding(.horizontal, 13)
@@ -1381,20 +1381,20 @@ struct MainShoppingView: View {
                         HStack(alignment: .top, spacing: 12) {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(l10n.text("數量", "Qty"))
-                                    .font(.system(size: 13, weight: .medium))
+                                    .font(.system(size: 15, weight: .medium))
                                     .foregroundStyle(RBColor.warmSandSubtext)
                                 HStack(spacing: 8) {
                                     Button {
                                         if newItemQty > 1 { newItemQty -= 1 }
                                     } label: {
                                         Image(systemName: "minus")
-                                            .font(.system(size: 14, weight: .bold))
+                                            .font(.system(size: 16, weight: .bold))
                                             .foregroundStyle(RBColor.warmIvoryText)
                                             .frame(width: 32, height: 32)
                                             .background(RBColor.darkButtonNeutral, in: Circle())
                                     }
                                     Text("\(newItemQty)")
-                                        .font(.system(size: 16, weight: .bold))
+                                        .font(.system(size: 18, weight: .bold))
                                         .foregroundStyle(RBColor.warmIvoryText)
                                         .monospacedDigit()
                                         .frame(minWidth: 18)
@@ -1402,7 +1402,7 @@ struct MainShoppingView: View {
                                         if newItemQty < 999 { newItemQty += 1 }
                                     } label: {
                                         Image(systemName: "plus")
-                                            .font(.system(size: 14, weight: .bold))
+                                            .font(.system(size: 16, weight: .bold))
                                             .foregroundStyle(.white)
                                             .frame(width: 32, height: 32)
                                             .background(RBColor.coralCTA, in: Circle())
@@ -1415,7 +1415,7 @@ struct MainShoppingView: View {
 
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(l10n.text("單位", "Unit"))
-                                    .font(.system(size: 13, weight: .medium))
+                                    .font(.system(size: 15, weight: .medium))
                                     .foregroundStyle(RBColor.warmSandSubtext)
                                 ScrollView(.horizontal, showsIndicators: false) {
                                     HStack(spacing: 6) {
@@ -1425,7 +1425,7 @@ struct MainShoppingView: View {
                                                 newItemUnit = unit
                                             } label: {
                                                 Text(l10n.unit(unit))
-                                                    .font(.system(size: 14, weight: selected ? .bold : .medium))
+                                                    .font(.system(size: 16, weight: selected ? .bold : .medium))
                                                     .foregroundStyle(selected ? .white : RBColor.warmIvoryText)
                                                     .padding(.horizontal, 14)
                                                     .frame(minHeight: 36)
@@ -1454,13 +1454,13 @@ struct MainShoppingView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
                                 Text(l10n.text("店舖（選填）", "Store (Optional)"))
-                                    .font(.system(size: 14, weight: .semibold))
+                                    .font(.system(size: 16, weight: .semibold))
                                     .foregroundStyle(RBColor.warmSandSubtext)
                                 Spacer()
                                 Button(l10n.text("管理店舖", "Manage Stores")) {
                                     showStoreManager = true
                                 }
-                                .font(.system(size: 13, weight: .bold))
+                                .font(.system(size: 15, weight: .bold))
                                 .foregroundStyle(RBColor.oceanBlueSolid)
                             }
                             ScrollView(.horizontal, showsIndicators: false) {
@@ -1469,7 +1469,7 @@ struct MainShoppingView: View {
                                         newItemStoreName = nil
                                     } label: {
                                         Text(l10n.text("無", "None"))
-                                            .font(.system(size: 14, weight: newItemStoreName == nil ? .bold : .medium))
+                                            .font(.system(size: 16, weight: newItemStoreName == nil ? .bold : .medium))
                                             .foregroundStyle(newItemStoreName == nil ? .white : RBColor.warmIvoryText)
                                             .padding(.horizontal, 12)
                                             .padding(.vertical, 7)
@@ -1482,9 +1482,9 @@ struct MainShoppingView: View {
                                         } label: {
                                             HStack(spacing: 4) {
                                                 Image(systemName: "tag.fill")
-                                                    .font(.system(size: 11))
+                                                    .font(.system(size: 13))
                                                 Text(tag.name)
-                                                    .font(.system(size: 14, weight: isSelected ? .bold : .medium))
+                                                    .font(.system(size: 16, weight: isSelected ? .bold : .medium))
                                             }
                                             .foregroundStyle(isSelected ? .white : Color(hex: tag.colorHex))
                                             .padding(.horizontal, 12)
@@ -1503,19 +1503,19 @@ struct MainShoppingView: View {
                         } label: {
                             HStack(spacing: 10) {
                                 Image(systemName: "calendar")
-                                    .font(.system(size: 17))
+                                    .font(.system(size: 19))
                                     .foregroundStyle(RBColor.coralCTA)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(l10n.text("建立日期", "Created Date"))
-                                        .font(.system(size: 12))
+                                        .font(.system(size: 14))
                                         .foregroundStyle(RBColor.warmSandSubtext)
                                     Text(newItemCreatedDate.formatted(.dateTime.year().month().day().weekday()))
-                                        .font(.system(size: 14, weight: .medium))
+                                        .font(.system(size: 16, weight: .medium))
                                         .foregroundStyle(RBColor.warmIvoryText)
                                 }
                                 Spacer()
                                 Text(l10n.text("變更", "Edit"))
-                                    .font(.system(size: 12, weight: .bold))
+                                    .font(.system(size: 14, weight: .bold))
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 4)
@@ -1534,14 +1534,14 @@ struct MainShoppingView: View {
                             } label: {
                                 HStack(spacing: 10) {
                                     Image(systemName: "clock")
-                                        .font(.system(size: 17))
+                                        .font(.system(size: 19))
                                         .foregroundStyle(RBColor.oceanBlueSolid)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(l10n.text("到期 / 提醒日期", "Expiry / Reminder Date"))
-                                            .font(.system(size: 12))
+                                            .font(.system(size: 14))
                                             .foregroundStyle(RBColor.warmSandSubtext)
                                         Text(newItemExpiryDate?.formatted(.dateTime.year().month().day().weekday()) ?? l10n.text("點擊選擇到期日 (可選)", "Tap to set expiry date"))
-                                            .font(.system(size: 14, weight: .medium))
+                                            .font(.system(size: 16, weight: .medium))
                                             .foregroundStyle(RBColor.warmIvoryText)
                                     }
                                     Spacer()
@@ -1551,7 +1551,7 @@ struct MainShoppingView: View {
                                 Button(l10n.text("清除", "Clear")) {
                                     newItemExpiryDate = nil
                                 }
-                                .font(.system(size: 12, weight: .bold))
+                                .font(.system(size: 14, weight: .bold))
                                 .foregroundStyle(RBColor.warmSandSubtext)
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 4)
@@ -1569,17 +1569,17 @@ struct MainShoppingView: View {
                         } label: {
                             HStack(spacing: 12) {
                                 Image(systemName: newItemIsPurchased ? "checkmark.square.fill" : "square")
-                                    .font(.system(size: 21))
+                                    .font(.system(size: 23))
                                     .foregroundStyle(newItemIsPurchased ? .white : RBColor.darkButtonNeutral)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(newItemIsPurchased
                                         ? l10n.text("已購買（方格內已加剔號 ✓）", "Purchased (Checked ✓)")
                                         : l10n.text("尚未購買（點擊在方格內加剔號）", "Not Purchased (Tap to check)"))
-                                        .font(.system(size: 15, weight: .bold))
+                                        .font(.system(size: 17, weight: .bold))
                                     Text(newItemIsPurchased
                                         ? l10n.text("商品狀態已標記為已購，金額計入累積支出", "Marked as purchased and included in total")
                                         : l10n.text("點擊即可直接標記為已購買", "Tap to mark as purchased"))
-                                        .font(.system(size: 13))
+                                        .font(.system(size: 15))
                                         .opacity(0.9)
                                 }
                                 Spacer()
@@ -1603,7 +1603,7 @@ struct MainShoppingView: View {
                         editingItem = nil
                         showAddSheet = false
                     }
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 22)
                     .frame(minHeight: 48)
@@ -1651,7 +1651,7 @@ struct MainShoppingView: View {
                         newItemIsPurchased = false
                         showAddSheet = false
                     }
-                    .font(.system(size: 16, weight: .bold))
+                    .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 22)
                     .frame(minHeight: 48)
