@@ -102,6 +102,7 @@ final class ShoppingViewModel {
     @ObservationIgnored private var authStateHandle: AuthStateDidChangeListenerHandle?
     @ObservationIgnored private var sharedListListener: ListenerRegistration?
     @ObservationIgnored private var sharedItemListeners: [String: ListenerRegistration] = [:]
+    @ObservationIgnored private var sharedListenerRetryCount: [String: Int] = [:]
     @ObservationIgnored private var sharedMemberListeners: [String: ListenerRegistration] = [:]
     /// 已經合併入 `lists` 嘅雲端共享清單 ID（用嚟喺本機存檔時排除，避免當成私人清單上傳）
     @ObservationIgnored private var mergedSharedIds: Set<String> = []
@@ -211,11 +212,22 @@ final class ShoppingViewModel {
         if changed { saveGuestSnapshot() }
     }
 
+    /// 協作監聽器出錯後嘅復原：重新掛監聽 + 一次性拉取（上限 3 次，避免權限錯誤時無限重試）
+    private func recoverSharedListeners(listId: String) {
+        let count = (sharedListenerRetryCount[listId] ?? 0) + 1
+        sharedListenerRetryCount[listId] = count
+        guard count <= 3, mergedSharedIds.contains(listId) else { return }
+        syncSharedListsIntoLists()
+        Task { await refreshSharedData() }
+    }
+
     /// 返回前景：重新下載私人資料並處理未完成佇列
     func refreshOnForeground() async {
         guard firestore.currentUser != nil else { return }
         await processPrivateSyncQueue()
         await downloadPrivateData()
+        // 每次返前景都補掛缺失嘅協作監聽器，再一次性拉取最新商品／成員
+        syncSharedListsIntoLists()
         await refreshSharedData()
     }
     private let docsDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -1113,14 +1125,18 @@ final class ShoppingViewModel {
                     listId: id,
                     onChange: { [weak self] members in
                         guard let self, self.mergedSharedIds.contains(id) else { return }
+                        self.sharedListenerRetryCount[id] = 0
                         self.sharedMembers[id] = members.sorted { a, b in
                             if (a.role == "owner") != (b.role == "owner") { return a.role == "owner" }
                             return (a.joinedAt ?? Date()) < (b.joinedAt ?? Date())
                         }
                     },
                     onError: { [weak self] error in
-                        self?.sharedSyncError = "協作成員同步失敗：\(error.localizedDescription)"
-                        self?.sharedMemberListeners[id] = nil
+                        guard let self else { return }
+                        self.sharedSyncError = "協作成員同步失敗：\(error.localizedDescription)"
+                        self.sharedMemberListeners[id]?.remove()
+                        self.sharedMemberListeners[id] = nil
+                        self.recoverSharedListeners(listId: id)
                     }
                 )
             }
@@ -1129,6 +1145,7 @@ final class ShoppingViewModel {
                     listId: id,
                     onChange: { [weak self] remoteItems in
                         guard let self, self.mergedSharedIds.contains(id) else { return }
+                        self.sharedListenerRetryCount[id] = 0
                         self.sharedSyncError = nil
                         self.items.removeAll { $0.listId == id }
                         let sorted = remoteItems.sorted { ($0.createdAt ?? Date()) > ($1.createdAt ?? Date()) }
@@ -1137,8 +1154,11 @@ final class ShoppingViewModel {
                         self.updateSharedItemsCache(listId: id, items: sorted)
                     },
                     onError: { [weak self] error in
-                        self?.sharedSyncError = "協作項目同步失敗：\(error.localizedDescription)"
-                        self?.sharedItemListeners[id] = nil
+                        guard let self else { return }
+                        self.sharedSyncError = "協作項目同步失敗：\(error.localizedDescription)"
+                        self.sharedItemListeners[id]?.remove()
+                        self.sharedItemListeners[id] = nil
+                        self.recoverSharedListeners(listId: id)
                     }
                 )
             }
@@ -1379,6 +1399,11 @@ final class ShoppingViewModel {
     }
 
     private func updateSharedItemsCache(listId: String, items remote: [ShoppingItem]) {
+        // 解散時建立者先刪商品、後刪清單：空 snapshot 會覆蓋快取，令解除副本變空。
+        // 保留最後一份非空快照做副本來源，唔俾空 snapshot 覆蓋。
+        if remote.isEmpty, let existing = sharedItemsCache[listId], !existing.isEmpty {
+            return
+        }
         sharedItemsCache[listId] = remote.map {
             SharedItemSnapshot(name: $0.name, category: $0.category, quantity: $0.quantity, unit: $0.unit,
                                price: $0.price, isPurchased: $0.isPurchased, notes: $0.notes, storeName: $0.storeName)

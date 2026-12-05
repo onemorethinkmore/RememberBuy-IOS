@@ -530,6 +530,28 @@ final class FirestoreService {
             }
     }
 
+    /// 規則要求「建立」時必須有 createdAt、「更新」時唔可以改 createdAt。
+    /// 本機清單／項目一開始就有自己嘅 UUID，所以唔可以靠 id == nil 判斷係咪新文件：
+    /// 先試更新；文件唔存在（notFound，或規則因 existing() 為空而 permissionDenied）就帶 createdAt 建立。
+    /// payload 內嘅 FieldValue.delete()（清空欄位）喺 updateData 同 setData(merge:) 都有效。
+    private func writeWithCreateFallback(_ ref: DocumentReference, payload: [String: Any], isNew: Bool) async throws {
+        var createPayload = payload
+        createPayload["createdAt"] = FieldValue.serverTimestamp()
+        if isNew {
+            try await ref.setData(createPayload, merge: true)
+            return
+        }
+        do {
+            try await ref.updateData(payload)
+        } catch {
+            let ns = error as NSError
+            guard ns.domain == FirestoreErrorDomain,
+                  ns.code == FirestoreErrorCode.notFound.rawValue
+                    || ns.code == FirestoreErrorCode.permissionDenied.rawValue else { throw error }
+            try await ref.setData(createPayload, merge: true)
+        }
+    }
+
     /// 轉存為單人清單。轉換 ID 由 shared list ID + user ID 決定，確保重試時
     /// 重用同一份私人清單及商品文件，避免中途失敗後建立同名空清單／重複商品。
     /// 建立者解散前，必須先完成所有商品複製及讀回核對。
