@@ -576,7 +576,11 @@ final class FirestoreService {
             createdAt: shared.createdAt ?? Date(),
             updatedAt: Date()
         )
-        _ = try await upsertList(newList, userId: user.uid)
+        do {
+            _ = try await upsertList(newList, userId: user.uid)
+        } catch {
+            throw NSError(domain: "SharedList", code: 501, userInfo: [NSLocalizedDescriptionKey: "建立私人清單失敗：\(error.localizedDescription)"])
+        }
 
         var copied: [ShoppingItem] = []
         copied.reserveCapacity(sharedItems.count)
@@ -588,7 +592,11 @@ final class FirestoreService {
             copy.id = "shared-convert-\(safeSharedId)-\(sourceItemId)"
             copy.userId = user.uid
             copy.listId = privateListId
-            _ = try await upsertItem(copy, userId: user.uid)
+            do {
+                _ = try await upsertItem(copy, userId: user.uid)
+            } catch {
+                throw NSError(domain: "SharedList", code: 502, userInfo: [NSLocalizedDescriptionKey: "複製商品「\(copy.name)」失敗：\(error.localizedDescription)"])
+            }
             copied.append(copy)
         }
 
@@ -608,14 +616,34 @@ final class FirestoreService {
             if !dissolve { return (newList, copied) }
 
             // 清理失敗時保留主文件，讓轉換可以安全重試；不可用 try? 靜默忽略。
+            // 邀請碼文件可能已經唔存在（例如重設過邀請碼）：先確認存在先刪，
+            // 刪不存在嘅文件會因規則讀 existing() 而被拒。
             if !shared.inviteCode.isEmpty {
-                try await db.collection("listInvites").document(shared.inviteCode).delete()
+                let inviteRef = db.collection("listInvites").document(shared.inviteCode)
+                do {
+                    let inviteSnap = try await inviteRef.getDocument()
+                    if inviteSnap.exists { try await inviteRef.delete() }
+                } catch {
+                    throw NSError(domain: "SharedList", code: 503, userInfo: [NSLocalizedDescriptionKey: "刪除邀請碼失敗：\(error.localizedDescription)"])
+                }
             }
-            let itemDocs = try await sharedRef.collection("items").getDocuments()
-            for doc in itemDocs.documents { try await doc.reference.delete() }
-            let memberDocs = try await sharedRef.collection("members").getDocuments()
-            for doc in memberDocs.documents { try await doc.reference.delete() }
-            try await sharedRef.delete()
+            do {
+                let itemDocs = try await sharedRef.collection("items").getDocuments()
+                for doc in itemDocs.documents { try await doc.reference.delete() }
+            } catch {
+                throw NSError(domain: "SharedList", code: 504, userInfo: [NSLocalizedDescriptionKey: "刪除協作商品失敗：\(error.localizedDescription)"])
+            }
+            do {
+                let memberDocs = try await sharedRef.collection("members").getDocuments()
+                for doc in memberDocs.documents { try await doc.reference.delete() }
+            } catch {
+                throw NSError(domain: "SharedList", code: 505, userInfo: [NSLocalizedDescriptionKey: "刪除協作成員失敗：\(error.localizedDescription)"])
+            }
+            do {
+                try await sharedRef.delete()
+            } catch {
+                throw NSError(domain: "SharedList", code: 506, userInfo: [NSLocalizedDescriptionKey: "刪除協作清單失敗：\(error.localizedDescription)"])
+            }
         } else {
             try await leaveSharedList(listId: sharedId, userId: user.uid)
         }
