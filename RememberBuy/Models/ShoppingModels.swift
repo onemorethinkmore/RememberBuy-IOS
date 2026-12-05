@@ -23,11 +23,32 @@ struct ShoppingItem: Identifiable, Codable, Hashable {
     var price: Double?
     var isPurchased: Bool
     var notes: String?
+    var storeName: String? = nil
     var expiryDate: Date?
     var updatedByUid: String?
     var updatedByName: String?
     var createdAt: Date?
     var updatedAt: Date?
+}
+
+/// 店舖標籤（名稱＋代表色），商品卡片會用代表色做標籤底色
+struct StoreTag: Identifiable, Codable, Hashable {
+    var id: String { name }
+    var name: String
+    var colorHex: String
+
+    static let defaults: [StoreTag] = [
+        StoreTag(name: "百佳", colorHex: "#E31837"),
+        StoreTag(name: "惠康", colorHex: "#FF7A00"),
+        StoreTag(name: "優品360", colorHex: "#00A651"),
+        StoreTag(name: "759阿信屋", colorHex: "#005BAC"),
+        StoreTag(name: "大生", colorHex: "#8B5CF6"),
+        StoreTag(name: "佳宝", colorHex: "#E84C8E"),
+        StoreTag(name: "真好城", colorHex: "#1F8FEB")
+    ]
+
+    /// 管理頁可揀嘅代表色
+    static let colorChoices = ["#E31837", "#FF7A00", "#F5A623", "#00A651", "#12B5BC", "#005BAC", "#1F8FEB", "#8B5CF6", "#E84C8E", "#868E96"]
 }
 
 struct StorageItem: Identifiable, Codable, Hashable {

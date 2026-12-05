@@ -5297,3 +5297,271 @@ struct AboutDialog: View {
         }
     }
 }
+
+// MARK: - 店舖頁：按店舖睇商品
+struct StoreBrowseDialog: View {
+    @Environment(ShoppingViewModel.self) private var vm
+    @Environment(LocalizationManager.self) private var l10n
+
+    let onDismiss: () -> Void
+    @State private var selectedStore: String? = nil
+    @State private var showManager = false
+
+    private var storeItems: [ShoppingItem] {
+        guard let selectedStore else { return [] }
+        if selectedStore.isEmpty {
+            return vm.items.filter { ($0.storeName ?? "").isEmpty }
+        }
+        return vm.items.filter { $0.storeName == selectedStore }
+    }
+
+    var body: some View {
+        StandardNavDialog(title: l10n.text("按店舖睇商品", "Browse by Store"), systemImage: "tag.fill", accentColor: Color(hex: "#E31837"), onDismiss: onDismiss) {
+            VStack(alignment: .leading, spacing: 14) {
+                // 店舖清單（連商品數量）
+                VStack(spacing: 8) {
+                    ForEach(vm.storeTags) { tag in
+                        let count = vm.items.filter { $0.storeName == tag.name }.count
+                        Button {
+                            selectedStore = tag.name
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: "tag.fill")
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 30, height: 30)
+                                    .background(Color(hex: tag.colorHex), in: Circle())
+                                Text(tag.name)
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(RBColor.warmIvoryText)
+                                Spacer()
+                                Text(l10n.text("\(count) 件", "\(count) items"))
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 2)
+                                    .background(Color(hex: tag.colorHex), in: Capsule())
+                                Image(systemName: selectedStore == tag.name ? "chevron.up" : "chevron.down")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(RBColor.warmSandSubtext)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(selectedStore == tag.name ? Color(hex: tag.colorHex).opacity(0.14) : RBColor.darkCardElevated, in: RoundedRectangle(cornerRadius: 14))
+                        }
+                    }
+
+                    let unassigned = vm.items.filter { ($0.storeName ?? "").isEmpty }.count
+                    Button {
+                        selectedStore = ""
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "tag")
+                                .font(.system(size: 13))
+                                .foregroundStyle(.white)
+                                .frame(width: 30, height: 30)
+                                .background(RBColor.warmMutedHint, in: Circle())
+                            Text(l10n.text("未指定店舖", "No Store"))
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(RBColor.warmIvoryText)
+                            Spacer()
+                            Text(l10n.text("\(unassigned) 件", "\(unassigned) items"))
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 2)
+                                .background(RBColor.warmMutedHint, in: Capsule())
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(selectedStore == "" ? RBColor.warmMutedHint.opacity(0.18) : RBColor.darkCardElevated, in: RoundedRectangle(cornerRadius: 14))
+                    }
+                }
+
+                if selectedStore != nil {
+                    Divider().overlay(RBColor.darkWarmBorder)
+
+                    if storeItems.isEmpty {
+                        Text(l10n.text("呢間店舖暫時冇商品。", "No items for this store yet."))
+                            .font(.system(size: 13))
+                            .foregroundStyle(RBColor.warmSandSubtext)
+                    } else {
+                        VStack(spacing: 8) {
+                            ForEach(storeItems) { item in
+                                HStack(spacing: 10) {
+                                    Image(systemName: item.isPurchased ? "checkmark.circle.fill" : "circle")
+                                        .font(.system(size: 18))
+                                        .foregroundStyle(item.isPurchased ? RBColor.emeraldSolid : RBColor.warmSandSubtext)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        HStack(spacing: 6) {
+                                            Text(item.name)
+                                                .font(.system(size: 14, weight: .bold))
+                                                .strikethrough(item.isPurchased)
+                                                .foregroundStyle(item.isPurchased ? RBColor.warmMutedHint : RBColor.warmIvoryText)
+                                                .lineLimit(1)
+                                            if item.isPurchased {
+                                                Text(l10n.text("已購", "Bought"))
+                                                    .font(.system(size: 10, weight: .bold))
+                                                    .foregroundStyle(.white)
+                                                    .padding(.horizontal, 6)
+                                                    .padding(.vertical, 1)
+                                                    .background(RBColor.warmMutedHint, in: Capsule())
+                                            }
+                                        }
+                                        Text("\(item.quantity) \(l10n.unit(item.unit ?? "個")) · \(vm.lists.first { $0.id == item.listId }?.name ?? "")")
+                                            .font(.system(size: 11))
+                                            .foregroundStyle(RBColor.warmSandSubtext)
+                                            .lineLimit(1)
+                                    }
+                                    Spacer()
+                                    if let price = item.price {
+                                        Text("HK$\(price * Double(item.quantity), specifier: "%.0f")")
+                                            .font(.system(size: 12, weight: .bold))
+                                            .foregroundStyle(item.isPurchased ? RBColor.warmMutedHint : RBColor.coralCTA)
+                                            .monospacedDigit()
+                                    }
+                                }
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 14))
+                            }
+                        }
+                    }
+                }
+            }
+        } footerActions: {
+            Button(l10n.text("管理店舖", "Manage Stores")) {
+                showManager = true
+            }
+            .font(.system(size: 15, weight: .bold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 22)
+            .frame(minHeight: 48)
+            .background(RBColor.oceanBlueSolid, in: Capsule())
+        }
+        .overlay {
+            if showManager {
+                StoreManagerDialog { showManager = false }
+            }
+        }
+    }
+}
+
+// MARK: - 店舖管理：新增／修改／刪除店舖名同代表色
+struct StoreManagerDialog: View {
+    @Environment(ShoppingViewModel.self) private var vm
+    @Environment(LocalizationManager.self) private var l10n
+
+    let onDismiss: () -> Void
+    @State private var editingOldName: String? = nil
+    @State private var nameInput = ""
+    @State private var colorInput = StoreTag.colorChoices[0]
+
+    var body: some View {
+        StandardNavDialog(title: l10n.text("管理店舖", "Manage Stores"), systemImage: "tag.fill", accentColor: RBColor.oceanBlueSolid, onDismiss: onDismiss) {
+            VStack(alignment: .leading, spacing: 14) {
+                // 新增／修改表單
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(editingOldName == nil ? l10n.text("新增店舖", "Add Store") : l10n.text("修改店舖", "Edit Store"))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(RBColor.warmSandSubtext)
+                    TextField(l10n.text("店舖名稱", "Store Name"), text: $nameInput)
+                        .padding(12)
+                        .background(.white, in: RoundedRectangle(cornerRadius: 14))
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
+                    HStack(spacing: 8) {
+                        ForEach(StoreTag.colorChoices, id: \.self) { hex in
+                            Button { colorInput = hex } label: {
+                                Circle()
+                                    .fill(Color(hex: hex))
+                                    .frame(width: 30, height: 30)
+                                    .overlay {
+                                        if colorInput == hex {
+                                            Image(systemName: "checkmark")
+                                                .font(.system(size: 12, weight: .bold))
+                                                .foregroundStyle(.white)
+                                        }
+                                    }
+                                    .overlay(Circle().stroke(colorInput == hex ? RBColor.warmIvoryText : RBColor.darkWarmBorder, lineWidth: colorInput == hex ? 2.5 : 1))
+                            }
+                        }
+                    }
+                    HStack(spacing: 8) {
+                        Button(editingOldName == nil ? l10n.text("新增", "Add") : l10n.text("儲存修改", "Save")) {
+                            let trimmed = nameInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                            guard !trimmed.isEmpty else { return }
+                            if let old = editingOldName {
+                                vm.updateStoreTag(oldName: old, newName: trimmed, colorHex: colorInput)
+                            } else {
+                                vm.addStoreTag(name: trimmed, colorHex: colorInput)
+                            }
+                            editingOldName = nil
+                            nameInput = ""
+                        }
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 18)
+                        .frame(minHeight: 42)
+                        .background(RBColor.coralCTA, in: Capsule())
+
+                        if editingOldName != nil {
+                            Button(l10n.text("取消修改", "Cancel Edit")) {
+                                editingOldName = nil
+                                nameInput = ""
+                            }
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(RBColor.warmSandSubtext)
+                            .padding(.horizontal, 18)
+                            .frame(minHeight: 42)
+                            .background(RBColor.darkCardElevated, in: Capsule())
+                        }
+                    }
+                }
+
+                Divider().overlay(RBColor.darkWarmBorder)
+
+                // 現有店舖
+                VStack(spacing: 8) {
+                    ForEach(vm.storeTags) { tag in
+                        HStack(spacing: 10) {
+                            Circle()
+                                .fill(Color(hex: tag.colorHex))
+                                .frame(width: 22, height: 22)
+                            Text(tag.name)
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(RBColor.warmIvoryText)
+                            Spacer()
+                            Button {
+                                editingOldName = tag.name
+                                nameInput = tag.name
+                                colorInput = tag.colorHex
+                            } label: {
+                                Image(systemName: "pencil")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 30, height: 30)
+                                    .background(RBColor.plumSolid, in: Circle())
+                            }
+                            Button {
+                                if editingOldName == tag.name {
+                                    editingOldName = nil
+                                    nameInput = ""
+                                }
+                                vm.deleteStoreTag(name: tag.name)
+                            } label: {
+                                Image(systemName: "trash.fill")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 30, height: 30)
+                                    .background(RBColor.crimsonSolid, in: Circle())
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(RBColor.darkCardElevated, in: RoundedRectangle(cornerRadius: 14))
+                    }
+                }
+            }
+        }
+    }
+}

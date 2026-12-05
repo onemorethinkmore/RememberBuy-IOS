@@ -125,6 +125,11 @@ final class FirestoreService {
         } else {
             payload["notes"] = FieldValue.delete()
         }
+        if let storeName = item.storeName, !storeName.isEmpty {
+            payload["storeName"] = String(storeName.prefix(50))
+        } else {
+            payload["storeName"] = FieldValue.delete()
+        }
         if let expiryDate = item.expiryDate {
             payload["expiryDate"] = Timestamp(date: expiryDate)
         } else {
@@ -224,6 +229,11 @@ final class FirestoreService {
             payload["notes"] = String(notes.prefix(500))
         } else {
             payload["notes"] = FieldValue.delete()
+        }
+        if let storeName = item.storeName, !storeName.isEmpty {
+            payload["storeName"] = String(storeName.prefix(50))
+        } else {
+            payload["storeName"] = FieldValue.delete()
         }
 
         try await writeWithCreateFallback(docRef, payload: payload, isNew: item.id == nil)
@@ -353,6 +363,7 @@ final class FirestoreService {
             if let unit = item.unit, !unit.isEmpty { itemPayload["unit"] = String(unit.prefix(20)) }
             if let price = item.price, price >= 0 { itemPayload["price"] = price }
             if let notes = item.notes, !notes.isEmpty { itemPayload["notes"] = String(notes.prefix(500)) }
+            if let storeName = item.storeName, !storeName.isEmpty { itemPayload["storeName"] = String(storeName.prefix(50)) }
             try await listRef.collection("items").document(item.id ?? UUID().uuidString).setData(itemPayload)
         }
         var created = try await listRef.getDocument(as: SharedList.self)
@@ -419,6 +430,7 @@ final class FirestoreService {
         if let unit = item.unit, !unit.isEmpty { payload["unit"] = String(unit.prefix(20)) }
         if let price = item.price, price >= 0 { payload["price"] = price }
         if let notes = item.notes, !notes.isEmpty { payload["notes"] = String(notes.prefix(500)) }
+        if let storeName = item.storeName, !storeName.isEmpty { payload["storeName"] = String(storeName.prefix(50)) }
         if let expiry = item.expiryDate { payload["expiryDate"] = Timestamp(date: expiry) }
         try await ref.setData(payload)
         return ref.documentID
@@ -440,6 +452,7 @@ final class FirestoreService {
         if let unit = item.unit, !unit.isEmpty { updates["unit"] = String(unit.prefix(20)) } else { updates["unit"] = FieldValue.delete() }
         if let price = item.price, price >= 0 { updates["price"] = price } else { updates["price"] = FieldValue.delete() }
         if let notes = item.notes, !notes.isEmpty { updates["notes"] = String(notes.prefix(500)) } else { updates["notes"] = FieldValue.delete() }
+        if let storeName = item.storeName, !storeName.isEmpty { updates["storeName"] = String(storeName.prefix(50)) } else { updates["storeName"] = FieldValue.delete() }
         if let expiry = item.expiryDate { updates["expiryDate"] = Timestamp(date: expiry) } else { updates["expiryDate"] = FieldValue.delete() }
         try await ref.updateData(updates)
     }

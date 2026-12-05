@@ -3,7 +3,7 @@ import SwiftUI
 enum ActiveNavDialog: Identifiable {
     case storage, priceCompare, storeMap, priceMonitor, sharedLists
     case presets, managePresets, barcode, aiScan, voice, search, backup, about, newList
-    case editList, deleteList, customCategories, shareText
+    case editList, deleteList, customCategories, shareText, storeBrowse
 
     var id: Self { self }
 }
@@ -26,6 +26,8 @@ struct MainShoppingView: View {
     @State private var newItemUnit = "個"
     @State private var newItemPrice = ""
     @State private var newItemNotes = ""
+    @State private var newItemStoreName: String? = nil
+    @State private var showStoreManager = false
     @State private var newItemCreatedDate = Date()
     @State private var newItemExpiryDate: Date? = nil
     @State private var newItemIsPurchased = false
@@ -41,27 +43,32 @@ struct MainShoppingView: View {
 
         GeometryReader { proxy in
             ZStack(alignment: .bottomTrailing) {
-                RBColor.darkEspressoBg.ignoresSafeArea()
+                // 超市貨架背景圖＋白色漸層（同 Android 一致：全屏底圖，漸層由上而下淡入白色）
+                Image("supermarket_aisle_bg")
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+                    .clipped()
+                    .overlay(
+                        LinearGradient(
+                            stops: [
+                                .init(color: .white.opacity(0.78), location: 0.0),
+                                .init(color: .white.opacity(0.14), location: 0.24),
+                                .init(color: .white.opacity(0.22), location: 0.52),
+                                .init(color: .white.opacity(0.84), location: 0.78),
+                                .init(color: .white, location: 1.0)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .ignoresSafeArea()
 
                 VStack(spacing: 0) {
                     topIconActionRow
 
                     ScrollView {
                         ZStack(alignment: .top) {
-                            // Supermarket Aisle Backdrop fading smoothly into #FFFFFF
-                            Image("supermarket_aisle_bg")
-                                .resizable()
-                                .scaledToFill()
-                                .frame(height: 220)
-                                .clipped()
-                                .overlay(
-                                    LinearGradient(
-                                        colors: [.white.opacity(0.08), .white.opacity(0.55), .white],
-                                        startPoint: .top,
-                                        endPoint: .bottom
-                                    )
-                                )
-                                .ignoresSafeArea(edges: .horizontal)
 
                             if isLandscape {
                                 HStack(alignment: .top, spacing: 14) {
@@ -129,6 +136,11 @@ struct MainShoppingView: View {
                 }
             }
             .overlay {
+                if showStoreManager {
+                    StoreManagerDialog { showStoreManager = false }
+                }
+            }
+            .overlay {
                 if showMoreMenu {
                     moreMenuOverlay(maxHeight: proxy.size.height)
                 }
@@ -157,6 +169,34 @@ struct MainShoppingView: View {
         }
     }
 
+    /// 商品卡片日期行：今天／昨天／MM/dd（協作清單加埋最後更新者人名）
+    private func itemMetaText(_ item: ShoppingItem) -> String {
+        var text = itemDateText(item.createdAt)
+        if vm.isCloudSharedList(item.listId),
+           let name = item.updatedByName?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !name.isEmpty {
+            text += " · \(name)"
+        }
+        return text
+    }
+
+    private func itemDateText(_ date: Date?) -> String {
+        guard let date else { return l10n.text("剛剛", "Just now") }
+        let cal = Calendar.current
+        let time = DateFormatter()
+        time.dateFormat = "HH:mm"
+        let timeStr = time.string(from: date)
+        if cal.isDateInToday(date) {
+            return l10n.text("今天 \(timeStr)", "Today \(timeStr)")
+        }
+        if cal.isDateInYesterday(date) {
+            return l10n.text("昨天 \(timeStr)", "Yesterday \(timeStr)")
+        }
+        let df = DateFormatter()
+        df.dateFormat = cal.component(.year, from: date) == cal.component(.year, from: Date()) ? "MM/dd HH:mm" : "yyyy/MM/dd HH:mm"
+        return df.string(from: date)
+    }
+
     private func openNewItemModal() {
         editingItem = nil
         newItemName = ""
@@ -165,6 +205,7 @@ struct MainShoppingView: View {
         newItemUnit = "個"
         newItemPrice = ""
         newItemNotes = ""
+        newItemStoreName = nil
         newItemCreatedDate = Date()
         newItemExpiryDate = nil
         newItemIsPurchased = false
@@ -181,6 +222,7 @@ struct MainShoppingView: View {
         newItemUnit = item.unit ?? "個"
         newItemPrice = item.price.map { String(format: "%.2f", $0).replacingOccurrences(of: ".00", with: "") } ?? ""
         newItemNotes = item.notes ?? ""
+        newItemStoreName = item.storeName
         newItemCreatedDate = item.createdAt ?? Date()
         newItemExpiryDate = item.expiryDate
         newItemIsPurchased = item.isPurchased
@@ -224,6 +266,7 @@ struct MainShoppingView: View {
             (.storage, "shippingbox.fill", Color(hex: "#12B5BC")),
             (.priceCompare, "storefront.fill", RBColor.oceanBlueSolid),
             (.storeMap, "mappin.circle.fill", RBColor.emeraldSolid),
+            (.storeBrowse, "tag.fill", Color(hex: "#E31837")),
             (.aiScan, "camera.viewfinder", RBColor.stampRose),
             (.barcode, "barcode.viewfinder", RBColor.stampIndigo),
             (.priceMonitor, "bell.fill", RBColor.stampApricot),
@@ -283,6 +326,7 @@ struct MainShoppingView: View {
                 activeDialog = .priceCompare
             }),
             (l10n.text("百佳惠康分店地圖", "Store Map (HK)"), "mappin.circle.fill", RBColor.emeraldSolid, nil, { activeDialog = .storeMap }),
+            (l10n.text("按店舖睇商品", "Browse by Store"), "tag.fill", Color(hex: "#E31837"), nil, { activeDialog = .storeBrowse }),
             (l10n.text("拍照或上載圖片搜尋", "Photo / Image Search"), "camera.viewfinder", RBColor.stampRose, nil, { activeDialog = .aiScan }),
             (l10n.text("掃描商品條碼", "Scan Product Barcode"), "barcode.viewfinder", RBColor.oceanBlueSolid, nil, { activeDialog = .barcode }),
             (l10n.text("商品價格追蹤（百佳・惠康特價）", "Price Watch (Deals & Drops)"), "bell.fill", RBColor.stampApricot, vm.priceWatches.count, { activeDialog = .priceMonitor }),
@@ -820,11 +864,22 @@ struct MainShoppingView: View {
                                 }
 
                                 VStack(alignment: .leading, spacing: 5) {
-                                    Text(item.name)
-                                        .font(.system(size: 15, weight: .bold))
-                                        .strikethrough(item.isPurchased)
-                                        .foregroundStyle(item.isPurchased ? RBColor.warmMutedHint : RBColor.warmIvoryText)
-                                        .lineLimit(1)
+                                    HStack(spacing: 6) {
+                                        Text(item.name)
+                                            .font(.system(size: 15, weight: .bold))
+                                            .strikethrough(item.isPurchased)
+                                            .foregroundStyle(item.isPurchased ? RBColor.warmMutedHint : RBColor.warmIvoryText)
+                                            .lineLimit(1)
+
+                                        if item.isPurchased {
+                                            Text(l10n.text("已購", "Bought"))
+                                                .font(.system(size: 11, weight: .bold))
+                                                .foregroundStyle(.white)
+                                                .padding(.horizontal, 8)
+                                                .padding(.vertical, 2)
+                                                .background(RBColor.warmMutedHint, in: Capsule())
+                                        }
+                                    }
 
                                     HStack(spacing: 6) {
                                         HStack(spacing: 3) {
@@ -833,26 +888,49 @@ struct MainShoppingView: View {
                                             Text(l10n.category(item.category))
                                                 .font(.system(size: 11, weight: .semibold))
                                         }
-                                        .foregroundStyle(palette.accent)
+                                        .foregroundStyle(item.isPurchased ? RBColor.warmMutedHint : palette.accent)
                                         .padding(.horizontal, 8)
                                         .padding(.vertical, 2)
-                                        .background(palette.accent.opacity(0.12), in: Capsule())
-                                        .overlay(Capsule().stroke(palette.border, lineWidth: 1))
+                                        .background((item.isPurchased ? RBColor.warmMutedHint : palette.accent).opacity(0.12), in: Capsule())
+                                        .overlay(Capsule().stroke(item.isPurchased ? RBColor.warmMutedHint.opacity(0.5) : palette.border, lineWidth: 1))
 
                                         Text("\(item.quantity) \(l10n.unit(item.unit ?? "個"))")
                                             .font(.system(size: 11, weight: .bold))
                                             .foregroundStyle(.white)
                                             .padding(.horizontal, 8)
                                             .padding(.vertical, 2)
-                                            .background(palette.accent, in: Capsule())
+                                            .background(item.isPurchased ? RBColor.warmMutedHint : palette.accent, in: Capsule())
+
+                                        if let storeName = item.storeName, !storeName.isEmpty {
+                                            HStack(spacing: 3) {
+                                                Image(systemName: "tag.fill")
+                                                    .font(.system(size: 9))
+                                                Text(storeName)
+                                                    .font(.system(size: 11, weight: .bold))
+                                            }
+                                            .foregroundStyle(.white)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 2)
+                                            .background(item.isPurchased ? RBColor.warmMutedHint : Color(hex: vm.storeColorHex(for: storeName)), in: Capsule())
+                                        }
 
                                         if let price = item.price {
                                             Text("HK$\(price * Double(item.quantity), specifier: "%.0f")")
                                                 .font(.system(size: 12, weight: .bold))
-                                                .foregroundStyle(palette.accent)
+                                                .foregroundStyle(item.isPurchased ? RBColor.warmMutedHint : palette.accent)
                                                 .monospacedDigit()
                                         }
                                     }
+
+                                    // 日期（協作清單加埋最後更新者人名）
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "calendar")
+                                            .font(.system(size: 10))
+                                        Text(itemMetaText(item))
+                                            .font(.system(size: 11))
+                                            .lineLimit(1)
+                                    }
+                                    .foregroundStyle(RBColor.warmMutedHint)
                                 }
 
                                 Spacer()
@@ -961,6 +1039,8 @@ struct MainShoppingView: View {
             )
         case .storeMap:
             SupermarketMapDialog { activeDialog = nil }
+        case .storeBrowse:
+            StoreBrowseDialog { activeDialog = nil }
         case .priceMonitor:
             PriceMonitorDialog(
                 onComparePrice: { kw in
@@ -1334,6 +1414,53 @@ struct MainShoppingView: View {
                             .background(.white, in: RoundedRectangle(cornerRadius: 14))
                             .overlay(RoundedRectangle(cornerRadius: 14).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
 
+                        // 8b. Store Picker（店舖名＋代表色，可管理增刪改）
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Text(l10n.text("店舖（選填）", "Store (Optional)"))
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(RBColor.warmSandSubtext)
+                                Spacer()
+                                Button(l10n.text("管理店舖", "Manage Stores")) {
+                                    showStoreManager = true
+                                }
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(RBColor.oceanBlueSolid)
+                            }
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    Button {
+                                        newItemStoreName = nil
+                                    } label: {
+                                        Text(l10n.text("無", "None"))
+                                            .font(.system(size: 13, weight: newItemStoreName == nil ? .bold : .medium))
+                                            .foregroundStyle(newItemStoreName == nil ? .white : RBColor.warmIvoryText)
+                                            .padding(.horizontal, 12)
+                                            .padding(.vertical, 7)
+                                            .background(newItemStoreName == nil ? RBColor.warmMutedHint : RBColor.darkCardElevated, in: Capsule())
+                                    }
+                                    ForEach(vm.storeTags) { tag in
+                                        let isSelected = newItemStoreName == tag.name
+                                        Button {
+                                            newItemStoreName = isSelected ? nil : tag.name
+                                        } label: {
+                                            HStack(spacing: 4) {
+                                                Image(systemName: "tag.fill")
+                                                    .font(.system(size: 10))
+                                                Text(tag.name)
+                                                    .font(.system(size: 13, weight: isSelected ? .bold : .medium))
+                                            }
+                                            .foregroundStyle(isSelected ? .white : Color(hex: tag.colorHex))
+                                            .padding(.horizontal, 12)
+                                            .padding(.vertical, 7)
+                                            .background(isSelected ? Color(hex: tag.colorHex) : Color(hex: tag.colorHex).opacity(0.14), in: Capsule())
+                                            .overlay(Capsule().stroke(Color(hex: tag.colorHex).opacity(0.6), lineWidth: 1))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         // 9. Created Date Row (Opens 1:1 Rose-Pink DatePicker Modal)
                         Button {
                             showCreatedDatePicker = true
@@ -1461,6 +1588,7 @@ struct MainShoppingView: View {
                                 unit: newItemUnit,
                                 price: Double(newItemPrice),
                                 notes: newItemNotes.isEmpty ? nil : newItemNotes,
+                                storeName: newItemStoreName,
                                 isPurchased: newItemIsPurchased,
                                 createdAt: newItemCreatedDate,
                                 expiryDate: newItemExpiryDate
@@ -1473,6 +1601,7 @@ struct MainShoppingView: View {
                                 unit: newItemUnit,
                                 price: Double(newItemPrice),
                                 notes: newItemNotes.isEmpty ? nil : newItemNotes,
+                                storeName: newItemStoreName,
                                 isPurchased: newItemIsPurchased,
                                 createdAt: newItemCreatedDate,
                                 expiryDate: newItemExpiryDate,

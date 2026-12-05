@@ -77,6 +77,7 @@ final class ShoppingViewModel {
     private var dissolvedNoticesURL: URL { docsDir.appendingPathComponent("rb_dissolved_notices.json") }
     var customCategories: [CustomCategory] = []
     var quickPresets: [QuickPresetItem] = []
+    var storeTags: [StoreTag] = StoreTag.defaults
 
     var filterMode: ItemFilterMode = .all
     var selectedCategory: String = "全部"
@@ -205,7 +206,7 @@ final class ShoppingViewModel {
             items.removeAll { !shared.contains($0.listId) && !remoteItemIds.contains($0.id ?? "") }
             if items.count != beforeItems { changed = true }
         }
-        items.removeAll { !shared.contains($0.listId) && !lists.contains(where: { l in l.id == $0.listId }) }
+        items.removeAll { item in !shared.contains(item.listId) && !lists.contains(where: { l in l.id == item.listId }) }
         if !lists.contains(where: { $0.id == activeListId }) { activeListId = lists.first?.id ?? "" }
         if changed { saveGuestSnapshot() }
     }
@@ -223,9 +224,11 @@ final class ShoppingViewModel {
     private var sharedFileURL: URL { docsDir.appendingPathComponent("rb_shared_lists.json") }
     private var storageFileURL: URL { docsDir.appendingPathComponent("rb_storage_items.json") }
     private var presetsFileURL: URL { docsDir.appendingPathComponent("rb_quick_presets.json") }
+    private var storeTagsFileURL: URL { docsDir.appendingPathComponent("rb_store_tags.json") }
     private var categoriesFileURL: URL { docsDir.appendingPathComponent("rb_custom_categories.json") }
 
     private let presetsDefaultsKey = "rb_quick_presets_v1"
+    private let storeTagsDefaultsKey = "rb_store_tags_v1"
     private let watchesDefaultsKey = "rb_price_watches_v1"
     private let categoriesDefaultsKey = "rb_custom_categories_v1"
     private let sharedDefaultsKey = "rb_shared_lists_v1"
@@ -634,6 +637,7 @@ final class ShoppingViewModel {
         unit: String = "個",
         price: Double? = nil,
         notes: String? = nil,
+        storeName: String? = nil,
         isPurchased: Bool = false,
         createdAt: Date = Date(),
         expiryDate: Date? = nil,
@@ -653,6 +657,7 @@ final class ShoppingViewModel {
                 price: price,
                 isPurchased: isPurchased,
                 notes: notes,
+                storeName: storeName,
                 expiryDate: expiryDate,
                 createdAt: createdAt,
                 updatedAt: Date()
@@ -675,6 +680,7 @@ final class ShoppingViewModel {
         unit: String,
         price: Double?,
         notes: String?,
+        storeName: String? = nil,
         isPurchased: Bool,
         createdAt: Date,
         expiryDate: Date?
@@ -686,6 +692,7 @@ final class ShoppingViewModel {
         items[idx].unit = unit
         items[idx].price = price
         items[idx].notes = notes
+        items[idx].storeName = storeName
         items[idx].isPurchased = isPurchased
         items[idx].createdAt = createdAt
         items[idx].expiryDate = expiryDate
@@ -1553,6 +1560,53 @@ final class ShoppingViewModel {
         if let decoded = decodeStore([StorageItem].self, fileURL: storageFileURL, defaultsKey: storageDefaultsKey) {
             self.storageItems = decoded
         }
+        if let decoded = decodeStore([StoreTag].self, fileURL: storeTagsFileURL, defaultsKey: storeTagsDefaultsKey) {
+            self.storeTags = decoded
+        } else {
+            self.storeTags = StoreTag.defaults
+        }
+    }
+
+    private func persistStoreTags() {
+        encodeStore(storeTags, fileURL: storeTagsFileURL, defaultsKey: storeTagsDefaultsKey)
+    }
+
+    /// 店舖代表色（搵唔到就用灰色）
+    func storeColorHex(for name: String?) -> String {
+        guard let name, !name.isEmpty else { return "#868E96" }
+        return storeTags.first { $0.name == name }?.colorHex ?? "#868E96"
+    }
+
+    func addStoreTag(name: String, colorHex: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !storeTags.contains(where: { $0.name == trimmed }) else { return }
+        storeTags.append(StoreTag(name: trimmed, colorHex: colorHex))
+        persistStoreTags()
+    }
+
+    /// 改店舖名／代表色；改名會同步更新已有商品嘅店舖名
+    func updateStoreTag(oldName: String, newName: String, colorHex: String) {
+        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let idx = storeTags.firstIndex(where: { $0.name == oldName }) else { return }
+        if trimmed != oldName, storeTags.contains(where: { $0.name == trimmed }) { return }
+        storeTags[idx] = StoreTag(name: trimmed, colorHex: colorHex)
+        persistStoreTags()
+        if trimmed != oldName {
+            var changed = false
+            for i in items.indices where items[i].storeName == oldName {
+                items[i].storeName = trimmed
+                items[i].updatedAt = Date()
+                pushItemUpdate(items[i])
+                changed = true
+            }
+            if changed { saveGuestSnapshot() }
+        }
+    }
+
+    /// 刪除店舖標籤（商品上面嘅店舖名文字保留，標籤會變灰色）
+    func deleteStoreTag(name: String) {
+        storeTags.removeAll { $0.name == name }
+        persistStoreTags()
     }
 
     private func persistPresets() {
