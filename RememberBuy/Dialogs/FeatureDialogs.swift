@@ -4867,7 +4867,7 @@ struct DeleteListsMultiDialog: View {
         StandardNavDialog(title: l10n.text("刪除購物清單", "Delete Shopping Lists"), systemImage: "trash.fill", accentColor: RBColor.crimsonSolid, onDismiss: onDismiss) {
             VStack(alignment: .leading, spacing: 10) {
                 Text(lists.count <= 1
-                    ? l10n.text("至少需保留 1 個購物清單，無法全部刪除。", "At least 1 shopping list must remain.")
+                    ? l10n.text("請勾選要刪除的清單（刪咗最後一份清單後，會自動建立一份空白「日常購物」）：", "Select lists to delete (deleting the last list creates a fresh empty list):")
                     : l10n.text("請勾選要刪除的清單：", "Select lists to delete:"))
                     .font(.system(size: 13))
                     .foregroundStyle(RBColor.warmSandSubtext)
@@ -4899,11 +4899,11 @@ struct DeleteListsMultiDialog: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 22)
             .frame(minHeight: 48)
-            .background(lists.count <= 1 || selectedIds.isEmpty ? RBColor.warmMutedHint : RBColor.crimsonSolid, in: Capsule())
-            .disabled(lists.count <= 1 || selectedIds.isEmpty)
+            .background(selectedIds.isEmpty ? RBColor.warmMutedHint : RBColor.crimsonSolid, in: Capsule())
+            .disabled(selectedIds.isEmpty)
         }
         .onAppear {
-            if lists.count > 1 { selectedIds = [activeListId] }
+            selectedIds = [activeListId]
         }
     }
 }

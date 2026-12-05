@@ -645,8 +645,25 @@ final class ShoppingViewModel {
         }
     }
 
+    /// 刪晒所有清單之後自動建返一份空白預設清單，App 唔會變成冇清單可用
+    private func ensureDefaultList() {
+        guard lists.isEmpty else { return }
+        let defaultList = ShoppingList(
+            id: UUID().uuidString,
+            userId: firestore.currentUser?.uid ?? "guest_user",
+            name: "日常購物",
+            colorHex: "#FF6B4A",
+            iconName: "cart.fill",
+            budget: 600,
+            createdAt: Date(),
+            updatedAt: Date()
+        )
+        lists.append(defaultList)
+        activeListId = defaultList.id ?? ""
+        enqueuePrivateUpsertList(defaultList)
+    }
+
     func deleteList(id: String) {
-        guard lists.count > 1 else { return }
         // 協作清單唔可以當私人清單刪除：非建立者 = 退出；建立者 = 提示
         if isCloudSharedList(id) {
             if let shared = sharedLists.first(where: { $0.id == id }) {
@@ -656,7 +673,10 @@ final class ShoppingViewModel {
         }
         lists.removeAll { $0.id == id }
         items.removeAll { $0.listId == id }
-        if activeListId == id || !lists.contains(where: { $0.id == activeListId }) {
+        if lists.isEmpty {
+            // 最後一份清單都可以刪（同 Android 一樣），刪後自動建返一份空白預設清單
+            ensureDefaultList()
+        } else if activeListId == id || !lists.contains(where: { $0.id == activeListId }) {
             activeListId = lists.first?.id ?? ""
         }
         saveGuestSnapshot()
@@ -1125,6 +1145,7 @@ final class ShoppingViewModel {
             sharedLists.removeAll { $0.id == sharedId }
             persistSharedLists()
             syncSharedListsIntoLists()
+            ensureDefaultList()
             saveGuestSnapshot()
             return
         }
@@ -1174,6 +1195,9 @@ final class ShoppingViewModel {
         sharedLists.removeAll { $0.id == id }
         persistSharedLists()
         syncSharedListsIntoLists()
+        // 退出嘅係唯一一份清單時，建返一份空白預設清單
+        ensureDefaultList()
+        saveGuestSnapshot()
         return true
     }
 
