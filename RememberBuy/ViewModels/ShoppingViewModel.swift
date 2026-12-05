@@ -1164,6 +1164,7 @@ final class ShoppingViewModel {
             }
         }
         mergedSharedIds = ids
+        dedupeListsById()
 
         if lists.isEmpty {
             lists = [ShoppingList(id: "default-hk", userId: "guest_user", name: "日常購物", colorHex: "#FF6B4A", iconName: "cart.fill", budget: 600)]
@@ -1216,6 +1217,19 @@ final class ShoppingViewModel {
             return existing
         }
         if let existing = sharedLists.first(where: { $0.name == current.name }) {
+            // 已有同名協作清單：將本地商品改指向佢並移除私人清單，避免兩份同名清單並存
+            if let oldId = current.id, let newId = existing.id, oldId != newId {
+                for idx in items.indices where items[idx].listId == oldId {
+                    items[idx].listId = newId
+                }
+                lists.removeAll { $0.id == oldId }
+                enqueuePrivateDeleteList(id: oldId)
+                dedupeItemsById()
+                dedupeListsById()
+                syncSharedListsIntoLists()
+                activeListId = newId
+                saveGuestSnapshot()
+            }
             return existing
         }
         let currentItems = items.filter { $0.listId == current.id }
@@ -1341,10 +1355,15 @@ final class ShoppingViewModel {
             throw error
         }
         if !leavesSharedList {
-            // 只複製：協作清單保持不變，只係加入新嘅單人清單
-            lists.append(result.list)
+            // 只複製：協作清單保持不變，只係加入新嘅單人清單（同 id 已存在就取代，唔好重覆加入）
+            if let rid = result.list.id, let idx = lists.firstIndex(where: { $0.id == rid }) {
+                lists[idx] = result.list
+            } else {
+                lists.append(result.list)
+            }
             items.insert(contentsOf: result.items, at: 0)
             dedupeItemsById()
+            dedupeListsById()
             activeListId = result.list.id ?? activeListId
             saveGuestSnapshot()
             return
@@ -1353,9 +1372,14 @@ final class ShoppingViewModel {
         persistSharedLists()
         // 先加入轉存返嚟嘅私人清單，先至同步移除協作清單；如果調轉次序，
         // 協作清單係唯一一份清單時，同步會以為冇晒清單而自動建多一份空嘅預設清單。
-        lists.append(result.list)
+        if let rid = result.list.id, let idx = lists.firstIndex(where: { $0.id == rid }) {
+            lists[idx] = result.list
+        } else {
+            lists.append(result.list)
+        }
         items.insert(contentsOf: result.items, at: 0)
         dedupeItemsById()
+        dedupeListsById()
         syncSharedListsIntoLists()
         activeListId = result.list.id ?? activeListId
         saveGuestSnapshot()
@@ -1710,6 +1734,15 @@ final class ShoppingViewModel {
     }
 
     /// 按商品 id 去重（保留第一個），避免協作同步競態令同一商品出現兩次
+    /// 清單按 id 去重：轉存／升級／同步合併後避免同一份清單出現兩次
+    private func dedupeListsById() {
+        var seen = Set<String>()
+        lists.removeAll { list in
+            guard let id = list.id, !id.isEmpty else { return false }
+            return !seen.insert(id).inserted
+        }
+    }
+
     private func dedupeItemsById() {
         var seen = Set<String>()
         items.removeAll { item in
