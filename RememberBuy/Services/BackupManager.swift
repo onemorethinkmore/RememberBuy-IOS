@@ -125,7 +125,9 @@ enum BackupManager {
                 budget: $0.budget
             )
         }
-        let itemDTOs = items.map {
+        // 只備份屬於今次清單嘅商品，避免已刪清單留低嘅孤兒商品俾計入備份
+        let validListIds = Set(listDTOs.map { $0.id })
+        let itemDTOs = items.filter { validListIds.contains($0.listId) }.map {
             ShoppingBackupPayload.BackupItemDTO(
                 id: $0.id ?? UUID().uuidString,
                 listId: $0.listId,

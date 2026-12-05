@@ -232,8 +232,13 @@ final class ShoppingViewModel {
                     lists.append(cloud)
                 }
             }
+            // 只下載屬於現有清單嘅商品；舊版刪清單留低嘅雲端孤兒商品唔好再下載入嚟
+            var validListIds = Set(lists.compactMap { $0.id })
+            validListIds.formUnion(cloudLists.compactMap { $0.id })
+            validListIds.subtract(pendingDeletedListIds)
             for cloud in cloudItems {
                 guard let cid = cloud.id,
+                      validListIds.contains(cloud.listId),
                       !shared.contains(cloud.listId),
                       !pendingDeletedItemIds.contains(cid),
                       !pendingDeletedListIds.contains(cloud.listId) else { continue }
@@ -249,6 +254,7 @@ final class ShoppingViewModel {
             if !lists.contains(where: { $0.id == activeListId }) {
                 activeListId = lists.first?.id ?? activeListId
             }
+            pruneOrphanItems()
             saveGuestSnapshot()
             if pendingPrivateSyncOperations.isEmpty {
                 privateSyncState = .success
@@ -1186,12 +1192,27 @@ final class ShoppingViewModel {
         return prefix + "\n" + lines.joined(separator: "\n")
     }
 
-    func restoreFromBackupPayload(_ payload: ShoppingBackupPayload) {
-        guard !payload.lists.isEmpty else { return }
+    @discardableResult
+    func restoreFromBackupPayload(_ payload: ShoppingBackupPayload) -> ShoppingBackupPayload {
+        guard !payload.lists.isEmpty else { return payload }
+        // 舊備份可能含有已刪清單嘅孤兒商品，還原時只保留屬於備份清單嘅商品
+        let validListIds = Set(payload.lists.map { $0.id })
+        let filteredItems = payload.items.filter { validListIds.contains($0.listId) }
+        let filteredPayload = ShoppingBackupPayload(
+            version: payload.version,
+            app: payload.app,
+            exportedAt: payload.exportedAt,
+            userId: payload.userId,
+            userEmail: payload.userEmail,
+            totalLists: payload.lists.count,
+            totalItems: filteredItems.count,
+            lists: payload.lists,
+            items: filteredItems
+        )
         self.lists = payload.lists.map {
             ShoppingList(id: $0.id, userId: payload.userId, name: $0.name, colorHex: $0.colorHex, iconName: $0.iconName, budget: $0.budget)
         }
-        self.items = payload.items.map {
+        self.items = filteredItems.map {
             ShoppingItem(
                 id: $0.id,
                 userId: payload.userId,
@@ -1208,6 +1229,7 @@ final class ShoppingViewModel {
         }
         self.activeListId = lists.first?.id ?? ""
         saveGuestSnapshot()
+        return filteredPayload
     }
 
     // MARK: - Local Persistence Helpers (Dual UserDefaults + Documents JSON)
@@ -1282,7 +1304,9 @@ final class ShoppingViewModel {
             self.lists = payload.lists.map {
                 ShoppingList(id: $0.id, userId: payload.userId, name: $0.name, colorHex: $0.colorHex, iconName: $0.iconName, budget: $0.budget)
             }
-            self.items = payload.items.map {
+            // 舊快照可能含有孤兒商品，載入時只保留屬於現有清單嘅商品
+            let validListIds = Set(payload.lists.map { $0.id })
+            self.items = payload.items.filter { validListIds.contains($0.listId) }.map {
                 ShoppingItem(
                     id: $0.id,
                     userId: payload.userId,
@@ -1305,32 +1329,49 @@ final class ShoppingViewModel {
         }
     }
 
-    /// 手動定點備份（同 saveGuestSnapshot 一樣排除協作清單，雲端資料唔入本機備份）
-    func saveManualBackup() throws {
-        let shared = mergedSharedIds
-        let payload = BackupManager.buildPayload(
-            lists: lists.filter { !shared.contains($0.id ?? "") },
-            items: items.filter { !shared.contains($0.listId) },
+    /// 備份用嘅清單（排除協作合併清單，雲端共享資料唔入本機備份）
+    var backupLists: [ShoppingList] {
+        lists.filter { !mergedSharedIds.contains($0.id ?? "") }
+    }
+
+    /// 備份用嘅商品（只計屬於 backupLists 嘅商品，孤兒商品唔計入）
+    var backupItems: [ShoppingItem] {
+        let ids = Set(backupLists.compactMap { $0.id })
+        return items.filter { ids.contains($0.listId) }
+    }
+
+    func makeBackupPayload() -> ShoppingBackupPayload {
+        BackupManager.buildPayload(
+            lists: backupLists,
+            items: backupItems,
             userId: firestore.currentUser?.uid ?? "guest_user",
             userEmail: currentUserEmail
         )
+    }
+
+    /// 移除唔屬於任何現有清單嘅孤兒商品（舊版刪清單未刪商品、舊備份還原都可能留低）
+    private func pruneOrphanItems() {
+        var validIds = Set(lists.compactMap { $0.id })
+        validIds.formUnion(sharedLists.compactMap { $0.id })
+        validIds.formUnion(mergedSharedIds)
+        items.removeAll { !validIds.contains($0.listId) }
+    }
+
+    /// 手動定點備份（同 saveGuestSnapshot 一樣排除協作清單，雲端資料唔入本機備份）
+    @discardableResult
+    func saveManualBackup() throws -> ShoppingBackupPayload {
+        let payload = makeBackupPayload()
         try BackupManager.saveManualBackup(payload: payload)
+        return payload
     }
 
     func restoreManualBackup() throws -> ShoppingBackupPayload {
         let payload = try BackupManager.loadManualBackup()
-        restoreFromBackupPayload(payload)
-        return payload
+        return restoreFromBackupPayload(payload)
     }
 
     func saveGuestSnapshot() {
-        let shared = mergedSharedIds
-        let payload = BackupManager.buildPayload(
-            lists: lists.filter { !shared.contains($0.id ?? "") },
-            items: items.filter { !shared.contains($0.listId) },
-            userId: firestore.currentUser?.uid ?? "guest_user",
-            userEmail: currentUserEmail
-        )
+        let payload = makeBackupPayload()
         if let data = try? JSONEncoder().encode(payload) {
             try? data.write(to: guestFileURL, options: .atomic)
         }

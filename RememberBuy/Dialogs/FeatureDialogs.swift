@@ -3417,13 +3417,7 @@ struct BackupDialog: View {
     private var isLandscape: Bool { horizontalSizeClass == .regular }
 
     private var backupDocument: RememberBuyBackupDocument? {
-        let payload = BackupManager.buildPayload(
-            lists: vm.lists,
-            items: vm.items,
-            userId: "guest_user",
-            userEmail: vm.currentUserEmail
-        )
-        return try? RememberBuyBackupDocument(payload: payload)
+        return try? RememberBuyBackupDocument(payload: vm.makeBackupPayload())
     }
 
     var body: some View {
@@ -3549,11 +3543,11 @@ struct BackupDialog: View {
                 do {
                     let data = try Data(contentsOf: url)
                     let payload = try BackupManager.decodePayload(from: data)
-                    vm.restoreFromBackupPayload(payload)
+                    let restored = vm.restoreFromBackupPayload(payload)
                     isErrorBanner = false
                     statusBanner = l10n.text(
-                        "已成功從檔案還原 \(payload.lists.count) 個清單與 \(payload.items.count) 項商品",
-                        "Restored \(payload.lists.count) lists and \(payload.items.count) items from file"
+                        "已成功從檔案還原 \(restored.lists.count) 個清單與 \(restored.items.count) 項商品",
+                        "Restored \(restored.lists.count) lists and \(restored.items.count) items from file"
                     )
                 } catch {
                     isErrorBanner = true
@@ -3614,7 +3608,7 @@ struct BackupDialog: View {
                 HStack {
                     Text(l10n.text("資料量：", "Data Size:")).foregroundStyle(RBColor.warmSandSubtext)
                     Spacer()
-                    Text(l10n.text("\(vm.lists.count) 個清單 / \(vm.items.count) 個物品", "\(vm.lists.count) lists / \(vm.items.count) items"))
+                    Text(l10n.text("\(vm.backupLists.count) 個清單 / \(vm.backupItems.count) 個物品", "\(vm.backupLists.count) lists / \(vm.backupItems.count) items"))
                         .monospacedDigit()
                 }
                 .font(.system(size: 13))
@@ -3625,12 +3619,12 @@ struct BackupDialog: View {
 
             Button {
                 do {
-                    try vm.saveManualBackup()
+                    let payload = try vm.saveManualBackup()
                     lastLocalTime = Date().formatted(.dateTime.year().month(.twoDigits).day(.twoDigits).hour().minute())
                     isErrorBanner = false
                     statusBanner = l10n.text(
-                        "已備份 \(vm.lists.count) 個清單與 \(vm.items.count) 項商品到手機本機",
-                        "Backed up \(vm.lists.count) lists & \(vm.items.count) items locally"
+                        "已備份 \(payload.lists.count) 個清單與 \(payload.items.count) 項商品到手機本機",
+                        "Backed up \(payload.lists.count) lists & \(payload.items.count) items locally"
                     )
                 } catch {
                     isErrorBanner = true
@@ -3740,7 +3734,7 @@ struct BackupDialog: View {
                 Button(l10n.text("立即備份至雲端", "Back Up to Drive")) {
                     Task {
                         isCloudBusy = true
-                        let payload = BackupManager.buildPayload(lists: vm.lists, items: vm.items, userId: "guest_user", userEmail: vm.currentUserEmail)
+                        let payload = vm.makeBackupPayload()
                         do {
                             try await BackupManager.uploadToGoogleDrive(payload: payload)
                             lastCloudTime = Date().formatted(.dateTime.year().month(.twoDigits).day(.twoDigits).hour().minute())
