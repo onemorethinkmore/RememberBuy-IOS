@@ -3,7 +3,7 @@ import SwiftUI
 struct CloseCancelCapsuleButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 15, weight: .semibold))
+            .font(.system(size: 16, weight: .semibold))
             .foregroundStyle(RBColor.onCloseCancelButton)
             .padding(.horizontal, 22)
             .frame(minWidth: 48, minHeight: 48)
@@ -59,13 +59,13 @@ struct StandardNavDialog<Content: View, FooterActions: View>: View {
                     // Header Row: Icon + Title + 34pt #4B5563 Circular X Button
                     HStack(spacing: 12) {
                         Image(systemName: systemImage)
-                            .font(.system(size: 18, weight: .semibold))
+                            .font(.system(size: 19, weight: .semibold))
                             .foregroundStyle(.white)
                             .frame(width: 36, height: 36)
                             .background(accentColor, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
 
                         Text(title)
-                            .font(.system(size: 18, weight: .bold))
+                            .font(.system(size: 19, weight: .bold))
                             .foregroundStyle(RBColor.warmIvoryText)
                             .lineLimit(1)
 
@@ -73,7 +73,7 @@ struct StandardNavDialog<Content: View, FooterActions: View>: View {
 
                         Button(action: onDismiss) {
                             Image(systemName: "xmark")
-                                .font(.system(size: 14, weight: .bold))
+                                .font(.system(size: 15, weight: .bold))
                                 .foregroundStyle(RBColor.onCloseCancelButton)
                                 .frame(width: 34, height: 34)
                                 .background(RBColor.closeCancelButtonBg, in: Circle())
