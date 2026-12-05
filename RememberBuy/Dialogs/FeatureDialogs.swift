@@ -2437,8 +2437,8 @@ struct SharedListsDialog: View {
                                             title: Text(l10n.text("改為單人操作清單", "Switch to Personal List")),
                                             message: Text(isSharedOwner
                                                 ? l10n.text(
-                                                    "你係建立者：轉存後協作清單會解散（雲端共享清單、成員同邀請碼會被刪除），其他成員將無法再存取。所有項目會保留喺你嘅單人清單。",
-                                                    "You are the owner: the shared list will be dissolved (cloud list, members and invite code deleted) and other members lose access. All items are kept in your personal list.")
+                                                    "你係建立者：轉存後協作清單會解散（雲端共享清單、成員同邀請碼會被刪除），其他成員將無法再存取。所有項目會保留喺你嘅單人清單。其他成員如果開緊 iOS 版 App，會收到通知並可選擇儲存一份副本；Android 版會即時失去清單。",
+                                                    "You are the owner: the shared list will be dissolved (cloud list, members and invite code deleted) and other members lose access. All items are kept in your personal list. Members with the iOS app open will be notified and can save a copy; Android members lose the list immediately.")
                                                 : l10n.text(
                                                     "會將「\(shared.name)」所有項目複製到你嘅單人清單，然後退出協作。原本嘅協作清單同其他成員唔受影響。",
                                                     "All items will be copied to your personal list and you will leave the shared list. The shared list and other members are not affected.")),
@@ -4742,46 +4742,111 @@ struct SearchItemDialog: View {
 }
 
 // MARK: - 11. List CRUD, Custom Categories, Share & About Dialogs
+// Android AddEditListDialog 嘅色系同類型標籤（同 Android LIST_COLORS / LIST_ICONS 一致）
+private let listDialogColors = ["#1BCBF2", "#FF6B4A", "#18B26B", "#1F8FEB", "#F08A17", "#E84C8E", "#8B5CF6"]
+private let listDialogIcons: [(key: String, label: String)] = [
+    ("cart", "🛒 購物車"),
+    ("food", "🍎 生鮮食材"),
+    ("home", "🏠 居家日用"),
+    ("costco", "📦 大宗採購"),
+    ("party", "🎉 聚會派對"),
+    ("pet", "🐾 寵物用品")
+]
+
 struct CreateNewListDialog: View {
     @Environment(LocalizationManager.self) private var l10n
+
     let onCreate: (String, String, String, Double?) -> Void
     let onDismiss: () -> Void
 
     @State private var name = ""
-    @State private var colorHex = "#FF6B4A"
+    @State private var colorHex = "#1BCBF2"
+    @State private var selectedIcon = "cart"
     @State private var budgetText = ""
-    private let colors = ["#FF6B4A", "#1F8FEB", "#18B26B", "#8B5CF6", "#F08A17", "#EB4D46"]
+    @State private var nameError = false
 
     var body: some View {
-        StandardNavDialog(title: l10n.text("建立新購物清單", "Create New Shopping List"), systemImage: "plus.circle.fill", accentColor: RBColor.coralCTA, onDismiss: onDismiss) {
-            VStack(alignment: .leading, spacing: 14) {
-                TextField(l10n.text("清單名稱（如：週末掃貨、火鍋聚會）", "List name (e.g. Weekend Groceries, Hotpot)"), text: $name)
-                    .padding(12)
-                    .background(.white, in: RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
+        StandardNavDialog(title: l10n.text("建立新採購清單", "Create Shopping List"), systemImage: "plus.circle.fill", accentColor: RBColor.coralCTA, onDismiss: onDismiss) {
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(l10n.text("清單名稱 *", "List Name *"))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(RBColor.warmSandSubtext)
+                    TextField(l10n.text("例如：每週生鮮、好市多採購", "e.g. Weekly Fresh, Costco Run"), text: $name)
+                        .onChange(of: name) { _, newValue in
+                            if !newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { nameError = false }
+                        }
+                        .padding(12)
+                        .background(.white, in: RoundedRectangle(cornerRadius: 14))
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(nameError ? RBColor.crimsonSolid : RBColor.inputLightGrayBorder, lineWidth: 1))
+                    if nameError {
+                        Text(l10n.text("請輸入清單名稱", "Please enter a list name"))
+                            .font(.system(size: 12))
+                            .foregroundStyle(RBColor.crimsonSolid)
+                    }
+                }
 
-                TextField(l10n.text("每月／本次預算（港元 HK$，可選）", "Budget (HK$, optional)"), text: $budgetText)
-                    .keyboardType(.decimalPad)
-                    .padding(12)
-                    .background(.white, in: RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
-
-                HStack(spacing: 10) {
-                    ForEach(colors, id: \.self) { hex in
-                        Button { colorHex = hex } label: {
-                            Circle()
-                                .fill(Color(hex: hex))
-                                .frame(width: 32, height: 32)
-                                .overlay(Circle().stroke(colorHex == hex ? RBColor.warmIvoryText : .clear, lineWidth: 2.5))
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(l10n.text("手帳代表色系", "Theme Color"))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(RBColor.warmSandSubtext)
+                    HStack(spacing: 10) {
+                        ForEach(listDialogColors, id: \.self) { hex in
+                            Button { colorHex = hex } label: {
+                                Circle()
+                                    .fill(Color(hex: hex))
+                                    .frame(width: 36, height: 36)
+                                    .overlay {
+                                        if colorHex == hex {
+                                            Image(systemName: "checkmark")
+                                                .font(.system(size: 15, weight: .bold))
+                                                .foregroundStyle(.white)
+                                        }
+                                    }
+                                    .overlay(Circle().stroke(colorHex == hex ? RBColor.warmIvoryText : RBColor.darkWarmBorder, lineWidth: colorHex == hex ? 2.5 : 1))
+                            }
                         }
                     }
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(l10n.text("清單類型標籤", "List Type"))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(RBColor.warmSandSubtext)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(listDialogIcons.indices, id: \.self) { idx in
+                                let icon = listDialogIcons[idx]
+                                let isSelected = selectedIcon == icon.key
+                                Button { selectedIcon = icon.key } label: {
+                                    Text(icon.label)
+                                        .font(.system(size: 14, weight: isSelected ? .bold : .medium))
+                                        .foregroundStyle(isSelected ? .white : RBColor.warmIvoryText)
+                                        .padding(.horizontal, 14)
+                                        .padding(.vertical, 8)
+                                        .background(isSelected ? RBColor.coralCTA : RBColor.darkCardElevated, in: Capsule())
+                                }
+                            }
+                        }
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(l10n.text("採購預算（港元 HK$, 選填）", "Budget (HK$, optional)"))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(RBColor.warmSandSubtext)
+                    TextField(l10n.text("例如：300", "e.g. 300"), text: $budgetText)
+                        .keyboardType(.decimalPad)
+                        .padding(12)
+                        .background(.white, in: RoundedRectangle(cornerRadius: 14))
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
                 }
             }
         } footerActions: {
             Button(l10n.text("建立清單", "Create List")) {
                 let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !trimmed.isEmpty else { return }
-                onCreate(trimmed, colorHex, "custom", Double(budgetText))
+                guard !trimmed.isEmpty else { nameError = true; return }
+                onCreate(trimmed, colorHex, selectedIcon, Double(budgetText))
             }
             .font(.system(size: 15, weight: .bold))
             .foregroundStyle(.white)
@@ -4794,49 +4859,105 @@ struct CreateNewListDialog: View {
 
 struct EditShoppingListDialog: View {
     @Environment(LocalizationManager.self) private var l10n
+
     let lists: [ShoppingList]
     let activeListId: String
     let onSave: (String, String, String, String, Double?) -> Void
     let onDismiss: () -> Void
 
     @State private var name = ""
-    @State private var colorHex = "#FF6B4A"
+    @State private var colorHex = "#1BCBF2"
+    @State private var selectedIcon = "cart"
     @State private var budgetText = ""
-    private let colors = ["#FF6B4A", "#1F8FEB", "#18B26B", "#8B5CF6", "#F08A17", "#EB4D46"]
+    @State private var nameError = false
 
     private var targetList: ShoppingList? {
         lists.first { $0.id == activeListId } ?? lists.first
     }
 
     var body: some View {
-        StandardNavDialog(title: l10n.text("編輯購物清單", "Edit Shopping List"), systemImage: "pencil", accentColor: RBColor.plumSolid, onDismiss: onDismiss) {
-            VStack(alignment: .leading, spacing: 14) {
-                TextField(l10n.text("清單名稱", "List Name"), text: $name)
-                    .padding(12)
-                    .background(.white, in: RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
+        StandardNavDialog(title: l10n.text("編輯記住買清單", "Edit Shopping List"), systemImage: "pencil", accentColor: RBColor.plumSolid, onDismiss: onDismiss) {
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(l10n.text("清單名稱 *", "List Name *"))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(RBColor.warmSandSubtext)
+                    TextField(l10n.text("例如：每週生鮮、好市多採購", "e.g. Weekly Fresh, Costco Run"), text: $name)
+                        .onChange(of: name) { _, newValue in
+                            if !newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { nameError = false }
+                        }
+                        .padding(12)
+                        .background(.white, in: RoundedRectangle(cornerRadius: 14))
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(nameError ? RBColor.crimsonSolid : RBColor.inputLightGrayBorder, lineWidth: 1))
+                    if nameError {
+                        Text(l10n.text("請輸入清單名稱", "Please enter a list name"))
+                            .font(.system(size: 12))
+                            .foregroundStyle(RBColor.crimsonSolid)
+                    }
+                }
 
-                TextField(l10n.text("預算上限 (HK$)", "Budget Limit (HK$)"), text: $budgetText)
-                    .keyboardType(.decimalPad)
-                    .padding(12)
-                    .background(.white, in: RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
-
-                HStack(spacing: 10) {
-                    ForEach(colors, id: \.self) { hex in
-                        Button { colorHex = hex } label: {
-                            Circle()
-                                .fill(Color(hex: hex))
-                                .frame(width: 32, height: 32)
-                                .overlay(Circle().stroke(colorHex == hex ? RBColor.warmIvoryText : .clear, lineWidth: 2.5))
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(l10n.text("手帳代表色系", "Theme Color"))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(RBColor.warmSandSubtext)
+                    HStack(spacing: 10) {
+                        ForEach(listDialogColors, id: \.self) { hex in
+                            Button { colorHex = hex } label: {
+                                Circle()
+                                    .fill(Color(hex: hex))
+                                    .frame(width: 36, height: 36)
+                                    .overlay {
+                                        if colorHex == hex {
+                                            Image(systemName: "checkmark")
+                                                .font(.system(size: 15, weight: .bold))
+                                                .foregroundStyle(.white)
+                                        }
+                                    }
+                                    .overlay(Circle().stroke(colorHex == hex ? RBColor.warmIvoryText : RBColor.darkWarmBorder, lineWidth: colorHex == hex ? 2.5 : 1))
+                            }
                         }
                     }
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(l10n.text("清單類型標籤", "List Type"))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(RBColor.warmSandSubtext)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(listDialogIcons.indices, id: \.self) { idx in
+                                let icon = listDialogIcons[idx]
+                                let isSelected = selectedIcon == icon.key
+                                Button { selectedIcon = icon.key } label: {
+                                    Text(icon.label)
+                                        .font(.system(size: 14, weight: isSelected ? .bold : .medium))
+                                        .foregroundStyle(isSelected ? .white : RBColor.warmIvoryText)
+                                        .padding(.horizontal, 14)
+                                        .padding(.vertical, 8)
+                                        .background(isSelected ? RBColor.coralCTA : RBColor.darkCardElevated, in: Capsule())
+                                }
+                            }
+                        }
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(l10n.text("採購預算（港元 HK$, 選填）", "Budget (HK$, optional)"))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(RBColor.warmSandSubtext)
+                    TextField(l10n.text("例如：300", "e.g. 300"), text: $budgetText)
+                        .keyboardType(.decimalPad)
+                        .padding(12)
+                        .background(.white, in: RoundedRectangle(cornerRadius: 14))
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
                 }
             }
         } footerActions: {
             Button(l10n.text("儲存", "Save")) {
                 guard let id = targetList?.id else { return }
-                onSave(id, name, colorHex, "custom", Double(budgetText))
+                let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else { nameError = true; return }
+                onSave(id, trimmed, colorHex, selectedIcon, Double(budgetText))
             }
             .font(.system(size: 15, weight: .bold))
             .foregroundStyle(.white)
@@ -4849,6 +4970,7 @@ struct EditShoppingListDialog: View {
                 name = list.name
                 colorHex = list.colorHex
                 budgetText = list.budget.map { String(format: "%.0f", $0) } ?? ""
+                selectedIcon = listDialogIcons.contains { $0.key == list.iconName } ? list.iconName : "cart"
             }
         }
     }

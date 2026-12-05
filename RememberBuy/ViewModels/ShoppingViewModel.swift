@@ -38,6 +38,15 @@ private struct PendingPrivateSyncOperation: Codable {
     var createdAt: Date = Date()
 }
 
+/// 協力清單被建立者解除時嘅通知（俾成員選擇儲存副本做私人清單）
+struct DissolvedListNotice: Identifiable {
+    let id: String
+    let listName: String
+    let colorHex: String
+    let budget: Double?
+    let items: [ShoppingItem]
+}
+
 @Observable
 @MainActor
 final class ShoppingViewModel {
@@ -47,6 +56,10 @@ final class ShoppingViewModel {
     var storageItems: [StorageItem] = []
     var priceWatches: [PriceWatch] = []
     var sharedLists: [SharedList] = []
+    /// 協力清單被建立者解除嘅待處理通知（主畫面會彈出，俾成員選擇儲存副本）
+    var dissolvedListNotices: [DissolvedListNotice] = []
+    @ObservationIgnored private var selfRemovedSharedIds: Set<String> = []
+    @ObservationIgnored private var suppressDissolvedNotices = false
     var customCategories: [CustomCategory] = []
     var quickPresets: [QuickPresetItem] = []
 
@@ -608,7 +621,7 @@ final class ShoppingViewModel {
     }
 
     // MARK: - List Management
-    func createList(name: String, colorHex: String, budget: Double?) {
+    func createList(name: String, colorHex: String, iconName: String = "cart", budget: Double?) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         let newList = ShoppingList(
@@ -616,7 +629,7 @@ final class ShoppingViewModel {
             userId: firestore.currentUser?.uid ?? "guest_user",
             name: trimmed,
             colorHex: colorHex,
-            iconName: "cart.fill",
+            iconName: iconName,
             budget: budget,
             createdAt: Date(),
             updatedAt: Date()
@@ -627,11 +640,12 @@ final class ShoppingViewModel {
         enqueuePrivateUpsertList(newList)
     }
 
-    func updateList(id: String, name: String, colorHex: String, budget: Double?) {
+    func updateList(id: String, name: String, colorHex: String, iconName: String? = nil, budget: Double?) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let idx = lists.firstIndex(where: { $0.id == id }) else { return }
         lists[idx].name = trimmed
         lists[idx].colorHex = colorHex
+        if let iconName { lists[idx].iconName = iconName }
         lists[idx].budget = budget
         lists[idx].updatedAt = Date()
         saveGuestSnapshot()
@@ -910,7 +924,44 @@ final class ShoppingViewModel {
         sharedMemberListeners.values.forEach { $0.remove() }
         sharedMemberListeners = [:]
         sharedMembers = [:]
+        // 登出移除協作清單唔係被解除，唔好彈通知
+        suppressDissolvedNotices = true
         syncSharedListsIntoLists(forceEmpty: true)
+        suppressDissolvedNotices = false
+    }
+
+    /// 將被解除嘅協力清單副本儲存為自己嘅私人清單（新 id，同原清單完全獨立）
+    func saveDissolvedListAsPrivate(_ notice: DissolvedListNotice) {
+        let uid = firestore.currentUser?.uid ?? "guest_user"
+        let newList = ShoppingList(
+            id: UUID().uuidString,
+            userId: uid,
+            name: notice.listName,
+            colorHex: notice.colorHex,
+            iconName: "cart",
+            budget: notice.budget,
+            createdAt: Date(),
+            updatedAt: Date()
+        )
+        lists.append(newList)
+        enqueuePrivateUpsertList(newList)
+        for item in notice.items {
+            var copy = item
+            copy.id = UUID().uuidString
+            copy.userId = uid
+            copy.listId = newList.id ?? ""
+            copy.createdAt = Date()
+            copy.updatedAt = Date()
+            items.append(copy)
+            enqueuePrivateUpsertItem(copy)
+        }
+        activeListId = newList.id ?? activeListId
+        saveGuestSnapshot()
+        dissolvedListNotices.removeAll { $0.id == notice.id }
+    }
+
+    func dismissDissolvedNotice(_ notice: DissolvedListNotice) {
+        dissolvedListNotices.removeAll { $0.id == notice.id }
     }
 
     /// 將雲端協作清單合併入 `lists`（令主畫面清單切換器睇到），並為每份清單掛項目監聽
@@ -921,6 +972,22 @@ final class ShoppingViewModel {
         // 移除已經唔再屬於我嘅協作清單
         let removed = mergedSharedIds.subtracting(ids)
         if !removed.isEmpty {
+            // 唔係自己退出／轉存而消失嘅清單 = 被建立者解除：先留低副本，彈通知俾成員選擇儲存
+            if !suppressDissolvedNotices {
+                for rid in removed where !selfRemovedSharedIds.contains(rid) {
+                    guard !dissolvedListNotices.contains(where: { $0.id == rid }) else { continue }
+                    let entry = lists.first { $0.id == rid }
+                    let capturedItems = items.filter { $0.listId == rid }
+                    dissolvedListNotices.append(DissolvedListNotice(
+                        id: rid,
+                        listName: entry?.name ?? "協力清單",
+                        colorHex: entry?.colorHex ?? "#FF6B4A",
+                        budget: entry?.budget,
+                        items: capturedItems
+                    ))
+                }
+            }
+            selfRemovedSharedIds.subtract(removed)
             lists.removeAll { removed.contains($0.id ?? "") }
             items.removeAll { removed.contains($0.listId) }
             for id in removed {
@@ -1142,6 +1209,8 @@ final class ShoppingViewModel {
     /// 轉存為單人操作清單：項目複製去新嘅私人清單，然後退出（建立者 = 解散）協作清單
     func convertSharedListToPrivate(_ shared: SharedList) async throws {
         guard let sharedId = shared.id else { return }
+        // 自己轉存／解散，唔使彈「被解除」通知俾自己
+        selfRemovedSharedIds.insert(sharedId)
         if shared.ownerId == "guest_user" || firestore.currentUser == nil {
             sharedLists.removeAll { $0.id == sharedId }
             persistSharedLists()
@@ -1184,6 +1253,8 @@ final class ShoppingViewModel {
     @discardableResult
     func leaveSharedList(_ list: SharedList) async -> Bool {
         guard let id = list.id else { return false }
+        // 自己退出，唔使彈「被解除」通知
+        selfRemovedSharedIds.insert(id)
         if let uid = firestore.currentUser?.uid, list.ownerId != "guest_user" {
             if list.ownerId == uid {
                 sharedSyncError = "你係呢份協作清單嘅建立者，規則唔容許建立者直接退出（Android 版一樣）。"

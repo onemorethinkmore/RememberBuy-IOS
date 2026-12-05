@@ -135,6 +135,27 @@ struct MainShoppingView: View {
             }
         }
         .ignoresSafeArea(.keyboard)
+        .alert(item: Binding(
+            get: { vm.dissolvedListNotices.first },
+            set: { newValue in
+                if newValue == nil, let first = vm.dissolvedListNotices.first {
+                    vm.dismissDissolvedNotice(first)
+                }
+            }
+        )) { notice in
+            Alert(
+                title: Text(l10n.text("協力清單已解除", "Shared List Dissolved")),
+                message: Text(l10n.text(
+                    "「\(notice.listName)」已被建立者改為單人操作，你已無法再存取該清單。要唔要將入面 \(notice.items.count) 件商品儲存為你嘅私人清單？",
+                    "'\(notice.listName)' was switched to a personal list by its owner and you no longer have access. Save its \(notice.items.count) items as your own private list?")),
+                primaryButton: .default(Text(l10n.text("儲存為私人清單", "Save as My List"))) {
+                    vm.saveDissolvedListAsPrivate(notice)
+                },
+                secondaryButton: .cancel(Text(l10n.text("唔使", "No Thanks"))) {
+                    vm.dismissDissolvedNotice(notice)
+                }
+            )
+        }
     }
 
     private func openNewItemModal() {
@@ -994,8 +1015,8 @@ struct MainShoppingView: View {
                 onDismiss: { activeDialog = nil }
             )
         case .newList:
-            CreateNewListDialog { name, colorHex, _typeTag, budget in
-                vm.createList(name: name, colorHex: colorHex, budget: budget)
+            CreateNewListDialog { name, colorHex, typeTag, budget in
+                vm.createList(name: name, colorHex: colorHex, iconName: typeTag, budget: budget)
                 activeDialog = nil
             } onDismiss: {
                 activeDialog = nil
@@ -1004,8 +1025,8 @@ struct MainShoppingView: View {
             EditShoppingListDialog(
                 lists: vm.lists,
                 activeListId: vm.activeListId,
-                onSave: { listId, name, colorHex, _typeTag, budget in
-                    vm.updateList(id: listId, name: name, colorHex: colorHex, budget: budget)
+                onSave: { listId, name, colorHex, typeTag, budget in
+                    vm.updateList(id: listId, name: name, colorHex: colorHex, iconName: typeTag, budget: budget)
                     activeDialog = nil
                 },
                 onDismiss: { activeDialog = nil }
