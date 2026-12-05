@@ -18,6 +18,7 @@ struct SharedItemSnapshot: Codable, Hashable {
     var price: Double?
     var isPurchased: Bool
     var notes: String?
+    var storeName: String? = nil   // 舊版已存嘅快取冇此欄，所以係 optional
 }
 
 /// 協作清單被建立者解散（或自己已不再係成員）時俾使用者揀「儲存為單人清單」
@@ -1380,7 +1381,7 @@ final class ShoppingViewModel {
     private func updateSharedItemsCache(listId: String, items remote: [ShoppingItem]) {
         sharedItemsCache[listId] = remote.map {
             SharedItemSnapshot(name: $0.name, category: $0.category, quantity: $0.quantity, unit: $0.unit,
-                               price: $0.price, isPurchased: $0.isPurchased, notes: $0.notes)
+                               price: $0.price, isPurchased: $0.isPurchased, notes: $0.notes, storeName: $0.storeName)
         }
         if let data = try? JSONEncoder().encode(sharedItemsCache) {
             try? data.write(to: sharedItemsCacheURL, options: .atomic)
@@ -1397,7 +1398,7 @@ final class ShoppingViewModel {
             guard !dissolvedNotices.contains(where: { $0.id == id }) else { continue }
             let liveItems = items.filter { $0.listId == id }.map {
                 SharedItemSnapshot(name: $0.name, category: $0.category, quantity: $0.quantity, unit: $0.unit,
-                                   price: $0.price, isPurchased: $0.isPurchased, notes: $0.notes)
+                                   price: $0.price, isPurchased: $0.isPurchased, notes: $0.notes, storeName: $0.storeName)
             }
             let snapshot = liveItems.isEmpty ? (sharedItemsCache[id] ?? []) : liveItems
             dissolvedNotices.append(DissolvedSharedNotice(
@@ -1422,7 +1423,7 @@ final class ShoppingViewModel {
             newItems.append(ShoppingItem(
                 id: UUID().uuidString, userId: uid, listId: newList.id ?? "", name: snap.name,
                 category: snap.category, quantity: snap.quantity, unit: snap.unit, price: snap.price,
-                isPurchased: snap.isPurchased, notes: snap.notes, expiryDate: nil,
+                isPurchased: snap.isPurchased, notes: snap.notes, storeName: snap.storeName, expiryDate: nil,
                 updatedByUid: nil, updatedByName: nil, createdAt: Date(), updatedAt: Date()
             ))
         }
