@@ -9,6 +9,35 @@ enum ItemFilterMode: String, CaseIterable {
     case purchased = "已買"
 }
 
+/// 私人清單 Firestore 同步狀態（俾 UI 顯示：等待同步／同步中／同步成功／同步失敗）
+enum PrivateSyncState: String {
+    case idle
+    case pending
+    case syncing
+    case success
+    case failed
+}
+
+/// 私人清單待同步操作（寫入失敗時保留，俾使用者按「重新同步」重試；只存 ID，重試時用最新本機資料）
+private struct PendingPrivateSyncOperation: Codable {
+    enum Kind: String, Codable {
+        case upsertList
+        case upsertItem
+        case deleteItem
+        case deleteItems
+        case deleteList
+        case fullSync
+    }
+
+    var id: String = UUID().uuidString
+    var kind: Kind
+    var userId: String
+    var listId: String? = nil
+    var itemId: String? = nil
+    var itemIds: [String]? = nil
+    var createdAt: Date = Date()
+}
+
 @Observable
 @MainActor
 final class ShoppingViewModel {
@@ -30,6 +59,11 @@ final class ShoppingViewModel {
 
     /// 共享清單同步失敗時嘅提示（協作視窗會顯示）
     var sharedSyncError: String? = nil
+    /// 私人清單同步狀態／錯誤／待同步數量（協作視窗嘅 Google 帳戶卡會顯示）
+    var privateSyncState: PrivateSyncState = .idle
+    var privateSyncMessage: String? = nil
+    var privateSyncPendingCount: Int = 0
+    var lastPrivateSyncAt: Date? = nil
     /// 每份協作清單嘅成員（key = 協作清單 ID），建立者排第一，之後按加入時間
     var sharedMembers: [String: [SharedListMember]] = [:]
     var currentUserUid: String? { firestore.currentUser?.uid }
@@ -41,6 +75,9 @@ final class ShoppingViewModel {
     @ObservationIgnored private var sharedMemberListeners: [String: ListenerRegistration] = [:]
     /// 已經合併入 `lists` 嘅雲端共享清單 ID（用嚟喺本機存檔時排除，避免當成私人清單上傳）
     @ObservationIgnored private var mergedSharedIds: Set<String> = []
+    /// 私人清單同步失敗後保留嘅待重試操作（持久化到 UserDefaults，重開 App 都仲喺度）
+    @ObservationIgnored private var pendingPrivateSyncOperations: [PendingPrivateSyncOperation] = []
+    @ObservationIgnored private var isProcessingPrivateSyncQueue = false
     private let docsDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
     private var guestFileURL: URL { docsDir.appendingPathComponent("rememberbuy_guest_backup.json") }
     private var watchesFileURL: URL { docsDir.appendingPathComponent("rb_price_watches.json") }
@@ -54,10 +91,12 @@ final class ShoppingViewModel {
     private let categoriesDefaultsKey = "rb_custom_categories_v1"
     private let sharedDefaultsKey = "rb_shared_lists_v1"
     private let storageDefaultsKey = "rb_storage_items_v1"
+    private let pendingSyncDefaultsKey = "rb_pending_private_sync_v1"
 
     init() {
         loadGuestFallback()
         loadAuxLocalStores()
+        loadPendingPrivateSyncOperations()
     }
 
     static let defaultHKPresets: [QuickPresetItem] = [
@@ -138,6 +177,8 @@ final class ShoppingViewModel {
         if let user = firestore.currentUser {
             isSignedIn = true
             currentUserEmail = user.email ?? user.displayName ?? "Google 帳戶"
+            await downloadPrivateData()
+            await processPrivateSyncQueue()
             startSharedSync()
             await refreshSharedData()
         } else if authStateHandle == nil {
@@ -147,10 +188,242 @@ final class ShoppingViewModel {
                 Task { @MainActor in
                     self.isSignedIn = true
                     self.currentUserEmail = user.email ?? user.displayName ?? "Google 帳戶"
+                    await self.downloadPrivateData()
+                    await self.processPrivateSyncQueue()
                     self.startSharedSync()
                     await self.refreshSharedData()
                 }
             }
+        }
+    }
+
+    /// 下載私人清單同項目（/users/{uid}/lists、/users/{uid}/items），按 id 合併，
+    /// updatedAt 較新嗰邊贏；雲端有而本機冇嘅會補入。協作清單唔受影響。
+    /// 有待重試刪除操作時，唔好將已喺本機刪走嘅雲端資料下載返嚟。
+    @discardableResult
+    func downloadPrivateData() async -> Bool {
+        guard let user = firestore.currentUser else { return false }
+        do {
+            let cloudLists = try await firestore.fetchPrivateLists(userId: user.uid)
+            let cloudItems = try await firestore.fetchPrivateItems(userId: user.uid)
+            let shared = mergedSharedIds
+            let pendingDeletedListIds = Set(
+                pendingPrivateSyncOperations
+                    .filter { $0.userId == user.uid && $0.kind == .deleteList }
+                    .compactMap { $0.listId }
+            )
+            let pendingDeletedItemIds = Set(
+                pendingPrivateSyncOperations
+                    .filter { $0.userId == user.uid }
+                    .flatMap { op -> [String] in
+                        if op.kind == .deleteItem, let itemId = op.itemId { return [itemId] }
+                        if op.kind == .deleteItems { return op.itemIds ?? [] }
+                        return []
+                    }
+            )
+
+            for cloud in cloudLists {
+                guard let cid = cloud.id, !shared.contains(cid), !pendingDeletedListIds.contains(cid) else { continue }
+                if let idx = lists.firstIndex(where: { $0.id == cid }) {
+                    if (cloud.updatedAt ?? .distantPast) > (lists[idx].updatedAt ?? .distantPast) {
+                        lists[idx] = cloud
+                    }
+                } else {
+                    lists.append(cloud)
+                }
+            }
+            for cloud in cloudItems {
+                guard let cid = cloud.id,
+                      !shared.contains(cloud.listId),
+                      !pendingDeletedItemIds.contains(cid),
+                      !pendingDeletedListIds.contains(cloud.listId) else { continue }
+                if let idx = items.firstIndex(where: { $0.id == cid }) {
+                    if (cloud.updatedAt ?? .distantPast) > (items[idx].updatedAt ?? .distantPast) {
+                        items[idx] = cloud
+                    }
+                } else {
+                    items.append(cloud)
+                }
+            }
+
+            if !lists.contains(where: { $0.id == activeListId }) {
+                activeListId = lists.first?.id ?? activeListId
+            }
+            saveGuestSnapshot()
+            if pendingPrivateSyncOperations.isEmpty {
+                privateSyncState = .success
+                privateSyncMessage = nil
+                lastPrivateSyncAt = Date()
+            } else {
+                privateSyncState = .pending
+            }
+            return true
+        } catch {
+            // 下載失敗唔好阻住 App 繼續用本機資料，但要俾使用者見到同步失敗
+            privateSyncState = .failed
+            privateSyncMessage = "私人清單下載失敗：\(error.localizedDescription)"
+            sharedSyncError = privateSyncMessage
+            return false
+        }
+    }
+
+    // MARK: - Private Sync Queue（失敗保留操作，俾使用者重新同步）
+    private func loadPendingPrivateSyncOperations() {
+        if let data = UserDefaults.standard.data(forKey: pendingSyncDefaultsKey),
+           let decoded = try? JSONDecoder().decode([PendingPrivateSyncOperation].self, from: data) {
+            pendingPrivateSyncOperations = decoded
+        }
+        privateSyncPendingCount = pendingPrivateSyncOperations.count
+        if !pendingPrivateSyncOperations.isEmpty {
+            privateSyncState = .pending
+        }
+    }
+
+    private func persistPendingPrivateSyncOperations() {
+        privateSyncPendingCount = pendingPrivateSyncOperations.count
+        if let data = try? JSONEncoder().encode(pendingPrivateSyncOperations) {
+            UserDefaults.standard.set(data, forKey: pendingSyncDefaultsKey)
+        }
+    }
+
+    private func enqueuePrivateSync(_ operation: PendingPrivateSyncOperation) {
+        // 同一目標嘅 upsert／delete 唔使重複排隊；重試時會用最新本機資料
+        pendingPrivateSyncOperations.removeAll { existing in
+            guard existing.userId == operation.userId, existing.kind == operation.kind else { return false }
+            switch operation.kind {
+            case .upsertList, .deleteList:
+                return existing.listId == operation.listId
+            case .upsertItem, .deleteItem:
+                return existing.itemId == operation.itemId
+            case .deleteItems:
+                return Set(existing.itemIds ?? []) == Set(operation.itemIds ?? [])
+            case .fullSync:
+                return true
+            }
+        }
+        pendingPrivateSyncOperations.append(operation)
+        persistPendingPrivateSyncOperations()
+        if privateSyncState != .failed {
+            privateSyncState = .pending
+        }
+        Task { await processPrivateSyncQueue() }
+    }
+
+    private func enqueuePrivateUpsertList(_ list: ShoppingList) {
+        guard let uid = firestore.currentUser?.uid, let listId = list.id else { return }
+        enqueuePrivateSync(PendingPrivateSyncOperation(kind: .upsertList, userId: uid, listId: listId))
+    }
+
+    private func enqueuePrivateUpsertItem(_ item: ShoppingItem) {
+        guard let uid = firestore.currentUser?.uid, let itemId = item.id else { return }
+        enqueuePrivateSync(PendingPrivateSyncOperation(kind: .upsertItem, userId: uid, itemId: itemId))
+    }
+
+    private func enqueuePrivateDeleteItem(id: String) {
+        guard let uid = firestore.currentUser?.uid else { return }
+        enqueuePrivateSync(PendingPrivateSyncOperation(kind: .deleteItem, userId: uid, itemId: id))
+    }
+
+    private func enqueuePrivateDeleteItems(ids: [String]) {
+        guard let uid = firestore.currentUser?.uid, !ids.isEmpty else { return }
+        enqueuePrivateSync(PendingPrivateSyncOperation(kind: .deleteItems, userId: uid, itemIds: ids))
+    }
+
+    private func enqueuePrivateDeleteList(id: String) {
+        guard let uid = firestore.currentUser?.uid else { return }
+        enqueuePrivateSync(PendingPrivateSyncOperation(kind: .deleteList, userId: uid, listId: id))
+    }
+
+    private func enqueuePrivateFullSync() {
+        guard let uid = firestore.currentUser?.uid else { return }
+        enqueuePrivateSync(PendingPrivateSyncOperation(kind: .fullSync, userId: uid))
+    }
+
+    private func executePrivateSyncOperation(_ operation: PendingPrivateSyncOperation) async throws {
+        switch operation.kind {
+        case .upsertList:
+            guard let listId = operation.listId,
+                  let list = lists.first(where: { $0.id == listId && !mergedSharedIds.contains(listId) }) else { return }
+            _ = try await firestore.upsertList(list, userId: operation.userId)
+        case .upsertItem:
+            guard let itemId = operation.itemId,
+                  let item = items.first(where: { $0.id == itemId && !mergedSharedIds.contains($0.listId) }) else { return }
+            _ = try await firestore.upsertItem(item, userId: operation.userId)
+        case .deleteItem:
+            guard let itemId = operation.itemId else { return }
+            try await firestore.deleteItem(id: itemId, userId: operation.userId)
+        case .deleteItems:
+            try await firestore.deleteItems(ids: operation.itemIds ?? [], userId: operation.userId)
+        case .deleteList:
+            guard let listId = operation.listId else { return }
+            try await firestore.deleteList(id: listId, userId: operation.userId)
+        case .fullSync:
+            let privateLists = lists.filter { !mergedSharedIds.contains($0.id ?? "") }
+            let privateItems = items.filter { !mergedSharedIds.contains($0.listId) }
+            try await firestore.syncPrivateData(lists: privateLists, items: privateItems, userId: operation.userId)
+        }
+    }
+
+    private func processPrivateSyncQueue() async {
+        guard !isProcessingPrivateSyncQueue else { return }
+        guard let user = firestore.currentUser else {
+            if !pendingPrivateSyncOperations.isEmpty { privateSyncState = .pending }
+            return
+        }
+        isProcessingPrivateSyncQueue = true
+        defer { isProcessingPrivateSyncQueue = false }
+
+        while let index = pendingPrivateSyncOperations.firstIndex(where: { $0.userId == user.uid }) {
+            let operation = pendingPrivateSyncOperations[index]
+            privateSyncState = .syncing
+            privateSyncMessage = nil
+            do {
+                try await executePrivateSyncOperation(operation)
+                pendingPrivateSyncOperations.remove(at: index)
+                persistPendingPrivateSyncOperations()
+            } catch {
+                privateSyncState = .failed
+                privateSyncMessage = "私人清單同步失敗：\(error.localizedDescription)"
+                sharedSyncError = privateSyncMessage
+                persistPendingPrivateSyncOperations()
+                return
+            }
+        }
+
+        if pendingPrivateSyncOperations.isEmpty {
+            privateSyncState = .success
+            privateSyncMessage = nil
+            lastPrivateSyncAt = Date()
+        } else {
+            privateSyncState = .pending
+        }
+    }
+
+    /// 使用者按「重新同步」：先重試失敗操作，再下載雲端私人清單，最後用現有 ID 上傳本機最新資料
+    func resyncPrivateData() async {
+        guard let user = firestore.currentUser else {
+            privateSyncState = .failed
+            privateSyncMessage = "尚未登入 Google 帳戶，請先登入再重新同步"
+            return
+        }
+        privateSyncState = .syncing
+        privateSyncMessage = nil
+        await processPrivateSyncQueue()
+        if privateSyncState == .failed { return }
+        let downloaded = await downloadPrivateData()
+        if !downloaded { return }
+        do {
+            let privateLists = lists.filter { !mergedSharedIds.contains($0.id ?? "") }
+            let privateItems = items.filter { !mergedSharedIds.contains($0.listId) }
+            try await firestore.syncPrivateData(lists: privateLists, items: privateItems, userId: user.uid)
+            privateSyncState = pendingPrivateSyncOperations.isEmpty ? .success : .pending
+            privateSyncMessage = nil
+            lastPrivateSyncAt = Date()
+        } catch {
+            privateSyncState = .failed
+            privateSyncMessage = "私人清單同步失敗：\(error.localizedDescription)"
+            sharedSyncError = privateSyncMessage
+            enqueuePrivateFullSync()
         }
     }
 
@@ -183,8 +456,8 @@ final class ShoppingViewModel {
     private func pushItemUpdate(_ item: ShoppingItem) {
         if isCloudSharedList(item.listId) {
             pushSharedUpdate(item)
-        } else if let uid = firestore.currentUser?.uid {
-            Task { _ = try? await firestore.upsertItem(item, userId: uid) }
+        } else {
+            enqueuePrivateUpsertItem(item)
         }
     }
 
@@ -237,8 +510,8 @@ final class ShoppingViewModel {
             items.insert(newItem, at: 0)
             if isCloudSharedList(targetListId) {
                 pushSharedCreate(newItem)
-            } else if let uid = firestore.currentUser?.uid {
-                Task { _ = try? await firestore.upsertItem(newItem, userId: uid) }
+            } else {
+                enqueuePrivateUpsertItem(newItem)
             }
         }
         saveGuestSnapshot()
@@ -281,8 +554,8 @@ final class ShoppingViewModel {
                 do { try await firestore.deleteSharedItem(itemId: targetId, listId: listId) }
                 catch { sharedSyncError = "由協作清單刪除失敗：\(error.localizedDescription)" }
             }
-        } else if let uid = firestore.currentUser?.uid {
-            Task { try? await firestore.deleteItem(id: targetId, userId: uid) }
+        } else {
+            enqueuePrivateDeleteItem(id: targetId)
         }
     }
 
@@ -345,9 +618,7 @@ final class ShoppingViewModel {
         lists.append(newList)
         activeListId = newList.id ?? ""
         saveGuestSnapshot()
-        if let uid = firestore.currentUser?.uid {
-            Task { _ = try? await firestore.upsertList(newList, userId: uid) }
-        }
+        enqueuePrivateUpsertList(newList)
     }
 
     func updateList(id: String, name: String, colorHex: String, budget: Double?) {
@@ -363,9 +634,8 @@ final class ShoppingViewModel {
                 do { try await firestore.updateSharedListMeta(listId: id, name: trimmed, colorHex: colorHex, budget: budget) }
                 catch { sharedSyncError = "更新協作清單失敗：\(error.localizedDescription)" }
             }
-        } else if let uid = firestore.currentUser?.uid {
-            let updated = lists[idx]
-            Task { _ = try? await firestore.upsertList(updated, userId: uid) }
+        } else {
+            enqueuePrivateUpsertList(lists[idx])
         }
     }
 
@@ -384,9 +654,8 @@ final class ShoppingViewModel {
             activeListId = lists.first?.id ?? ""
         }
         saveGuestSnapshot()
-        if let uid = firestore.currentUser?.uid {
-            Task { try? await firestore.deleteList(id: id, userId: uid) }
-        }
+        // FirestoreService.deleteList 會連同該清單嘅私人商品一齊刪除；失敗會保留待重試操作
+        enqueuePrivateDeleteList(id: id)
     }
 
     func clearPurchasedInActiveList() {
@@ -402,6 +671,9 @@ final class ShoppingViewModel {
                     catch { sharedSyncError = "清除已購買項目失敗：\(error.localizedDescription)" }
                 }
             }
+        } else {
+            // 私人清單都要同步刪除雲端已購買商品，唔可以只刪本機陣列
+            enqueuePrivateDeleteItems(ids: purchased.compactMap { $0.id })
         }
     }
 
@@ -499,20 +771,24 @@ final class ShoppingViewModel {
             createdAt: Date(),
             updatedAt: Date()
         )
-        priceWatches.removeAll { $0.searchKeyword.lowercased() == trimmed.lowercased() }
-        priceWatches.insert(watch, at: 0)
-        persistPriceWatches()
+        PriceNotificationService.updateWatches { latest in
+            latest.removeAll { $0.searchKeyword.lowercased() == trimmed.lowercased() }
+            latest.insert(watch, at: 0)
+        }
+        priceWatches = PriceNotificationService.loadWatches()
         // 第一次加入價格追蹤時申請本地通知權限（背景查價跌價時出通知）
         PriceNotificationService.requestAuthorization()
         PriceNotificationService.scheduleNextCheck()
     }
 
     func refreshAllPriceWatches() async {
-        for idx in priceWatches.indices {
-            let kw = priceWatches[idx].searchKeyword
-            let quotes = await SupermarketPriceService.shared.searchPrices(keyword: kw)
-            let (updated, alert) = PriceNotificationService.evaluate(priceWatches[idx], quotes: quotes)
-            priceWatches[idx] = updated
+        // 查價前先讀最新儲存，避免用舊記憶體資料覆蓋背景查價啱啱更新嘅通知狀態
+        priceWatches = PriceNotificationService.loadWatches()
+        var updatedWatches: [PriceWatch] = []
+        for watch in priceWatches {
+            let quotes = await SupermarketPriceService.shared.searchPrices(keyword: watch.searchKeyword)
+            let (updated, alert) = PriceNotificationService.evaluate(watch, quotes: quotes)
+            updatedWatches.append(updated)
             if let alert {
                 await PriceNotificationService.postNotification(
                     title: alert.title,
@@ -521,7 +797,8 @@ final class ShoppingViewModel {
                 )
             }
         }
-        persistPriceWatches()
+        PriceNotificationService.saveUpdatedWatches(updatedWatches)
+        priceWatches = PriceNotificationService.loadWatches()
     }
 
     func updatePriceWatch(id: String?, productName: String, searchKeyword: String, targetPrice: Double?) {
@@ -537,13 +814,14 @@ final class ShoppingViewModel {
             priceWatches[idx].hasPriceDrop = false
         }
         priceWatches[idx].updatedAt = Date()
-        persistPriceWatches()
+        PriceNotificationService.upsertWatch(priceWatches[idx])
+        priceWatches = PriceNotificationService.loadWatches()
     }
 
     func deletePriceWatch(id: String?) {
         guard let id else { return }
-        priceWatches.removeAll { $0.id == id }
-        persistPriceWatches()
+        PriceNotificationService.deleteWatch(id: id)
+        priceWatches = PriceNotificationService.loadWatches()
     }
 
     // MARK: - Shared Lists Live Sync
@@ -578,15 +856,21 @@ final class ShoppingViewModel {
         guard firestore.currentUser != nil else { return }
         for shared in sharedLists where shared.ownerId != "guest_user" {
             guard let id = shared.id else { continue }
-            if let remoteItems = try? await firestore.fetchSharedItems(listId: id) {
+            do {
+                let remoteItems = try await firestore.fetchSharedItems(listId: id)
                 items.removeAll { $0.listId == id }
                 items.append(contentsOf: remoteItems.sorted { ($0.createdAt ?? Date()) > ($1.createdAt ?? Date()) })
+            } catch {
+                sharedSyncError = "協作項目同步失敗：\(error.localizedDescription)"
             }
-            if let members = try? await firestore.fetchSharedMembers(listId: id) {
+            do {
+                let members = try await firestore.fetchSharedMembers(listId: id)
                 sharedMembers[id] = members.sorted { a, b in
                     if (a.role == "owner") != (b.role == "owner") { return a.role == "owner" }
                     return (a.joinedAt ?? Date()) < (b.joinedAt ?? Date())
                 }
+            } catch {
+                sharedSyncError = "協作成員同步失敗：\(error.localizedDescription)"
             }
         }
     }
@@ -690,10 +974,24 @@ final class ShoppingViewModel {
         let user = try await firestore.signInWithGoogle()
         isSignedIn = true
         currentUserEmail = user.email ?? user.displayName ?? "Google 帳戶"
+        // 先下載雲端私人清單合併入本機，再上傳合併後嘅結果，避免舊本機資料覆蓋雲端新資料
+        await downloadPrivateData()
         // 協作清單屬於雲端共享資料，唔好當成訪客清單上傳去私人空間
         let privateLists = lists.filter { !mergedSharedIds.contains($0.id ?? "") }
         let privateItems = items.filter { !mergedSharedIds.contains($0.listId) }
-        try? await firestore.mergeOfflineData(lists: privateLists, items: privateItems, userId: user.uid)
+        do {
+            try await firestore.mergeOfflineData(lists: privateLists, items: privateItems, userId: user.uid)
+            if pendingPrivateSyncOperations.isEmpty {
+                privateSyncState = .success
+                privateSyncMessage = nil
+                lastPrivateSyncAt = Date()
+            }
+        } catch {
+            privateSyncState = .failed
+            privateSyncMessage = "私人清單上傳失敗：\(error.localizedDescription)"
+            sharedSyncError = privateSyncMessage
+            enqueuePrivateFullSync()
+        }
         startSharedSync()
         await refreshSharedData()
     }
@@ -730,12 +1028,8 @@ final class ShoppingViewModel {
                 }
                 if lists.count > 1 {
                     lists.removeAll { $0.id == oldId }
-                    Task {
-                        for item in currentItems {
-                            if let itemId = item.id { try? await firestore.deleteItem(id: itemId, userId: user.uid) }
-                        }
-                        try? await firestore.deleteList(id: oldId, userId: user.uid)
-                    }
+                    // 新 deleteList 會連同舊私人清單嘅商品一齊刪除；失敗會保留待重試操作
+                    enqueuePrivateDeleteList(id: oldId)
                 }
             }
             activeListId = created.id ?? lists.first?.id ?? ""
@@ -946,9 +1240,8 @@ final class ShoppingViewModel {
         } else {
             self.quickPresets = Self.defaultHKPresets
         }
-        if let decoded = decodeStore([PriceWatch].self, fileURL: watchesFileURL, defaultsKey: watchesDefaultsKey) {
-            self.priceWatches = decoded
-        }
+        // 價格追蹤同背景查價共用 PriceNotificationService 儲存入口，避免前景／背景互相覆蓋
+        self.priceWatches = PriceNotificationService.loadWatches()
         if let decoded = decodeStore([CustomCategory].self, fileURL: categoriesFileURL, defaultsKey: categoriesDefaultsKey) {
             self.customCategories = decoded
         }
@@ -965,7 +1258,9 @@ final class ShoppingViewModel {
     }
 
     private func persistPriceWatches() {
-        encodeStore(priceWatches, fileURL: watchesFileURL, defaultsKey: watchesDefaultsKey)
+        // 安全版：按 id + updatedAt 合併到最新儲存，唔直接成份覆寫（刪除請用 deletePriceWatch）
+        PriceNotificationService.mergeSaveWatches(priceWatches)
+        priceWatches = PriceNotificationService.loadWatches()
     }
 
     private func persistCustomCategories() {

@@ -33,6 +33,8 @@ enum BackupManager {
 
     private static let lastCloudKey = "rb_last_cloud_backup_at"
     private static let autoWeeklyKey = "rb_auto_weekly_cloud"
+    private static let lastCloudErrorKey = "rb_last_cloud_backup_error"
+    private static let lastCloudErrorAtKey = "rb_last_cloud_backup_error_at"
 
     static var lastCloudBackupDate: Date? {
         get {
@@ -45,6 +47,38 @@ enum BackupManager {
     static var autoWeeklyCloudEnabled: Bool {
         get { UserDefaults.standard.object(forKey: autoWeeklyKey) as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: autoWeeklyKey) }
+    }
+
+    /// 最近一次雲端備份失敗原因（背景備份失敗都有記錄，俾備份視窗顯示）
+    static var lastCloudBackupError: String? {
+        get { UserDefaults.standard.string(forKey: lastCloudErrorKey) }
+        set {
+            if let newValue {
+                UserDefaults.standard.set(newValue, forKey: lastCloudErrorKey)
+                UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: lastCloudErrorAtKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: lastCloudErrorKey)
+                UserDefaults.standard.removeObject(forKey: lastCloudErrorAtKey)
+            }
+        }
+    }
+
+    static var lastCloudBackupErrorDate: Date? {
+        let ts = UserDefaults.standard.double(forKey: lastCloudErrorAtKey)
+        return ts > 0 ? Date(timeIntervalSince1970: ts) : nil
+    }
+
+    static func recordCloudBackupSuccess() {
+        lastCloudBackupDate = Date()
+        lastCloudBackupError = nil
+    }
+
+    static func recordCloudBackupFailure(_ error: Error) {
+        if error is CancellationError || (error as? URLError)?.code == .cancelled {
+            lastCloudBackupError = "背景備份逾時，已被 iOS 取消"
+        } else {
+            lastCloudBackupError = error.localizedDescription
+        }
     }
 
     /// 本機快照檔案（ShoppingViewModel.saveGuestSnapshot 每次改動都會寫）
@@ -120,25 +154,48 @@ enum BackupManager {
         try JSONDecoder().decode(ShoppingBackupPayload.self, from: data)
     }
 
+    /// 確保 BGTask 只回報完成一次（expirationHandler 同正常完成可能先後觸發）
+    private final class BackgroundTaskCompletionGate {
+        private let lock = NSLock()
+        private var completed = false
+
+        func complete(_ task: BGAppRefreshTask, success: Bool) {
+            lock.lock()
+            defer { lock.unlock() }
+            guard !completed else { return }
+            completed = true
+            task.setTaskCompleted(success: success)
+        }
+    }
+
     // MARK: - Weekly Background Backup (Replaces Android WorkManager)
     static func registerBackgroundTask() {
         BGTaskScheduler.shared.register(forTaskWithIdentifier: weeklyTaskID, using: nil) { task in
             guard let refreshTask = task as? BGAppRefreshTask else { return }
             scheduleWeeklyBackup()
-            Task {
+            let gate = BackgroundTaskCompletionGate()
+            let work = Task {
                 // 讀本機最新快照，登入咗 Google 且開咗每週自動備份就上傳去 Drive
                 var success = true
-                if autoWeeklyCloudEnabled,
-                   let data = try? Data(contentsOf: localSnapshotURL),
-                   let payload = try? decodePayload(from: data) {
+                if autoWeeklyCloudEnabled {
                     do {
+                        try Task.checkCancellation()
+                        let data = try Data(contentsOf: localSnapshotURL)
+                        let payload = try decodePayload(from: data)
                         try await uploadToGoogleDrive(payload: payload)
-                        lastCloudBackupDate = Date()
+                        recordCloudBackupSuccess()
                     } catch {
                         success = false
+                        recordCloudBackupFailure(error)
                     }
                 }
-                refreshTask.setTaskCompleted(success: success)
+                gate.complete(refreshTask, success: success && !Task.isCancelled)
+            }
+            // iOS 提早終止背景工作時取消上傳、記錄失敗原因，並正確回報完成狀態
+            refreshTask.expirationHandler = {
+                work.cancel()
+                lastCloudBackupError = "背景備份逾時，已被 iOS 取消"
+                gate.complete(refreshTask, success: false)
             }
         }
     }
@@ -204,6 +261,7 @@ enum BackupManager {
             URLQueryItem(name: "pageSize", value: "1")
         ]
         var req = URLRequest(url: comps.url!)
+        req.timeoutInterval = 25
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         let (data, response) = try await URLSession.shared.data(for: req)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
@@ -215,7 +273,19 @@ enum BackupManager {
     }
 
     static func uploadToGoogleDrive(payload: ShoppingBackupPayload) async throws {
+        do {
+            try await performUploadToGoogleDrive(payload: payload)
+            recordCloudBackupSuccess()
+        } catch {
+            recordCloudBackupFailure(error)
+            throw error
+        }
+    }
+
+    private static func performUploadToGoogleDrive(payload: ShoppingBackupPayload) async throws {
+        try Task.checkCancellation()
         let token = try await driveAccessToken()
+        try Task.checkCancellation()
         let jsonData = try JSONEncoder().encode(payload)
         let existingId = try await findBackupFileId(token: token)
 
@@ -231,11 +301,13 @@ enum BackupManager {
         let urlString = existingId.map { "https://www.googleapis.com/upload/drive/v3/files/\($0)?uploadType=multipart" }
             ?? "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart"
         var req = URLRequest(url: URL(string: urlString)!)
+        req.timeoutInterval = 25
         req.httpMethod = existingId == nil ? "POST" : "PATCH"
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         req.setValue("multipart/related; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         req.httpBody = body
 
+        try Task.checkCancellation()
         let (_, response) = try await URLSession.shared.data(for: req)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw NSError(domain: "RememberBuyBackup", code: (response as? HTTPURLResponse)?.statusCode ?? -1, userInfo: [NSLocalizedDescriptionKey: "上傳至 Google Drive 失敗（HTTP \((response as? HTTPURLResponse)?.statusCode ?? -1)）"])
@@ -248,6 +320,7 @@ enum BackupManager {
             throw NSError(domain: "RememberBuyBackup", code: 404, userInfo: [NSLocalizedDescriptionKey: "Google Drive 入面未有備份檔，請先備份一次"])
         }
         var req = URLRequest(url: URL(string: "https://www.googleapis.com/drive/v3/files/\(fileId)?alt=media")!)
+        req.timeoutInterval = 25
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         let (data, response) = try await URLSession.shared.data(for: req)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {

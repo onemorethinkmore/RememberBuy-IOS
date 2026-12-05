@@ -2690,6 +2690,49 @@ struct SharedListsDialog: View {
                                 }
                             }
 
+                            if vm.isSignedIn {
+                                HStack(spacing: 8) {
+                                    Image(systemName: vm.privateSyncState == .failed ? "exclamationmark.triangle.fill" : (vm.privateSyncState == .success ? "checkmark.circle.fill" : (vm.privateSyncState == .syncing ? "arrow.triangle.2.circlepath" : "clock")))
+                                        .font(.system(size: 13, weight: .bold))
+                                        .foregroundStyle(vm.privateSyncState == .failed ? RBColor.crimsonSolid : (vm.privateSyncState == .success ? RBColor.emeraldSolid : RBColor.oceanBlueSolid))
+                                    Text(
+                                        vm.privateSyncState == .failed ? l10n.text("私人清單同步失敗", "Private list sync failed") :
+                                        vm.privateSyncState == .syncing ? l10n.text("私人清單同步中…", "Syncing private lists…") :
+                                        vm.privateSyncState == .pending ? l10n.text("私人清單等待同步（\(vm.privateSyncPendingCount) 項）", "Private lists waiting to sync (\(vm.privateSyncPendingCount))") :
+                                        vm.privateSyncState == .success ? l10n.text("私人清單已同步", "Private lists synced") :
+                                        l10n.text("私人清單未同步", "Private lists not synced yet")
+                                    )
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(RBColor.warmIvoryText)
+                                    Spacer()
+                                    Button {
+                                        Task { await vm.resyncPrivateData() }
+                                    } label: {
+                                        Text(l10n.text("重新同步", "Resync"))
+                                            .font(.system(size: 12, weight: .bold))
+                                            .foregroundStyle(.white)
+                                            .padding(.horizontal, 12)
+                                            .padding(.vertical, 6)
+                                            .background(RBColor.oceanBlueSolid, in: Capsule())
+                                    }
+                                    .disabled(vm.privateSyncState == .syncing)
+                                    .opacity(vm.privateSyncState == .syncing ? 0.6 : 1.0)
+                                }
+
+                                if let message = vm.privateSyncMessage {
+                                    Text(message)
+                                        .font(.system(size: 11.5))
+                                        .foregroundStyle(RBColor.crimsonSolid)
+                                        .textSelection(.enabled)
+                                }
+
+                                if let lastSync = vm.lastPrivateSyncAt {
+                                    Text(l10n.text("上次私人清單同步：\(lastSync.formatted(.dateTime.year().month(.twoDigits).day(.twoDigits).hour().minute()))", "Last private sync: \(lastSync.formatted(.dateTime.year().month(.twoDigits).day(.twoDigits).hour().minute()))"))
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(RBColor.warmSandSubtext)
+                                }
+                            }
+
                             if !vm.isSignedIn {
                                 Button {
                                     Task { await performGoogleSignIn() }
@@ -3363,6 +3406,7 @@ struct BackupDialog: View {
     @State private var selectedTab = 0 // 0 = Phone Storage, 1 = Google Drive
     @State private var lastLocalTime = BackupManager.manualBackupDate?.formatted(.dateTime.year().month(.twoDigits).day(.twoDigits).hour().minute()) ?? "未曾備份"
     @State private var lastCloudTime = BackupManager.lastCloudBackupDate?.formatted(.dateTime.year().month(.twoDigits).day(.twoDigits).hour().minute()) ?? "未曾備份"
+    @State private var lastCloudError = BackupManager.lastCloudBackupError
     @State private var autoWeeklyCloud = BackupManager.autoWeeklyCloudEnabled
     @State private var showExporter = false
     @State private var showImporter = false
@@ -3679,6 +3723,12 @@ struct BackupDialog: View {
                     Text(l10n.text("上次雲端同步：\(lastCloudTime)", "Last Cloud Sync: \(lastCloudTime)"))
                         .font(.system(size: 12))
                         .foregroundStyle(RBColor.warmSandSubtext)
+                    if let lastCloudError {
+                        Text(l10n.text("上次雲端備份失敗：\(lastCloudError)", "Last cloud backup failed: \(lastCloudError)"))
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(RBColor.crimsonSolid)
+                            .textSelection(.enabled)
+                    }
                 }
             }
             .onChange(of: autoWeeklyCloud) { BackupManager.autoWeeklyCloudEnabled = autoWeeklyCloud }
@@ -3693,11 +3743,12 @@ struct BackupDialog: View {
                         let payload = BackupManager.buildPayload(lists: vm.lists, items: vm.items, userId: "guest_user", userEmail: vm.currentUserEmail)
                         do {
                             try await BackupManager.uploadToGoogleDrive(payload: payload)
-                            BackupManager.lastCloudBackupDate = Date()
                             lastCloudTime = Date().formatted(.dateTime.year().month(.twoDigits).day(.twoDigits).hour().minute())
+                            lastCloudError = nil
                             isErrorBanner = false
                             statusBanner = l10n.text("已同步最新備份至 Google 雲端硬碟", "Synced backup to Google Drive")
                         } catch {
+                            lastCloudError = BackupManager.lastCloudBackupError ?? error.localizedDescription
                             isErrorBanner = true
                             statusBanner = error.localizedDescription
                         }

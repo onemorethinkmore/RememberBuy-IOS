@@ -26,7 +26,10 @@ let package = Package(
                 .product(name: "FirebaseAI", package: "firebase-ios-sdk"),
                 .product(name: "GoogleSignIn", package: "GoogleSignIn-iOS"),
                 .product(name: "GoogleSignInSwift", package: "GoogleSignIn-iOS")
-            ]
+            ],
+            // 程式碼實際喺 RememberBuy/，唔係 SwiftPM 預設嘅 Sources/RememberBuy
+            // （主要建置仍然係 XcodeGen + GitHub Actions，呢度只係令 swift build 搵到源碼）
+            path: "RememberBuy"
         )
     ]
 )

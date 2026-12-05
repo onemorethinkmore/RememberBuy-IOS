@@ -32,6 +32,14 @@ targets:
       - path: RememberBuy
         excludes:
           - "**/*.md"
+          - "Resources/**"
+      # XcodeGen target 冇 resources: key，資源要放喺 sources 用 buildPhase: resources 指定
+      - path: RememberBuy/Resources/Assets.xcassets
+        buildPhase: resources
+      - path: RememberBuy/Resources/supermarket_aisle_bg.jpg
+        buildPhase: resources
+      - path: RememberBuy/Resources/GoogleService-Info.plist
+        buildPhase: resources
     info:
       path: RememberBuy/App/Info.plist
       properties:

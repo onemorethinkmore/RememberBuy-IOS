@@ -10,6 +10,8 @@ enum PriceNotificationService {
     static let taskID = "com.rememberbuy.ios.priceCheck"
 
     private static let watchesDefaultsKey = "rb_price_watches_v1"
+    /// 前景 ViewModel 同背景查價共用同一份儲存，用 lock 串行化讀寫，避免互相覆蓋
+    private static let storeLock = NSRecursiveLock()
     private static var watchesFileURL: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("rb_price_watches.json")
@@ -29,7 +31,7 @@ enum PriceNotificationService {
             scheduleNextCheck()
             let work = Task {
                 await runBackgroundPriceCheck()
-                refreshTask.setTaskCompleted(success: true)
+                refreshTask.setTaskCompleted(success: !Task.isCancelled)
             }
             refreshTask.expirationHandler = { work.cancel() }
         }
@@ -42,20 +44,21 @@ enum PriceNotificationService {
         try? BGTaskScheduler.shared.submit(request)
     }
 
-    // 背景執行：直接讀寫 price watches 儲存（同 ShoppingViewModel 用同一份檔案）
+    // 背景執行：讀最新儲存查價，只合併更新過嘅項目，唔好成份覆寫前景啱啱改完嘅資料
     static func runBackgroundPriceCheck() async {
-        var watches = loadWatches()
+        let watches = loadWatches()
         guard !watches.isEmpty else { return }
-        for idx in watches.indices {
+        var updatedWatches: [PriceWatch] = []
+        for watch in watches {
             if Task.isCancelled { break }
-            let quotes = await SupermarketPriceService.shared.searchPrices(keyword: watches[idx].searchKeyword)
-            let (updated, alert) = evaluate(watches[idx], quotes: quotes)
-            watches[idx] = updated
+            let quotes = await SupermarketPriceService.shared.searchPrices(keyword: watch.searchKeyword)
+            let (updated, alert) = evaluate(watch, quotes: quotes)
+            updatedWatches.append(updated)
             if let alert {
                 await postNotification(title: alert.title, body: alert.body, identifier: "price-\(updated.id ?? updated.searchKeyword)")
             }
         }
-        saveWatches(watches)
+        saveUpdatedWatches(updatedWatches)
     }
 
     // MARK: - Alert evaluation (shared by foreground refresh and background check)
@@ -125,9 +128,11 @@ enum PriceNotificationService {
         try? await UNUserNotificationCenter.current().add(request)
     }
 
-    // MARK: - Persistence (mirrors ShoppingViewModel dual store)
+    // MARK: - Persistence（前景 ViewModel 同背景查價共用呢個入口，唔好各自覆寫成份檔案）
 
-    private static func loadWatches() -> [PriceWatch] {
+    static func loadWatches() -> [PriceWatch] {
+        storeLock.lock()
+        defer { storeLock.unlock() }
         if let data = try? Data(contentsOf: watchesFileURL),
            let decoded = try? JSONDecoder().decode([PriceWatch].self, from: data) {
             return decoded
@@ -139,10 +144,88 @@ enum PriceNotificationService {
         return []
     }
 
-    private static func saveWatches(_ watches: [PriceWatch]) {
+    static func saveWatches(_ watches: [PriceWatch]) {
+        storeLock.lock()
+        defer { storeLock.unlock() }
         if let data = try? JSONEncoder().encode(watches) {
             UserDefaults.standard.set(data, forKey: watchesDefaultsKey)
             try? data.write(to: watchesFileURL, options: .atomic)
+        }
+    }
+
+    /// 以最新儲存為準做一次修改（前景新增／修改／刪除都經呢度，唔會用舊記憶體資料覆蓋背景更新）
+    static func updateWatches(_ transform: (inout [PriceWatch]) -> Void) {
+        storeLock.lock()
+        defer { storeLock.unlock() }
+        var latest = loadWatches()
+        transform(&latest)
+        saveWatches(latest)
+    }
+
+    static func upsertWatch(_ watch: PriceWatch) {
+        updateWatches { latest in
+            if let id = watch.id, let idx = latest.firstIndex(where: { $0.id == id }) {
+                if (latest[idx].updatedAt ?? .distantPast) <= (watch.updatedAt ?? .distantPast) {
+                    latest[idx] = watch
+                }
+            } else if let idx = latest.firstIndex(where: { $0.searchKeyword.lowercased() == watch.searchKeyword.lowercased() }) {
+                latest[idx] = watch
+            } else {
+                latest.insert(watch, at: 0)
+            }
+        }
+    }
+
+    static func deleteWatch(id: String) {
+        updateWatches { latest in
+            latest.removeAll { $0.id == id }
+        }
+    }
+
+    /// 只合併查價更新過嘅項目；已經俾前景刪走嘅項目唔會復活，前景較新嘅修改唔會俾背景舊資料覆蓋
+    static func saveUpdatedWatches(_ updated: [PriceWatch]) {
+        updateWatches { latest in
+            for watch in updated {
+                guard let id = watch.id, let idx = latest.firstIndex(where: { $0.id == id }) else { continue }
+                if (latest[idx].updatedAt ?? .distantPast) <= (watch.updatedAt ?? .distantPast) {
+                    latest[idx] = watch
+                }
+            }
+        }
+    }
+
+    /// 舊 persist 入口嘅安全版：按 id + updatedAt 合併，唔直接成份覆寫
+    static func mergeSaveWatches(_ watches: [PriceWatch]) {
+        updateWatches { latest in
+            var byId: [String: PriceWatch] = [:]
+            for watch in latest {
+                if let id = watch.id { byId[id] = watch }
+            }
+            for watch in watches {
+                guard let id = watch.id else { continue }
+                if let existing = byId[id] {
+                    if (existing.updatedAt ?? .distantPast) <= (watch.updatedAt ?? .distantPast) {
+                        byId[id] = watch
+                    }
+                } else {
+                    byId[id] = watch
+                }
+            }
+            var merged: [PriceWatch] = []
+            var seen = Set<String>()
+            for watch in watches {
+                if let id = watch.id, let value = byId[id], !seen.contains(id) {
+                    merged.append(value)
+                    seen.insert(id)
+                }
+            }
+            for watch in latest {
+                if let id = watch.id, !seen.contains(id) {
+                    merged.append(watch)
+                    seen.insert(id)
+                }
+            }
+            latest = merged
         }
     }
 }

@@ -83,7 +83,12 @@ final class FirestoreService {
             "updatedAt": FieldValue.serverTimestamp()
         ]
         if list.id == nil { payload["createdAt"] = FieldValue.serverTimestamp() }
-        if let budget = list.budget, budget >= 0 { payload["budget"] = budget }
+        if let budget = list.budget, budget >= 0 {
+            payload["budget"] = budget
+        } else {
+            // 清空預算時要明確刪走雲端舊值，唔可以只係唔寫入（merge 會保留舊 budget）
+            payload["budget"] = FieldValue.delete()
+        }
 
         try await docRef.setData(payload, merge: true)
         return docRef.documentID
@@ -104,13 +109,50 @@ final class FirestoreService {
             "updatedAt": FieldValue.serverTimestamp()
         ]
         if item.id == nil { payload["createdAt"] = FieldValue.serverTimestamp() }
-        if let unit = item.unit, !unit.isEmpty { payload["unit"] = String(unit.prefix(20)) }
-        if let price = item.price, price >= 0 { payload["price"] = price }
-        if let notes = item.notes, !notes.isEmpty { payload["notes"] = String(notes.prefix(500)) }
-        if let expiryDate = item.expiryDate { payload["expiryDate"] = Timestamp(date: expiryDate) }
+        // 可選欄位清空時要用 FieldValue.delete()，否則 merge 會保留雲端舊值
+        if let unit = item.unit, !unit.isEmpty {
+            payload["unit"] = String(unit.prefix(20))
+        } else {
+            payload["unit"] = FieldValue.delete()
+        }
+        if let price = item.price, price >= 0 {
+            payload["price"] = price
+        } else {
+            payload["price"] = FieldValue.delete()
+        }
+        if let notes = item.notes, !notes.isEmpty {
+            payload["notes"] = String(notes.prefix(500))
+        } else {
+            payload["notes"] = FieldValue.delete()
+        }
+        if let expiryDate = item.expiryDate {
+            payload["expiryDate"] = Timestamp(date: expiryDate)
+        } else {
+            payload["expiryDate"] = FieldValue.delete()
+        }
 
         try await docRef.setData(payload, merge: true)
         return docRef.documentID
+    }
+
+    func fetchPrivateLists(userId: String) async throws -> [ShoppingList] {
+        let db = try requireDB()
+        let snap = try await db.collection("users").document(userId).collection("lists").getDocuments()
+        return snap.documents.compactMap { doc in
+            guard var parsed = try? doc.data(as: ShoppingList.self) else { return nil }
+            parsed.id = doc.documentID
+            return parsed
+        }
+    }
+
+    func fetchPrivateItems(userId: String) async throws -> [ShoppingItem] {
+        let db = try requireDB()
+        let snap = try await db.collection("users").document(userId).collection("items").getDocuments()
+        return snap.documents.compactMap { doc in
+            guard var parsed = try? doc.data(as: ShoppingItem.self) else { return nil }
+            parsed.id = doc.documentID
+            return parsed
+        }
     }
 
     // MARK: - Storage Inventory (/users/{uid}/storageItems)
@@ -127,8 +169,16 @@ final class FirestoreService {
             "updatedAt": FieldValue.serverTimestamp()
         ]
         if item.id == nil { payload["createdAt"] = FieldValue.serverTimestamp() }
-        if let unit = item.unit, !unit.isEmpty { payload["unit"] = String(unit.prefix(20)) }
-        if let notes = item.notes, !notes.isEmpty { payload["notes"] = String(notes.prefix(500)) }
+        if let unit = item.unit, !unit.isEmpty {
+            payload["unit"] = String(unit.prefix(20))
+        } else {
+            payload["unit"] = FieldValue.delete()
+        }
+        if let notes = item.notes, !notes.isEmpty {
+            payload["notes"] = String(notes.prefix(500))
+        } else {
+            payload["notes"] = FieldValue.delete()
+        }
 
         try await docRef.setData(payload, merge: true)
     }
@@ -166,9 +216,47 @@ final class FirestoreService {
         try await db.collection("users").document(userId).collection("items").document(id).delete()
     }
 
+    /// 批量刪除私人商品文件（Firestore WriteBatch 每批上限 500，呢度用 450 分批）
+    func deleteItems(ids: [String], userId: String) async throws {
+        let db = try requireDB()
+        let uniqueIds = Array(Set(ids.filter { !$0.isEmpty }))
+        guard !uniqueIds.isEmpty else { return }
+        let itemsRef = db.collection("users").document(userId).collection("items")
+        for start in stride(from: 0, to: uniqueIds.count, by: 450) {
+            let batch = db.batch()
+            for itemId in uniqueIds[start..<min(start + 450, uniqueIds.count)] {
+                batch.deleteDocument(itemsRef.document(itemId))
+            }
+            try await batch.commit()
+        }
+    }
+
+    /// 刪除私人清單時，連同該清單底下嘅商品一齊刪走，避免 Firestore 留低孤兒商品
     func deleteList(id: String, userId: String) async throws {
         let db = try requireDB()
-        try await db.collection("users").document(userId).collection("lists").document(id).delete()
+        let userRef = db.collection("users").document(userId)
+        let itemSnap = try await userRef.collection("items")
+            .whereField("listId", isEqualTo: id)
+            .getDocuments()
+        let itemRefs = itemSnap.documents.map { $0.reference }
+        for start in stride(from: 0, to: itemRefs.count, by: 450) {
+            let batch = db.batch()
+            for ref in itemRefs[start..<min(start + 450, itemRefs.count)] {
+                batch.deleteDocument(ref)
+            }
+            try await batch.commit()
+        }
+        try await userRef.collection("lists").document(id).delete()
+    }
+
+    /// 用現有 ID 上傳私人清單／商品（手動重新同步用；唔會好似 mergeOfflineData 咁產生新 ID）
+    func syncPrivateData(lists: [ShoppingList], items: [ShoppingItem], userId: String) async throws {
+        for list in lists {
+            _ = try await upsertList(list, userId: userId)
+        }
+        for item in items {
+            _ = try await upsertItem(item, userId: userId)
+        }
     }
 
     func createSharedList(name: String, budget: Double?, items: [ShoppingItem] = [], user: User) async throws -> SharedList {
