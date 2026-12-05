@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import FirebaseAuth
 import FirebaseCore
@@ -378,14 +379,37 @@ final class FirestoreService {
         }
     }
 
-    func leaveSharedList(listId: String, userId: String) async throws {
+    /// 退出協作清單。notifyOwner 時先寫一條退出通知俾建立者（下次開 App 會見到）；
+    /// 通知寫入失敗唔應該阻住退出，所以用 try?。
+    func leaveSharedList(listId: String, userId: String, userName: String? = nil, notifyOwner: Bool = true) async throws {
         let db = try requireDB()
         let listRef = db.collection("sharedLists").document(listId)
+        if notifyOwner, let userName, !userName.isEmpty {
+            try? await listRef.collection("notices").document().setData([
+                "type": "memberLeft",
+                "uid": userId,
+                "name": String(userName.prefix(80)),
+                "createdAt": FieldValue.serverTimestamp()
+            ])
+        }
         try? await listRef.collection("members").document(userId).delete()
         try await listRef.updateData([
             "memberUids": FieldValue.arrayRemove([userId]),
             "updatedAt": FieldValue.serverTimestamp()
         ])
+    }
+
+    // MARK: - 協作清單通知（成員退出 → 建立者）
+    func fetchSharedNotices(listId: String) async throws -> [SharedListNotice] {
+        let db = try requireDB()
+        let snap = try await db.collection("sharedLists").document(listId).collection("notices").getDocuments()
+        return snap.documents.compactMap { try? $0.data(as: SharedListNotice.self) }
+            .sorted { ($0.createdAt ?? Date()) < ($1.createdAt ?? Date()) }
+    }
+
+    func deleteSharedNotice(listId: String, noticeId: String) async throws {
+        let db = try requireDB()
+        try await db.collection("sharedLists").document(listId).collection("notices").document(noticeId).delete()
     }
 
     // MARK: - Shared List Items (/sharedLists/{listId}/items) — 欄位同 Android / firestore.rules 一致
@@ -552,11 +576,22 @@ final class FirestoreService {
         }
     }
 
+    /// 轉存商品嘅固定 ID：sharedId + 來源商品 ID 嘅 SHA-256 前綴，
+    /// 長度固定 43 字。來源商品 ID 本身可以好長（反覆「轉存→再分享」
+    /// 會巢狀累積，曾見 100 字），直接拼接會超過 Firestore rules
+    /// isValidId 嘅 128 字上限而被拒（PERMISSION_DENIED）。
+    func convertedItemId(sharedId: String, sourceItemId: String) -> String {
+        let digest = SHA256.hash(data: Data("\(sharedId)|\(sourceItemId)".utf8))
+        let hex = digest.map { String(format: "%02x", $0) }.joined()
+        return "sc-" + String(hex.prefix(40))
+    }
+
     /// 轉存為單人清單。轉換 ID 由 shared list ID + user ID 決定，確保重試時
     /// 重用同一份私人清單及商品文件，避免中途失敗後建立同名空清單／重複商品。
     /// 建立者解散前，必須先完成所有商品複製及讀回核對。
-    func convertSharedListToPrivate(shared: SharedList, user: User, dissolve: Bool = true) async throws -> (list: ShoppingList, items: [ShoppingItem]) {
-        let db = try requireDB()
+    /// 將協作清單複製為使用者自己嘅私人清單（固定 ID，重試唔重複），並讀回核對。
+    /// 只做複製，唔解散、唔退出；convert 同已解除清單嘅「儲存副本」共用。
+    func copySharedToPrivate(shared: SharedList, user: User) async throws -> (list: ShoppingList, items: [ShoppingItem]) {
         guard let sharedId = shared.id, !sharedId.isEmpty else {
             throw NSError(domain: "SharedList", code: 400, userInfo: [NSLocalizedDescriptionKey: "協作清單資料異常"])
         }
@@ -589,7 +624,7 @@ final class FirestoreService {
                 throw NSError(domain: "SharedList", code: 422, userInfo: [NSLocalizedDescriptionKey: "有商品缺少文件 ID，為避免重複或遺失，已停止轉換"])
             }
             var copy = item
-            copy.id = "shared-convert-\(safeSharedId)-\(sourceItemId)"
+            copy.id = convertedItemId(sharedId: safeSharedId, sourceItemId: sourceItemId)
             copy.userId = user.uid
             copy.listId = privateListId
             do {
@@ -611,6 +646,15 @@ final class FirestoreService {
 
         newList.id = privateListId
         newList.updatedAt = Date()
+        return (newList, copied)
+    }
+
+    func convertSharedListToPrivate(shared: SharedList, user: User, dissolve: Bool = true) async throws -> (list: ShoppingList, items: [ShoppingItem]) {
+        let db = try requireDB()
+        guard let sharedId = shared.id, !sharedId.isEmpty else {
+            throw NSError(domain: "SharedList", code: 400, userInfo: [NSLocalizedDescriptionKey: "協作清單資料異常"])
+        }
+        let (newList, copied) = try await copySharedToPrivate(shared: shared, user: user)
         let sharedRef = db.collection("sharedLists").document(sharedId)
         if shared.ownerId == user.uid {
             if !dissolve { return (newList, copied) }
@@ -627,27 +671,86 @@ final class FirestoreService {
                     throw NSError(domain: "SharedList", code: 503, userInfo: [NSLocalizedDescriptionKey: "刪除邀請碼失敗：\(error.localizedDescription)"])
                 }
             }
+            if shared.memberUids.count <= 1 {
+                // 冇其他成員：唔使留低俾人儲存副本，直接刪走全部文件
+                do {
+                    let itemDocs = try await sharedRef.collection("items").getDocuments()
+                    for doc in itemDocs.documents { try await doc.reference.delete() }
+                } catch {
+                    throw NSError(domain: "SharedList", code: 504, userInfo: [NSLocalizedDescriptionKey: "刪除協作商品失敗：\(error.localizedDescription)"])
+                }
+                do {
+                    let memberDocs = try await sharedRef.collection("members").getDocuments()
+                    for doc in memberDocs.documents { try await doc.reference.delete() }
+                } catch {
+                    throw NSError(domain: "SharedList", code: 505, userInfo: [NSLocalizedDescriptionKey: "刪除協作成員失敗：\(error.localizedDescription)"])
+                }
+                do {
+                    try await sharedRef.delete()
+                } catch {
+                    throw NSError(domain: "SharedList", code: 506, userInfo: [NSLocalizedDescriptionKey: "刪除協作清單失敗：\(error.localizedDescription)"])
+                }
+            } else {
+                // 有其他成員：唔即刻刪，標記已解除並移除自己，商品保留喺雲端
+                // 俾成員下次開 App 時儲存副本；全部成員處理完先由最後一位清理。
+                do {
+                    try await sharedRef.updateData([
+                        "status": "dissolved",
+                        "dissolvedAt": FieldValue.serverTimestamp(),
+                        "dissolvedBy": user.uid,
+                        "memberUids": FieldValue.arrayRemove([user.uid]),
+                        "updatedAt": FieldValue.serverTimestamp()
+                    ])
+                } catch {
+                    throw NSError(domain: "SharedList", code: 507, userInfo: [NSLocalizedDescriptionKey: "標記清單已解除失敗：\(error.localizedDescription)"])
+                }
+                do {
+                    try await sharedRef.collection("members").document(user.uid).delete()
+                } catch {
+                    throw NSError(domain: "SharedList", code: 508, userInfo: [NSLocalizedDescriptionKey: "移除自己成員記錄失敗：\(error.localizedDescription)"])
+                }
+            }
+        } else {
+            try await leaveSharedList(listId: sharedId, userId: user.uid,
+                                      userName: safeName(user, fallback: "成員"),
+                                      notifyOwner: !shared.isDissolved)
+        }
+        return (newList, copied)
+    }
+
+    /// 成員處理「已解除」嘅協作清單：可選擇先儲存副本（固定 ID，唔重複），
+    /// 之後移除自己；如果係最後一位未處理成員，順手清理雲端文件。
+    func acknowledgeDissolved(shared: SharedList, user: User, saveCopy: Bool) async throws -> (list: ShoppingList, items: [ShoppingItem])? {
+        let db = try requireDB()
+        guard let sharedId = shared.id, !sharedId.isEmpty else {
+            throw NSError(domain: "SharedList", code: 400, userInfo: [NSLocalizedDescriptionKey: "協作清單資料異常"])
+        }
+        var result: (list: ShoppingList, items: [ShoppingItem])? = nil
+        if saveCopy {
+            result = try await copySharedToPrivate(shared: shared, user: user)
+        }
+        let sharedRef = db.collection("sharedLists").document(sharedId)
+        // 用雲端最新 memberUids 判斷係咪最後一位（本機快照可能過時）
+        let freshMemberUids = (try? await sharedRef.getDocument(as: SharedList.self))?.memberUids ?? shared.memberUids
+        let isLastPending = freshMemberUids.count <= 1
+        if isLastPending {
+            // 仲係成員嗰陣先有權刪商品；退出之後就冇權，所以次序唔可以調轉
             do {
                 let itemDocs = try await sharedRef.collection("items").getDocuments()
                 for doc in itemDocs.documents { try await doc.reference.delete() }
             } catch {
-                throw NSError(domain: "SharedList", code: 504, userInfo: [NSLocalizedDescriptionKey: "刪除協作商品失敗：\(error.localizedDescription)"])
+                throw NSError(domain: "SharedList", code: 509, userInfo: [NSLocalizedDescriptionKey: "清理已解除清單商品失敗：\(error.localizedDescription)"])
             }
-            do {
-                let memberDocs = try await sharedRef.collection("members").getDocuments()
-                for doc in memberDocs.documents { try await doc.reference.delete() }
-            } catch {
-                throw NSError(domain: "SharedList", code: 505, userInfo: [NSLocalizedDescriptionKey: "刪除協作成員失敗：\(error.localizedDescription)"])
-            }
+        }
+        try await leaveSharedList(listId: sharedId, userId: user.uid, notifyOwner: false)
+        if isLastPending {
             do {
                 try await sharedRef.delete()
             } catch {
-                throw NSError(domain: "SharedList", code: 506, userInfo: [NSLocalizedDescriptionKey: "刪除協作清單失敗：\(error.localizedDescription)"])
+                throw NSError(domain: "SharedList", code: 510, userInfo: [NSLocalizedDescriptionKey: "清理已解除清單失敗：\(error.localizedDescription)"])
             }
-        } else {
-            try await leaveSharedList(listId: sharedId, userId: user.uid)
         }
-        return (newList, copied)
+        return result
     }
 
     /// 協作者／建立者修改共享清單名稱、顏色、預算（符合 Android 規則 Action 1／2）

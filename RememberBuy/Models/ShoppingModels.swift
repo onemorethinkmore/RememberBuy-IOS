@@ -100,10 +100,26 @@ struct SharedList: Identifiable, Codable, Hashable {
     var iconName: String
     var budget: Double?
     var inviteCode: String // Must match ^[A-Z0-9]{6,12}$
-    var memberUids: [String] // 1..20 members
+    var memberUids: [String] // 1..20 members（已解除時 = 尚未處理嘅成員）
     var joinCodeAttempt: String?
     var createdAt: Date?
     var updatedAt: Date?
+    // 解散流程（v54）：建立者解散時唔即刻刪文件，改為標記 dissolved，
+    // 商品保留喺雲端俾成員儲存副本；舊文件冇呢啲欄位 = active。
+    var status: String? = nil // nil / "active" / "dissolved"
+    var dissolvedAt: Date? = nil
+    var dissolvedBy: String? = nil
+
+    var isDissolved: Bool { status == "dissolved" }
+}
+
+/// 協作成員退出通知（sharedLists/{id}/notices）：建立者下次開 App 會見到
+struct SharedListNotice: Identifiable, Codable, Hashable {
+    @DocumentID var id: String?
+    var type: String // "memberLeft"
+    var uid: String
+    var name: String
+    var createdAt: Date?
 }
 
 struct SharedListMember: Identifiable, Codable, Hashable {
