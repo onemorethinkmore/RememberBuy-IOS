@@ -167,6 +167,23 @@ struct MainShoppingView: View {
                 "「\(notice.listName)」已被建立者解散（或你已不再係成員），無法再同步。已保留最後同步嘅 \(notice.items.count) 項商品，要儲存為你自己嘅單人清單嗎？",
                 "'\(notice.listName)' was dissolved by its owner (or you are no longer a member) and can no longer sync. The last synced \(notice.items.count) items were kept. Save them as your own personal list?"))
         }
+        // 有成員退出咗自己建立嘅協作清單
+        .alert(
+            l10n.text("成員已退出", "Member left"),
+            isPresented: Binding(
+                get: { !vm.pendingLeftNotices.isEmpty },
+                set: { _ in }
+            ),
+            presenting: vm.pendingLeftNotices.first
+        ) { item in
+            Button(l10n.text("知道", "OK")) {
+                vm.acknowledgeLeftNotice(item)
+            }
+        } message: { item in
+            Text(l10n.text(
+                "「\(item.memberName)」已退出協力清單「\(item.listName)」。清單同商品會繼續保留。",
+                "'\(item.memberName)' left the shared list '\(item.listName)'. The list and its items are kept."))
+        }
     }
 
     /// 商品卡片日期行：今天／昨天／MM/dd（協作清單加埋最後更新者人名）
