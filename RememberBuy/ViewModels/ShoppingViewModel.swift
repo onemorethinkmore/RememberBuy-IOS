@@ -1156,10 +1156,12 @@ final class ShoppingViewModel {
         let result = try await firestore.convertSharedListToPrivate(shared: shared, user: user)
         sharedLists.removeAll { $0.id == sharedId }
         persistSharedLists()
-        syncSharedListsIntoLists()
+        // 先加入轉存返嚟嘅私人清單，先至同步移除協作清單；如果調轉次序，
+        // 協作清單係唯一一份清單時，同步會以為冇晒清單而自動建多一份空嘅預設清單。
         lists.append(result.list)
         items.insert(contentsOf: result.items, at: 0)
         dedupeItemsById()
+        syncSharedListsIntoLists()
         activeListId = result.list.id ?? activeListId
         saveGuestSnapshot()
     }
