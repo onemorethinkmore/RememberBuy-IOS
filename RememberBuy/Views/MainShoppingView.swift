@@ -28,6 +28,7 @@ struct MainShoppingView: View {
     @State private var newItemNotes = ""
     @State private var newItemStoreName: String? = nil
     @State private var showStoreManager = false
+    @State private var storeBrowseInitialStore: String? = nil
     @State private var newItemCreatedDate = Date()
     @State private var newItemExpiryDate: Date? = nil
     @State private var newItemIsPurchased = false
@@ -92,6 +93,7 @@ struct MainShoppingView: View {
                                         inlineQuickAddBar
                                         statusSegmentedPillBar
                                         categoryFilterStrip
+                                        storeActionsStrip
                                         listActionsStrip
                                     }
                                     .frame(width: min(proxy.size.width * 0.44, 420))
@@ -109,6 +111,7 @@ struct MainShoppingView: View {
                                     inlineQuickAddBar
                                     statusSegmentedPillBar
                                     categoryFilterStrip
+                                    storeActionsStrip
                                     listActionsStrip
                                     activeSearchBanner
                                     categoryGroupsStack
@@ -358,7 +361,7 @@ struct MainShoppingView: View {
                 activeDialog = .priceCompare
             }),
             (l10n.text("百佳惠康分店地圖", "Store Map (HK)"), "mappin.circle.fill", RBColor.emeraldSolid, nil, { activeDialog = .storeMap }),
-            (l10n.text("按店舖睇商品", "Browse by Store"), "tag.fill", Color(hex: "#E31837"), nil, { activeDialog = .storeBrowse }),
+            (l10n.text("各店舖的物品", "Items by Store"), "tag.fill", Color(hex: "#E31837"), nil, { storeBrowseInitialStore = nil; activeDialog = .storeBrowse }),
             (l10n.text("拍照或上載圖片搜尋", "Photo / Image Search"), "camera.viewfinder", RBColor.stampRose, nil, { activeDialog = .aiScan }),
             (l10n.text("掃描商品條碼", "Scan Product Barcode"), "barcode.viewfinder", RBColor.oceanBlueSolid, nil, { activeDialog = .barcode }),
             (l10n.text("商品價格追蹤（百佳・惠康特價）", "Price Watch (Deals & Drops)"), "bell.fill", RBColor.stampApricot, vm.priceWatches.count, { activeDialog = .priceMonitor }),
@@ -756,6 +759,64 @@ struct MainShoppingView: View {
     }
 
     // MARK: - List Switcher & Actions Row
+    // 店舖行：各店舖按鈕（撳入去睇該店舖物品）＋建立／編輯／刪除店舖
+    private var storeActionsStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(vm.storeTags) { tag in
+                    Button {
+                        storeBrowseInitialStore = tag.name
+                        activeDialog = .storeBrowse
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "tag.fill")
+                                .font(.system(size: 13, weight: .bold))
+                            Text(tag.name)
+                                .font(.system(size: 16, weight: .bold))
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 36)
+                        .background(Color(hex: tag.colorHex), in: Capsule())
+                    }
+                }
+
+                Button {
+                    showStoreManager = true
+                } label: {
+                    Label(l10n.text("建立店舖", "New Store"), systemImage: "plus")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 36)
+                        .background(RBColor.coralCTA, in: Capsule())
+                }
+
+                Button {
+                    showStoreManager = true
+                } label: {
+                    Label(l10n.text("編輯店舖", "Edit Store"), systemImage: "pencil")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 36)
+                        .background(RBColor.plumSolid, in: Capsule())
+                }
+
+                Button {
+                    showStoreManager = true
+                } label: {
+                    Label(l10n.text("刪除店舖", "Delete Store"), systemImage: "trash")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 36)
+                        .background(RBColor.crimsonSolid, in: Capsule())
+                }
+            }
+        }
+    }
+
     private var listActionsStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
@@ -1076,7 +1137,7 @@ struct MainShoppingView: View {
         case .storeMap:
             SupermarketMapDialog { activeDialog = nil }
         case .storeBrowse:
-            StoreBrowseDialog { activeDialog = nil }
+            StoreBrowseDialog(initialStore: storeBrowseInitialStore) { activeDialog = nil; storeBrowseInitialStore = nil }
         case .priceMonitor:
             PriceMonitorDialog(
                 onComparePrice: { kw in

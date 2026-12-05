@@ -367,17 +367,8 @@ struct StorageInventoryDialog: View {
 
                 Divider().overlay(RBColor.darkWarmBorder)
 
-                // Footer Actions (關閉 + 新增物品)
+                // Footer Actions (新增物品 + 關閉)
                 HStack(spacing: 10) {
-                    Button(l10n.text("關閉", "Close")) {
-                        onDismiss()
-                    }
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 22)
-                    .frame(minHeight: 48)
-                    .background(RBColor.closeCancelButtonBg, in: Capsule())
-
                     Button {
                         showAddStorageSheet = true
                     } label: {
@@ -387,6 +378,15 @@ struct StorageInventoryDialog: View {
                             .frame(maxWidth: .infinity, minHeight: 48)
                             .background(RBColor.vividRedCTA, in: Capsule())
                     }
+
+                    Button(l10n.text("關閉", "Close")) {
+                        onDismiss()
+                    }
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 22)
+                    .frame(minHeight: 48)
+                    .background(RBColor.closeCancelButtonBg, in: Capsule())
                 }
             }
             .padding(16)
@@ -4118,7 +4118,7 @@ struct AIImageSearchDialog: View {
 
                 HStack {
                     Spacer()
-                    Button(l10n.text("取消", "Cancel"), action: onDismiss)
+                    Button(l10n.text("關閉", "Close"), action: onDismiss)
                         .font(.system(size: 17.5, weight: .bold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 28)
@@ -4743,7 +4743,7 @@ struct SearchItemDialog: View {
                             .font(.system(size: 22, weight: .bold))
                             .foregroundStyle(.white)
                     }
-                    Text(l10n.text("搜尋購物項目", "Search Shopping Items"))
+                    Text(l10n.text("搜尋物品項目", "Search Items"))
                         .font(.system(size: 23, weight: .bold))
                         .foregroundStyle(RBColor.warmIvoryText)
                 }
@@ -4766,13 +4766,6 @@ struct SearchItemDialog: View {
 
                 HStack(spacing: 10) {
                     Spacer()
-                    Button(l10n.text("取消", "Cancel"), action: onDismiss)
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 28)
-                        .frame(minHeight: 46)
-                        .background(RBColor.closeCancelButtonBg, in: Capsule())
-
                     Button(l10n.text("搜尋", "Search")) {
                         query = draftQuery
                         onDismiss()
@@ -4782,6 +4775,13 @@ struct SearchItemDialog: View {
                     .padding(.horizontal, 28)
                     .frame(minHeight: 46)
                     .background(Color(hex: 0xFF6043), in: Capsule())
+
+                    Button(l10n.text("關閉", "Close"), action: onDismiss)
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 28)
+                        .frame(minHeight: 46)
+                        .background(RBColor.closeCancelButtonBg, in: Capsule())
                 }
             }
             .padding(24)
@@ -5303,6 +5303,7 @@ struct StoreBrowseDialog: View {
     @Environment(ShoppingViewModel.self) private var vm
     @Environment(LocalizationManager.self) private var l10n
 
+    var initialStore: String? = nil
     let onDismiss: () -> Void
     @State private var selectedStore: String? = nil
     @State private var showManager = false
@@ -5316,7 +5317,7 @@ struct StoreBrowseDialog: View {
     }
 
     var body: some View {
-        StandardNavDialog(title: l10n.text("按店舖睇商品", "Browse by Store"), systemImage: "tag.fill", accentColor: Color(hex: "#E31837"), onDismiss: onDismiss) {
+        StandardNavDialog(title: l10n.text("各店舖的物品", "Items by Store"), systemImage: "tag.fill", accentColor: Color(hex: "#E31837"), onDismiss: onDismiss) {
             VStack(alignment: .leading, spacing: 14) {
                 // 店舖清單（連商品數量）
                 VStack(spacing: 8) {
@@ -5442,6 +5443,11 @@ struct StoreBrowseDialog: View {
         .overlay {
             if showManager {
                 StoreManagerDialog { showManager = false }
+            }
+        }
+        .onAppear {
+            if selectedStore == nil {
+                selectedStore = initialStore
             }
         }
     }
