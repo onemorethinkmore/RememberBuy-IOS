@@ -166,8 +166,7 @@ final class ShoppingViewModel {
     /// 其他裝置刪咗嘅私人清單／商品（雲端冇、而本機佇列已清空）喺本機一併移除。
     private func applyRemotePrivateIfSafe() {
         guard canApplyRemotePrivate,
-              let remoteLists = latestRemotePrivateLists,
-              !remoteLists.isEmpty else { return }
+              let remoteLists = latestRemotePrivateLists else { return }
         let shared = mergedSharedIds
         let remoteListIds = Set(remoteLists.compactMap { $0.id })
         var changed = false
@@ -1095,6 +1094,7 @@ final class ShoppingViewModel {
             if let idx = lists.firstIndex(where: { $0.id == id }) {
                 lists[idx].name = shared.name
                 lists[idx].colorHex = shared.colorHex
+                lists[idx].iconName = shared.iconName.isEmpty ? "person.2.fill" : shared.iconName
                 lists[idx].budget = shared.budget
             } else {
                 lists.append(ShoppingList(
@@ -1102,7 +1102,7 @@ final class ShoppingViewModel {
                     userId: shared.ownerId,
                     name: shared.name,
                     colorHex: shared.colorHex,
-                    iconName: "person.2.fill",
+                    iconName: shared.iconName.isEmpty ? "person.2.fill" : shared.iconName,
                     budget: shared.budget,
                     createdAt: shared.createdAt,
                     updatedAt: shared.updatedAt

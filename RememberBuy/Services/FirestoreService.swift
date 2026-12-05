@@ -530,77 +530,69 @@ final class FirestoreService {
             }
     }
 
-    /// 轉存為單人清單（同 Android convertSharedListToPrivate 一致）：
-    /// 1) 將雲端項目複製去私人清單；2) 建立者 = 解散協作清單（刪邀請碼、項目、成員、清單）；非建立者 = 退出。
-    /// 規則要求「建立」時必須有 createdAt、「更新」時唔可以改 createdAt。
-    /// 本機清單／項目一開始就有自己嘅 UUID，所以唔可以靠 id == nil 判斷係咪新文件：
-    /// 先試更新；文件唔存在（notFound，或規則因 existing() 為空而 permissionDenied）就帶 createdAt 建立。
-    /// payload 內嘅 FieldValue.delete()（清空欄位）喺 updateData 同 setData(merge:) 都有效。
-    private func writeWithCreateFallback(_ ref: DocumentReference, payload: [String: Any], isNew: Bool) async throws {
-        var createPayload = payload
-        createPayload["createdAt"] = FieldValue.serverTimestamp()
-        if isNew {
-            try await ref.setData(createPayload, merge: true)
-            return
-        }
-        do {
-            try await ref.updateData(payload)
-        } catch {
-            let ns = error as NSError
-            guard ns.domain == FirestoreErrorDomain,
-                  ns.code == FirestoreErrorCode.notFound.rawValue
-                    || ns.code == FirestoreErrorCode.permissionDenied.rawValue else { throw error }
-            try await ref.setData(createPayload, merge: true)
-        }
-    }
-
-    /// dissolve = true（預設）：建立者轉存後解散協作清單；false：只複製一份去單人清單，協作清單保持不變。
-    /// 非建立者一律係複製後退出。
+    /// 轉存為單人清單。轉換 ID 由 shared list ID + user ID 決定，確保重試時
+    /// 重用同一份私人清單及商品文件，避免中途失敗後建立同名空清單／重複商品。
+    /// 建立者解散前，必須先完成所有商品複製及讀回核對。
     func convertSharedListToPrivate(shared: SharedList, user: User, dissolve: Bool = true) async throws -> (list: ShoppingList, items: [ShoppingItem]) {
         let db = try requireDB()
-        guard let sharedId = shared.id else {
+        guard let sharedId = shared.id, !sharedId.isEmpty else {
             throw NSError(domain: "SharedList", code: 400, userInfo: [NSLocalizedDescriptionKey: "協作清單資料異常"])
         }
-        let sharedItems = try await fetchSharedItems(listId: sharedId)
 
+        let sharedItems = try await fetchSharedItems(listId: sharedId)
         let trimmedName = shared.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let safeSharedId = sharedId.replacingOccurrences(of: "/", with: "_")
+        let privateListId = "shared-convert-\(safeSharedId)-\(user.uid)"
+
         var newList = ShoppingList(
-            id: nil,
+            id: privateListId,
             userId: user.uid,
             name: trimmedName.isEmpty ? "日常清單" : trimmedName,
             colorHex: shared.colorHex,
-            iconName: "cart.fill",
+            iconName: shared.iconName.isEmpty ? "cart.fill" : shared.iconName,
             budget: shared.budget,
-            createdAt: Date(),
+            createdAt: shared.createdAt ?? Date(),
             updatedAt: Date()
         )
-        let newListId = try await upsertList(newList, userId: user.uid)
-        newList.id = newListId
+        _ = try await upsertList(newList, userId: user.uid)
 
         var copied: [ShoppingItem] = []
+        copied.reserveCapacity(sharedItems.count)
         for item in sharedItems {
+            guard let sourceItemId = item.id, !sourceItemId.isEmpty else {
+                throw NSError(domain: "SharedList", code: 422, userInfo: [NSLocalizedDescriptionKey: "有商品缺少文件 ID，為避免重複或遺失，已停止轉換"])
+            }
             var copy = item
-            copy.id = nil
+            copy.id = "shared-convert-\(safeSharedId)-\(sourceItemId)"
             copy.userId = user.uid
-            copy.listId = newListId
-            let newId = try await upsertItem(copy, userId: user.uid)
-            copy.id = newId
+            copy.listId = privateListId
+            _ = try await upsertItem(copy, userId: user.uid)
             copied.append(copy)
         }
 
+        // 讀回核對：數量及來源商品 ID 對應完成前，絕不解散原協作清單。
+        let allPrivateItems = try await fetchPrivateItems(userId: user.uid)
+        let verify = allPrivateItems.filter { $0.listId == privateListId }
+        let expectedIds = Set(copied.compactMap { $0.id })
+        let verifiedIds = Set(verify.compactMap { $0.id })
+        guard verify.count == copied.count, expectedIds == verifiedIds else {
+            throw NSError(domain: "SharedList", code: 500, userInfo: [NSLocalizedDescriptionKey: "私人清單商品核對未通過；原協作清單仍會保留，請稍後重試"])
+        }
+
+        newList.id = privateListId
+        newList.updatedAt = Date()
         let sharedRef = db.collection("sharedLists").document(sharedId)
         if shared.ownerId == user.uid {
             if !dissolve { return (newList, copied) }
+
+            // 清理失敗時保留主文件，讓轉換可以安全重試；不可用 try? 靜默忽略。
             if !shared.inviteCode.isEmpty {
-                try? await db.collection("listInvites").document(shared.inviteCode).delete()
+                try await db.collection("listInvites").document(shared.inviteCode).delete()
             }
-            for item in sharedItems {
-                if let id = item.id { try? await sharedRef.collection("items").document(id).delete() }
-            }
+            let itemDocs = try await sharedRef.collection("items").getDocuments()
+            for doc in itemDocs.documents { try await doc.reference.delete() }
             let memberDocs = try await sharedRef.collection("members").getDocuments()
-            for doc in memberDocs.documents {
-                try? await doc.reference.delete()
-            }
+            for doc in memberDocs.documents { try await doc.reference.delete() }
             try await sharedRef.delete()
         } else {
             try await leaveSharedList(listId: sharedId, userId: user.uid)
