@@ -886,6 +886,7 @@ final class ShoppingViewModel {
                 let remoteItems = try await firestore.fetchSharedItems(listId: id)
                 items.removeAll { $0.listId == id }
                 items.append(contentsOf: remoteItems.sorted { ($0.createdAt ?? Date()) > ($1.createdAt ?? Date()) })
+                dedupeItemsById()
             } catch {
                 sharedSyncError = "協作項目同步失敗：\(error.localizedDescription)"
             }
@@ -977,6 +978,7 @@ final class ShoppingViewModel {
                         self.items.removeAll { $0.listId == id }
                         let sorted = remoteItems.sorted { ($0.createdAt ?? Date()) > ($1.createdAt ?? Date()) }
                         self.items.append(contentsOf: sorted)
+                        self.dedupeItemsById()
                     },
                     onError: { [weak self] error in
                         self?.sharedSyncError = "協作項目同步失敗：\(error.localizedDescription)"
@@ -1044,20 +1046,19 @@ final class ShoppingViewModel {
             let created = try await firestore.createSharedList(name: current.name, budget: current.budget, items: currentItems, user: user)
             sharedLists.insert(created, at: 0)
             persistSharedLists()
-            syncSharedListsIntoLists()
-            // 轉成協作清單：項目已複製去雲端。本地項目直接改指向新嘅協作清單 ID
-            // （doc id 相同，監聽器之後會用雲端版本覆蓋），唔好刪走等監聽器補返，
-            // 避免監聽器未到之前清單變空。私人清單本身就移除（同 Android 一致）。
+            // 轉成協作清單：項目已複製去雲端（doc id 同本地相同）。
+            // 要先將本地項目改指向新嘅協作清單 ID，先至掛監聽器；如果調轉次序，
+            // 監聽器第一個 snapshot 會先加入雲端副本，之後改指向嘅本地項目會同佢重覆。
             if let oldId = current.id, let newId = created.id {
                 for idx in items.indices where items[idx].listId == oldId {
                     items[idx].listId = newId
                 }
-                if lists.count > 1 {
-                    lists.removeAll { $0.id == oldId }
-                    // 新 deleteList 會連同舊私人清單嘅商品一齊刪除；失敗會保留待重試操作
-                    enqueuePrivateDeleteList(id: oldId)
-                }
+                lists.removeAll { $0.id == oldId }
+                // deleteList 會連同舊私人清單嘅商品一齊刪除；失敗會保留待重試操作
+                enqueuePrivateDeleteList(id: oldId)
+                dedupeItemsById()
             }
+            syncSharedListsIntoLists()
             activeListId = created.id ?? lists.first?.id ?? ""
             saveGuestSnapshot()
             return created
@@ -1158,6 +1159,7 @@ final class ShoppingViewModel {
         syncSharedListsIntoLists()
         lists.append(result.list)
         items.insert(contentsOf: result.items, at: 0)
+        dedupeItemsById()
         activeListId = result.list.id ?? activeListId
         saveGuestSnapshot()
     }
@@ -1371,6 +1373,15 @@ final class ShoppingViewModel {
             userId: firestore.currentUser?.uid ?? "guest_user",
             userEmail: currentUserEmail
         )
+    }
+
+    /// 按商品 id 去重（保留第一個），避免協作同步競態令同一商品出現兩次
+    private func dedupeItemsById() {
+        var seen = Set<String>()
+        items.removeAll { item in
+            guard let id = item.id, !id.isEmpty else { return false }
+            return !seen.insert(id).inserted
+        }
     }
 
     /// 移除唔屬於任何現有清單嘅孤兒商品（舊版刪清單未刪商品、舊備份還原都可能留低）
