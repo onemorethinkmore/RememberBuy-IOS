@@ -230,11 +230,6 @@ final class FirestoreService {
         } else {
             payload["notes"] = FieldValue.delete()
         }
-        if let storeName = item.storeName, !storeName.isEmpty {
-            payload["storeName"] = String(storeName.prefix(50))
-        } else {
-            payload["storeName"] = FieldValue.delete()
-        }
 
         try await writeWithCreateFallback(docRef, payload: payload, isNew: item.id == nil)
     }
