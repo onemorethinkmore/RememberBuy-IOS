@@ -52,6 +52,8 @@ struct RememberBuyApp: App {
         PriceNotificationService.registerBackgroundTask()
     }
 
+    @Environment(\.scenePhase) private var scenePhase
+
     var body: some Scene {
         WindowGroup {
             MainShoppingView()
@@ -60,6 +62,12 @@ struct RememberBuyApp: App {
                 .preferredColorScheme(.light)
                 .onOpenURL { url in
                     GIDSignIn.sharedInstance.handle(url)
+                }
+                .onChange(of: scenePhase) { _, phase in
+                    // 返回前景時重新同步私人／協作清單，令多部裝置保持一致
+                    if phase == .active {
+                        Task { await viewModel.refreshOnForeground() }
+                    }
                 }
                 .task {
                     await viewModel.bootstrap()

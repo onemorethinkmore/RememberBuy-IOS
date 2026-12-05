@@ -135,26 +135,25 @@ struct MainShoppingView: View {
             }
         }
         .ignoresSafeArea(.keyboard)
-        .alert(item: Binding(
-            get: { vm.dissolvedListNotices.first },
-            set: { newValue in
-                if newValue == nil, let first = vm.dissolvedListNotices.first {
-                    vm.dismissDissolvedNotice(first)
-                }
+        // 協作清單被建立者解散：保留最後內容，由使用者揀係咪儲存為自己嘅單人清單
+        .alert(
+            l10n.text("協作清單已被解散", "Shared list was dissolved"),
+            isPresented: Binding(
+                get: { !vm.dissolvedNotices.isEmpty },
+                set: { _ in }
+            ),
+            presenting: vm.dissolvedNotices.first
+        ) { notice in
+            Button(l10n.text("儲存為單人清單", "Save as personal list")) {
+                vm.saveDissolvedNoticeAsPrivateList(notice)
             }
-        )) { notice in
-            Alert(
-                title: Text(l10n.text("協力清單已解除", "Shared List Dissolved")),
-                message: Text(l10n.text(
-                    "「\(notice.listName)」已被建立者改為單人操作，你已無法再存取該清單。要唔要將入面 \(notice.items.count) 件商品儲存為你嘅私人清單？",
-                    "'\(notice.listName)' was switched to a personal list by its owner and you no longer have access. Save its \(notice.items.count) items as your own private list?")),
-                primaryButton: .default(Text(l10n.text("儲存為私人清單", "Save as My List"))) {
-                    vm.saveDissolvedListAsPrivate(notice)
-                },
-                secondaryButton: .cancel(Text(l10n.text("唔使", "No Thanks"))) {
-                    vm.dismissDissolvedNotice(notice)
-                }
-            )
+            Button(l10n.text("唔需要", "No thanks"), role: .cancel) {
+                vm.discardDissolvedNotice(notice)
+            }
+        } message: { notice in
+            Text(l10n.text(
+                "「\(notice.listName)」已被建立者解散（或你已不再係成員），無法再同步。已保留最後同步嘅 \(notice.items.count) 項商品，要儲存為你自己嘅單人清單嗎？",
+                "'\(notice.listName)' was dissolved by its owner (or you are no longer a member) and can no longer sync. The last synced \(notice.items.count) items were kept. Save them as your own personal list?"))
         }
     }
 

@@ -90,7 +90,7 @@ final class FirestoreService {
             payload["budget"] = FieldValue.delete()
         }
 
-        try await docRef.setData(payload, merge: true)
+        try await writeWithCreateFallback(docRef, payload: payload, isNew: list.id == nil)
         return docRef.documentID
     }
 
@@ -131,7 +131,7 @@ final class FirestoreService {
             payload["expiryDate"] = FieldValue.delete()
         }
 
-        try await docRef.setData(payload, merge: true)
+        try await writeWithCreateFallback(docRef, payload: payload, isNew: item.id == nil)
         return docRef.documentID
     }
 
@@ -153,6 +153,52 @@ final class FirestoreService {
             parsed.id = doc.documentID
             return parsed
         }
+    }
+
+    // MARK: - Live listeners for private lists / items
+    func observePrivateLists(userId: String,
+                             onChange: @escaping ([ShoppingList]) -> Void,
+                             onError: @escaping (Error) -> Void) -> ListenerRegistration? {
+        guard let db else { return nil }
+        return db.collection("users").document(userId).collection("lists")
+            .addSnapshotListener { snap, error in
+                if let error { onError(error); return }
+                guard let snap else { return }
+                // 本機快取空快照／有未送出寫入 = 唔係可信嘅雲端狀態
+                if snap.metadata.isFromCache || snap.metadata.hasPendingWrites { return }
+                let parsed: [ShoppingList] = snap.documents.compactMap { doc in
+                    guard var list = try? doc.data(as: ShoppingList.self) else { return nil }
+                    list.id = doc.documentID
+                    return list
+                }
+                if parsed.isEmpty && !snap.documents.isEmpty {
+                    onError(NSError(domain: "PrivateSync", code: 1003, userInfo: [NSLocalizedDescriptionKey: "雲端有 \(snap.documents.count) 份私人清單但讀取失敗（欄位格式不符）"]))
+                    return
+                }
+                onChange(parsed)
+            }
+    }
+
+    func observePrivateItems(userId: String,
+                             onChange: @escaping ([ShoppingItem]) -> Void,
+                             onError: @escaping (Error) -> Void) -> ListenerRegistration? {
+        guard let db else { return nil }
+        return db.collection("users").document(userId).collection("items")
+            .addSnapshotListener { snap, error in
+                if let error { onError(error); return }
+                guard let snap else { return }
+                if snap.metadata.isFromCache || snap.metadata.hasPendingWrites { return }
+                let parsed: [ShoppingItem] = snap.documents.compactMap { doc in
+                    guard var item = try? doc.data(as: ShoppingItem.self) else { return nil }
+                    item.id = doc.documentID
+                    return item
+                }
+                if parsed.isEmpty && !snap.documents.isEmpty {
+                    onError(NSError(domain: "PrivateSync", code: 1004, userInfo: [NSLocalizedDescriptionKey: "雲端有 \(snap.documents.count) 項私人商品但讀取失敗（欄位格式不符）"]))
+                    return
+                }
+                onChange(parsed)
+            }
     }
 
     // MARK: - Storage Inventory (/users/{uid}/storageItems)
@@ -180,7 +226,7 @@ final class FirestoreService {
             payload["notes"] = FieldValue.delete()
         }
 
-        try await docRef.setData(payload, merge: true)
+        try await writeWithCreateFallback(docRef, payload: payload, isNew: item.id == nil)
     }
 
     // MARK: - Shared Lists Join by Invite Code (/listInvites/{code} single getDocument only)
@@ -478,7 +524,31 @@ final class FirestoreService {
 
     /// 轉存為單人清單（同 Android convertSharedListToPrivate 一致）：
     /// 1) 將雲端項目複製去私人清單；2) 建立者 = 解散協作清單（刪邀請碼、項目、成員、清單）；非建立者 = 退出。
-    func convertSharedListToPrivate(shared: SharedList, user: User) async throws -> (list: ShoppingList, items: [ShoppingItem]) {
+    /// 規則要求「建立」時必須有 createdAt、「更新」時唔可以改 createdAt。
+    /// 本機清單／項目一開始就有自己嘅 UUID，所以唔可以靠 id == nil 判斷係咪新文件：
+    /// 先試更新；文件唔存在（notFound，或規則因 existing() 為空而 permissionDenied）就帶 createdAt 建立。
+    /// payload 內嘅 FieldValue.delete()（清空欄位）喺 updateData 同 setData(merge:) 都有效。
+    private func writeWithCreateFallback(_ ref: DocumentReference, payload: [String: Any], isNew: Bool) async throws {
+        var createPayload = payload
+        createPayload["createdAt"] = FieldValue.serverTimestamp()
+        if isNew {
+            try await ref.setData(createPayload, merge: true)
+            return
+        }
+        do {
+            try await ref.updateData(payload)
+        } catch {
+            let ns = error as NSError
+            guard ns.domain == FirestoreErrorDomain,
+                  ns.code == FirestoreErrorCode.notFound.rawValue
+                    || ns.code == FirestoreErrorCode.permissionDenied.rawValue else { throw error }
+            try await ref.setData(createPayload, merge: true)
+        }
+    }
+
+    /// dissolve = true（預設）：建立者轉存後解散協作清單；false：只複製一份去單人清單，協作清單保持不變。
+    /// 非建立者一律係複製後退出。
+    func convertSharedListToPrivate(shared: SharedList, user: User, dissolve: Bool = true) async throws -> (list: ShoppingList, items: [ShoppingItem]) {
         let db = try requireDB()
         guard let sharedId = shared.id else {
             throw NSError(domain: "SharedList", code: 400, userInfo: [NSLocalizedDescriptionKey: "協作清單資料異常"])
@@ -512,6 +582,7 @@ final class FirestoreService {
 
         let sharedRef = db.collection("sharedLists").document(sharedId)
         if shared.ownerId == user.uid {
+            if !dissolve { return (newList, copied) }
             if !shared.inviteCode.isEmpty {
                 try? await db.collection("listInvites").document(shared.inviteCode).delete()
             }

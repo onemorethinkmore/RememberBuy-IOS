@@ -9,6 +9,28 @@ enum ItemFilterMode: String, CaseIterable {
     case purchased = "已買"
 }
 
+/// 協作清單最後已知嘅項目快照（只供「清單被解散」時保存副本用）
+struct SharedItemSnapshot: Codable, Hashable {
+    var name: String
+    var category: String
+    var quantity: Int
+    var unit: String?
+    var price: Double?
+    var isPurchased: Bool
+    var notes: String?
+}
+
+/// 協作清單被建立者解散（或自己已不再係成員）時俾使用者揀「儲存為單人清單」
+struct DissolvedSharedNotice: Codable, Identifiable, Hashable {
+    var id: String            // 原協作清單 ID
+    var listName: String
+    var colorHex: String
+    var budget: Double?
+    var iconName: String? = nil   // 保留原清單類型標籤（舊版已存嘅通知冇此欄，所以係 optional）
+    var items: [SharedItemSnapshot]
+    var detectedAt: Date
+}
+
 /// 私人清單 Firestore 同步狀態（俾 UI 顯示：等待同步／同步中／同步成功／同步失敗）
 enum PrivateSyncState: String {
     case idle
@@ -38,15 +60,6 @@ private struct PendingPrivateSyncOperation: Codable {
     var createdAt: Date = Date()
 }
 
-/// 協力清單被建立者解除時嘅通知（俾成員選擇儲存副本做私人清單）
-struct DissolvedListNotice: Identifiable {
-    let id: String
-    let listName: String
-    let colorHex: String
-    let budget: Double?
-    let items: [ShoppingItem]
-}
-
 @Observable
 @MainActor
 final class ShoppingViewModel {
@@ -56,10 +69,12 @@ final class ShoppingViewModel {
     var storageItems: [StorageItem] = []
     var priceWatches: [PriceWatch] = []
     var sharedLists: [SharedList] = []
-    /// 協力清單被建立者解除嘅待處理通知（主畫面會彈出，俾成員選擇儲存副本）
-    var dissolvedListNotices: [DissolvedListNotice] = []
-    @ObservationIgnored private var selfRemovedSharedIds: Set<String> = []
-    @ObservationIgnored private var suppressDissolvedNotices = false
+    /// 待處理嘅「協作清單已解散」提示（會持久化，重開 App 都仲喺度）
+    var dissolvedNotices: [DissolvedSharedNotice] = []
+    @ObservationIgnored private var selfInitiatedSharedExitIds: Set<String> = []
+    @ObservationIgnored private var sharedItemsCache: [String: [SharedItemSnapshot]] = [:]
+    private var sharedItemsCacheURL: URL { docsDir.appendingPathComponent("rb_shared_items_cache.json") }
+    private var dissolvedNoticesURL: URL { docsDir.appendingPathComponent("rb_dissolved_notices.json") }
     var customCategories: [CustomCategory] = []
     var quickPresets: [QuickPresetItem] = []
 
@@ -91,6 +106,117 @@ final class ShoppingViewModel {
     /// 私人清單同步失敗後保留嘅待重試操作（持久化到 UserDefaults，重開 App 都仲喺度）
     @ObservationIgnored private var pendingPrivateSyncOperations: [PendingPrivateSyncOperation] = []
     @ObservationIgnored private var isProcessingPrivateSyncQueue = false
+
+    // MARK: - 私人清單即時監聽（連保護機制）
+    //  1) 第一次下載成功先開監聽
+    //  2) 有寫入佇列未清空、正在處理、或同步失敗未處理時，唔套用快照（本機最新），佇列清空後再套用
+    //  3) 來自快取／有未送出寫入嘅快照、解析失敗、雲端清單為空，一律唔套用
+    //  4) 只處理私人清單；協作清單及其項目唔受影響；登出／換帳戶移除監聽
+    @ObservationIgnored private var privateListsListener: ListenerRegistration?
+    @ObservationIgnored private var privateItemsListener: ListenerRegistration?
+    @ObservationIgnored private var privateListenerUid: String?
+    @ObservationIgnored private var latestRemotePrivateLists: [ShoppingList]?
+    @ObservationIgnored private var latestRemotePrivateItems: [ShoppingItem]?
+
+    private var canApplyRemotePrivate: Bool {
+        pendingPrivateSyncOperations.isEmpty && !isProcessingPrivateSyncQueue && privateSyncState != .failed
+    }
+
+    private func startPrivateSync(uid: String) {
+        if privateListenerUid == uid, privateListsListener != nil, privateItemsListener != nil { return }
+        stopPrivateSync()
+        privateListenerUid = uid
+        privateListsListener = firestore.observePrivateLists(
+            userId: uid,
+            onChange: { [weak self] remote in
+                guard let self else { return }
+                self.latestRemotePrivateLists = remote
+                self.applyRemotePrivateIfSafe()
+            },
+            onError: { [weak self] error in
+                self?.sharedSyncError = "私人清單即時同步失敗：\(error.localizedDescription)"
+            }
+        )
+        privateItemsListener = firestore.observePrivateItems(
+            userId: uid,
+            onChange: { [weak self] remote in
+                guard let self else { return }
+                self.latestRemotePrivateItems = remote
+                self.applyRemotePrivateIfSafe()
+            },
+            onError: { [weak self] error in
+                self?.sharedSyncError = "私人商品即時同步失敗：\(error.localizedDescription)"
+            }
+        )
+    }
+
+    private func stopPrivateSync() {
+        privateListsListener?.remove()
+        privateItemsListener?.remove()
+        privateListsListener = nil
+        privateItemsListener = nil
+        privateListenerUid = nil
+        latestRemotePrivateLists = nil
+        latestRemotePrivateItems = nil
+    }
+
+    /// 套用最新雲端快照：updatedAt 較新者贏、雲端有本機冇就補入；
+    /// 其他裝置刪咗嘅私人清單／商品（雲端冇、而本機佇列已清空）喺本機一併移除。
+    private func applyRemotePrivateIfSafe() {
+        guard canApplyRemotePrivate,
+              let remoteLists = latestRemotePrivateLists,
+              !remoteLists.isEmpty else { return }
+        let shared = mergedSharedIds
+        let remoteListIds = Set(remoteLists.compactMap { $0.id })
+        var changed = false
+
+        for cloud in remoteLists {
+            guard let cid = cloud.id, !shared.contains(cid) else { continue }
+            if let idx = lists.firstIndex(where: { $0.id == cid }) {
+                if (cloud.updatedAt ?? .distantPast) > (lists[idx].updatedAt ?? .distantPast) {
+                    lists[idx] = cloud; changed = true
+                }
+            } else {
+                lists.append(cloud); changed = true
+            }
+        }
+        // 本機私人清單（非協作）而雲端冇 = 已喺其他裝置刪除
+        let before = lists.count
+        lists.removeAll { l in
+            guard let id = l.id, !shared.contains(id), l.userId != "guest_user" else { return false }
+            return !remoteListIds.contains(id)
+        }
+        if lists.count != before { changed = true }
+
+        if let remoteItems = latestRemotePrivateItems {
+            let remoteItemIds = Set(remoteItems.compactMap { $0.id })
+            let validPrivate = Set(lists.compactMap { $0.id }).subtracting(shared)
+            for cloud in remoteItems {
+                guard let cid = cloud.id, validPrivate.contains(cloud.listId) else { continue }
+                if let idx = items.firstIndex(where: { $0.id == cid }) {
+                    if (cloud.updatedAt ?? .distantPast) > (items[idx].updatedAt ?? .distantPast) {
+                        items[idx] = cloud; changed = true
+                    }
+                } else {
+                    items.append(cloud); changed = true
+                }
+            }
+            let beforeItems = items.count
+            items.removeAll { !shared.contains($0.listId) && !remoteItemIds.contains($0.id ?? "") }
+            if items.count != beforeItems { changed = true }
+        }
+        items.removeAll { !shared.contains($0.listId) && !lists.contains(where: { l in l.id == $0.listId }) }
+        if !lists.contains(where: { $0.id == activeListId }) { activeListId = lists.first?.id ?? "" }
+        if changed { saveGuestSnapshot() }
+    }
+
+    /// 返回前景：重新下載私人資料並處理未完成佇列
+    func refreshOnForeground() async {
+        guard firestore.currentUser != nil else { return }
+        await processPrivateSyncQueue()
+        await downloadPrivateData()
+        await refreshSharedData()
+    }
     private let docsDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
     private var guestFileURL: URL { docsDir.appendingPathComponent("rememberbuy_guest_backup.json") }
     private var watchesFileURL: URL { docsDir.appendingPathComponent("rb_price_watches.json") }
@@ -110,6 +236,8 @@ final class ShoppingViewModel {
         loadGuestFallback()
         loadAuxLocalStores()
         loadPendingPrivateSyncOperations()
+        loadSharedItemsCache()
+        loadDissolvedNotices()
     }
 
     static let defaultHKPresets: [QuickPresetItem] = [
@@ -276,6 +404,7 @@ final class ShoppingViewModel {
             } else {
                 privateSyncState = .pending
             }
+            startPrivateSync(uid: user.uid)
             return true
         } catch {
             // 下載失敗唔好阻住 App 繼續用本機資料，但要俾使用者見到同步失敗
@@ -413,6 +542,8 @@ final class ShoppingViewModel {
             privateSyncState = .success
             privateSyncMessage = nil
             lastPrivateSyncAt = Date()
+            isProcessingPrivateSyncQueue = false
+            applyRemotePrivateIfSafe()
         } else {
             privateSyncState = .pending
         }
@@ -881,6 +1012,7 @@ final class ShoppingViewModel {
                 guard let self else { return }
                 self.sharedSyncError = nil
                 let guestLocal = self.sharedLists.filter { $0.ownerId == "guest_user" }
+                self.detectDissolvedSharedLists(previous: self.sharedLists, remote: remote, uid: uid)
                 self.sharedLists = remote + guestLocal
                 self.persistSharedLists()
                 self.syncSharedListsIntoLists()
@@ -901,6 +1033,7 @@ final class ShoppingViewModel {
                 items.removeAll { $0.listId == id }
                 items.append(contentsOf: remoteItems.sorted { ($0.createdAt ?? Date()) > ($1.createdAt ?? Date()) })
                 dedupeItemsById()
+                updateSharedItemsCache(listId: id, items: remoteItems)
             } catch {
                 sharedSyncError = "協作項目同步失敗：\(error.localizedDescription)"
             }
@@ -924,44 +1057,7 @@ final class ShoppingViewModel {
         sharedMemberListeners.values.forEach { $0.remove() }
         sharedMemberListeners = [:]
         sharedMembers = [:]
-        // 登出移除協作清單唔係被解除，唔好彈通知
-        suppressDissolvedNotices = true
         syncSharedListsIntoLists(forceEmpty: true)
-        suppressDissolvedNotices = false
-    }
-
-    /// 將被解除嘅協力清單副本儲存為自己嘅私人清單（新 id，同原清單完全獨立）
-    func saveDissolvedListAsPrivate(_ notice: DissolvedListNotice) {
-        let uid = firestore.currentUser?.uid ?? "guest_user"
-        let newList = ShoppingList(
-            id: UUID().uuidString,
-            userId: uid,
-            name: notice.listName,
-            colorHex: notice.colorHex,
-            iconName: "cart",
-            budget: notice.budget,
-            createdAt: Date(),
-            updatedAt: Date()
-        )
-        lists.append(newList)
-        enqueuePrivateUpsertList(newList)
-        for item in notice.items {
-            var copy = item
-            copy.id = UUID().uuidString
-            copy.userId = uid
-            copy.listId = newList.id ?? ""
-            copy.createdAt = Date()
-            copy.updatedAt = Date()
-            items.append(copy)
-            enqueuePrivateUpsertItem(copy)
-        }
-        activeListId = newList.id ?? activeListId
-        saveGuestSnapshot()
-        dissolvedListNotices.removeAll { $0.id == notice.id }
-    }
-
-    func dismissDissolvedNotice(_ notice: DissolvedListNotice) {
-        dissolvedListNotices.removeAll { $0.id == notice.id }
     }
 
     /// 將雲端協作清單合併入 `lists`（令主畫面清單切換器睇到），並為每份清單掛項目監聽
@@ -972,22 +1068,6 @@ final class ShoppingViewModel {
         // 移除已經唔再屬於我嘅協作清單
         let removed = mergedSharedIds.subtracting(ids)
         if !removed.isEmpty {
-            // 唔係自己退出／轉存而消失嘅清單 = 被建立者解除：先留低副本，彈通知俾成員選擇儲存
-            if !suppressDissolvedNotices {
-                for rid in removed where !selfRemovedSharedIds.contains(rid) {
-                    guard !dissolvedListNotices.contains(where: { $0.id == rid }) else { continue }
-                    let entry = lists.first { $0.id == rid }
-                    let capturedItems = items.filter { $0.listId == rid }
-                    dissolvedListNotices.append(DissolvedListNotice(
-                        id: rid,
-                        listName: entry?.name ?? "協力清單",
-                        colorHex: entry?.colorHex ?? "#FF6B4A",
-                        budget: entry?.budget,
-                        items: capturedItems
-                    ))
-                }
-            }
-            selfRemovedSharedIds.subtract(removed)
             lists.removeAll { removed.contains($0.id ?? "") }
             items.removeAll { removed.contains($0.listId) }
             for id in removed {
@@ -1046,6 +1126,7 @@ final class ShoppingViewModel {
                         let sorted = remoteItems.sorted { ($0.createdAt ?? Date()) > ($1.createdAt ?? Date()) }
                         self.items.append(contentsOf: sorted)
                         self.dedupeItemsById()
+                        self.updateSharedItemsCache(listId: id, items: sorted)
                     },
                     onError: { [weak self] error in
                         self?.sharedSyncError = "協作項目同步失敗：\(error.localizedDescription)"
@@ -1092,6 +1173,7 @@ final class ShoppingViewModel {
     }
 
     func signOut() {
+        stopPrivateSync()
         stopSharedSync()
         try? firestore.signOut()
         isSignedIn = false
@@ -1207,10 +1289,8 @@ final class ShoppingViewModel {
     }
 
     /// 轉存為單人操作清單：項目複製去新嘅私人清單，然後退出（建立者 = 解散）協作清單
-    func convertSharedListToPrivate(_ shared: SharedList) async throws {
+    func convertSharedListToPrivate(_ shared: SharedList, dissolve: Bool = true) async throws {
         guard let sharedId = shared.id else { return }
-        // 自己轉存／解散，唔使彈「被解除」通知俾自己
-        selfRemovedSharedIds.insert(sharedId)
         if shared.ownerId == "guest_user" || firestore.currentUser == nil {
             sharedLists.removeAll { $0.id == sharedId }
             persistSharedLists()
@@ -1222,7 +1302,25 @@ final class ShoppingViewModel {
         guard let user = firestore.currentUser else {
             throw NSError(domain: "SharedList", code: 401, userInfo: [NSLocalizedDescriptionKey: "請先登入 Google 帳戶"])
         }
-        let result = try await firestore.convertSharedListToPrivate(shared: shared, user: user)
+        // 自己主動解散／退出，唔好之後再當成「被解散」彈提示
+        let leavesSharedList = dissolve || shared.ownerId != user.uid
+        if leavesSharedList { selfInitiatedSharedExitIds.insert(sharedId) }
+        let result: (list: ShoppingList, items: [ShoppingItem])
+        do {
+            result = try await firestore.convertSharedListToPrivate(shared: shared, user: user, dissolve: dissolve)
+        } catch {
+            selfInitiatedSharedExitIds.remove(sharedId)
+            throw error
+        }
+        if !leavesSharedList {
+            // 只複製：協作清單保持不變，只係加入新嘅單人清單
+            lists.append(result.list)
+            items.insert(contentsOf: result.items, at: 0)
+            dedupeItemsById()
+            activeListId = result.list.id ?? activeListId
+            saveGuestSnapshot()
+            return
+        }
         sharedLists.removeAll { $0.id == sharedId }
         persistSharedLists()
         // 先加入轉存返嚟嘅私人清單，先至同步移除協作清單；如果調轉次序，
@@ -1251,18 +1349,101 @@ final class ShoppingViewModel {
     }
 
     @discardableResult
+    // MARK: - 協作清單被解散：保留最後內容，由使用者揀係咪儲存為單人清單
+    private func loadSharedItemsCache() {
+        if let data = try? Data(contentsOf: sharedItemsCacheURL),
+           let decoded = try? JSONDecoder().decode([String: [SharedItemSnapshot]].self, from: data) {
+            sharedItemsCache = decoded
+        }
+    }
+
+    private func loadDissolvedNotices() {
+        if let data = try? Data(contentsOf: dissolvedNoticesURL),
+           let decoded = try? JSONDecoder().decode([DissolvedSharedNotice].self, from: data) {
+            dissolvedNotices = decoded
+        }
+    }
+
+    private func persistDissolvedNotices() {
+        if let data = try? JSONEncoder().encode(dissolvedNotices) {
+            try? data.write(to: dissolvedNoticesURL, options: .atomic)
+        }
+    }
+
+    private func updateSharedItemsCache(listId: String, items remote: [ShoppingItem]) {
+        sharedItemsCache[listId] = remote.map {
+            SharedItemSnapshot(name: $0.name, category: $0.category, quantity: $0.quantity, unit: $0.unit,
+                               price: $0.price, isPurchased: $0.isPurchased, notes: $0.notes)
+        }
+        if let data = try? JSONEncoder().encode(sharedItemsCache) {
+            try? data.write(to: sharedItemsCacheURL, options: .atomic)
+        }
+    }
+
+    /// 比較「上次已知」同「雲端而家」嘅協作清單：消失咗而又唔係自己退出／解散 = 被建立者解散（或被移出）
+    private func detectDissolvedSharedLists(previous: [SharedList], remote: [SharedList], uid: String) {
+        let remoteIds = Set(remote.compactMap { $0.id })
+        for old in previous {
+            guard let id = old.id, old.ownerId != "guest_user", old.memberUids.contains(uid),
+                  !remoteIds.contains(id) else { continue }
+            if selfInitiatedSharedExitIds.remove(id) != nil { continue }
+            guard !dissolvedNotices.contains(where: { $0.id == id }) else { continue }
+            let liveItems = items.filter { $0.listId == id }.map {
+                SharedItemSnapshot(name: $0.name, category: $0.category, quantity: $0.quantity, unit: $0.unit,
+                                   price: $0.price, isPurchased: $0.isPurchased, notes: $0.notes)
+            }
+            let snapshot = liveItems.isEmpty ? (sharedItemsCache[id] ?? []) : liveItems
+            dissolvedNotices.append(DissolvedSharedNotice(
+                id: id, listName: old.name, colorHex: old.colorHex, budget: old.budget,
+                iconName: old.iconName, items: snapshot, detectedAt: Date()
+            ))
+            sharedItemsCache[id] = nil
+        }
+        persistDissolvedNotices()
+    }
+
+    /// 將被解散嘅協作清單最後內容儲存成使用者自己嘅單人清單
+    func saveDissolvedNoticeAsPrivateList(_ notice: DissolvedSharedNotice) {
+        let uid = firestore.currentUser?.uid ?? "guest_user"
+        let newList = ShoppingList(
+            id: UUID().uuidString, userId: uid, name: notice.listName, colorHex: notice.colorHex,
+            iconName: notice.iconName ?? "cart", budget: notice.budget, createdAt: Date(), updatedAt: Date()
+        )
+        lists.append(newList)
+        var newItems: [ShoppingItem] = []
+        for snap in notice.items {
+            newItems.append(ShoppingItem(
+                id: UUID().uuidString, userId: uid, listId: newList.id ?? "", name: snap.name,
+                category: snap.category, quantity: snap.quantity, unit: snap.unit, price: snap.price,
+                isPurchased: snap.isPurchased, notes: snap.notes, expiryDate: nil,
+                updatedByUid: nil, updatedByName: nil, createdAt: Date(), updatedAt: Date()
+            ))
+        }
+        items.insert(contentsOf: newItems, at: 0)
+        activeListId = newList.id ?? activeListId
+        saveGuestSnapshot()
+        enqueuePrivateUpsertList(newList)
+        for item in newItems { enqueuePrivateUpsertItem(item) }
+        discardDissolvedNotice(notice)
+    }
+
+    func discardDissolvedNotice(_ notice: DissolvedSharedNotice) {
+        dissolvedNotices.removeAll { $0.id == notice.id }
+        persistDissolvedNotices()
+    }
+
     func leaveSharedList(_ list: SharedList) async -> Bool {
         guard let id = list.id else { return false }
-        // 自己退出，唔使彈「被解除」通知
-        selfRemovedSharedIds.insert(id)
         if let uid = firestore.currentUser?.uid, list.ownerId != "guest_user" {
             if list.ownerId == uid {
                 sharedSyncError = "你係呢份協作清單嘅建立者，規則唔容許建立者直接退出（Android 版一樣）。"
                 return false
             }
+            selfInitiatedSharedExitIds.insert(id)
             do {
                 try await firestore.leaveSharedList(listId: id, userId: uid)
             } catch {
+                selfInitiatedSharedExitIds.remove(id)
                 sharedSyncError = "退出協作清單失敗：\(error.localizedDescription)"
                 return false
             }

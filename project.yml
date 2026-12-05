@@ -40,6 +40,7 @@ targets:
         buildPhase: resources
       - path: RememberBuy/Resources/GoogleService-Info.plist
         buildPhase: resources
+        optional: true
     info:
       path: RememberBuy/App/Info.plist
       properties:

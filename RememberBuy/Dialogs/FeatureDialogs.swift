@@ -2188,10 +2188,27 @@ struct SharedListsDialog: View {
     @State private var copiedScheme = false
     // 用單一 alert(item:) 處理轉存／退出確認（同一畫面兩個 .alert 會令第二個彈唔出）
     private enum SharedConfirmAction: Identifiable {
-        case convert, leave
-        var id: String { self == .convert ? "convert" : "leave" }
+        case convert, leave, copyOnly
+        var id: String {
+            switch self {
+            case .convert: return "convert"
+            case .leave: return "leave"
+            case .copyOnly: return "copyOnly"
+            }
+        }
     }
     @State private var confirmAction: SharedConfirmAction? = nil
+
+    /// 解散前提示：列出其他成員名稱，令建立者知道邊個會受影響
+    private func otherMembersText(for shared: SharedList) -> (zh: String, en: String) {
+        let members = (vm.sharedMembers[shared.id ?? ""] ?? []).filter { $0.uid != vm.currentUserUid }
+        guard !members.isEmpty else { return ("目前冇其他成員。", "There are no other members.") }
+        let names = members.map { $0.displayName }.joined(separator: "、")
+        let namesEn = members.map { $0.displayName }.joined(separator: ", ")
+        return (
+            "目前有 \(members.count) 位成員（\(names)）會失去呢份清單；佢哋下次開 App 並連線時會收到提示，可揀係咪將最後內容儲存為自己嘅單人清單。",
+            "\(members.count) member(s) (\(namesEn)) will lose this list; the next time they open the app online they will be asked whether to save the last content as their own personal list.")
+    }
 
     private var activeSharedMatch: SharedList? {
         guard let active = vm.activeList else { return nil }
@@ -2437,8 +2454,8 @@ struct SharedListsDialog: View {
                                             title: Text(l10n.text("改為單人操作清單", "Switch to Personal List")),
                                             message: Text(isSharedOwner
                                                 ? l10n.text(
-                                                    "你係建立者：轉存後協作清單會解散（雲端共享清單、成員同邀請碼會被刪除），其他成員將無法再存取。所有項目會保留喺你嘅單人清單。其他成員如果開緊 iOS 版 App，會收到通知並可選擇儲存一份副本；Android 版會即時失去清單。",
-                                                    "You are the owner: the shared list will be dissolved (cloud list, members and invite code deleted) and other members lose access. All items are kept in your personal list. Members with the iOS app open will be notified and can save a copy; Android members lose the list immediately.")
+                                                    "你係建立者：轉存後協作清單會解散（雲端共享清單、成員同邀請碼會被刪除）。\(otherMembersText(for: shared).zh)所有項目會保留喺你嘅單人清單。\n\n如果只想保留一份副本、唔想影響其他成員，請改用「只複製為單人清單（保留協作）」。",
+                                                    "You are the owner: the shared list will be dissolved (cloud list, members and invite code deleted). \(otherMembersText(for: shared).en) All items are kept in your personal list.\n\nTo keep a copy without affecting other members, use 'Copy to Personal List (keep sharing)' instead.")
                                                 : l10n.text(
                                                     "會將「\(shared.name)」所有項目複製到你嘅單人清單，然後退出協作。原本嘅協作清單同其他成員唔受影響。",
                                                     "All items will be copied to your personal list and you will leave the shared list. The shared list and other members are not affected.")),
@@ -2452,6 +2469,30 @@ struct SharedListsDialog: View {
                                                             "已將「\(shared.name)」改為單人操作清單",
                                                             "Switched '\(shared.name)' to a personal list"
                                                         )
+                                                    } catch {
+                                                        isError = true
+                                                        statusMessage = error.localizedDescription
+                                                    }
+                                                    isWorking = false
+                                                }
+                                            },
+                                            secondaryButton: .cancel(Text(l10n.text("取消", "Cancel")))
+                                        )
+                                    case .copyOnly:
+                                        return Alert(
+                                            title: Text(l10n.text("只複製為單人清單", "Copy to Personal List")),
+                                            message: Text(l10n.text(
+                                                "會將「\(shared.name)」所有項目複製成你自己嘅單人清單，協作清單同其他成員完全唔受影響。",
+                                                "All items of '\(shared.name)' will be copied into your own personal list. The shared list and other members are not affected.")),
+                                            primaryButton: .default(Text(l10n.text("複製", "Copy"))) {
+                                                Task {
+                                                    isWorking = true
+                                                    isError = false
+                                                    do {
+                                                        try await vm.convertSharedListToPrivate(shared, dissolve: false)
+                                                        statusMessage = l10n.text(
+                                                            "已將「\(shared.name)」複製為單人清單（協作清單保持不變）",
+                                                            "Copied '\(shared.name)' to a personal list (sharing unchanged)")
                                                     } catch {
                                                         isError = true
                                                         statusMessage = error.localizedDescription
@@ -2481,6 +2522,20 @@ struct SharedListsDialog: View {
                                             secondaryButton: .cancel(Text(l10n.text("取消", "Cancel")))
                                         )
                                     }
+                                }
+
+                                if isSharedOwner && shared.ownerId != "guest_user" {
+                                    Button {
+                                        confirmAction = .copyOnly
+                                    } label: {
+                                        Label(l10n.text("只複製為單人清單（保留協作）", "Copy to Personal List (keep sharing)"), systemImage: "doc.on.doc")
+                                            .font(.system(size: 14, weight: .bold))
+                                            .foregroundStyle(.white)
+                                            .padding(.horizontal, 16)
+                                            .frame(maxWidth: .infinity, minHeight: 48)
+                                            .background(Color(hex: 0x1D8FE1), in: Capsule())
+                                    }
+                                    .disabled(isWorking)
                                 }
 
                                 if !isSharedOwner && shared.ownerId != "guest_user" {
@@ -4753,107 +4808,201 @@ private let listDialogIcons: [(key: String, label: String)] = [
     ("pet", "🐾 寵物用品")
 ]
 
+/// 建立新採購清單（版面同 Android AddEditListDialog 一致）：
+/// 標題＋圓形 X、清單名稱、手帳代表色系、清單類型標籤（橫向捲動）、採購預算、底部「取消」「建立清單」。
 struct CreateNewListDialog: View {
     @Environment(LocalizationManager.self) private var l10n
-
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     let onCreate: (String, String, String, Double?) -> Void
     let onDismiss: () -> Void
 
     @State private var name = ""
     @State private var colorHex = "#1BCBF2"
-    @State private var selectedIcon = "cart"
+    @State private var iconKey = "cart"
     @State private var budgetText = ""
     @State private var nameError = false
 
+    // 同 Android LIST_COLORS / LIST_ICONS 一致
+    private var colors: [String] { listDialogColors }
+    private var icons: [(key: String, label: String)] { listDialogIcons }
+    private let iconsEn: [String: String] = [
+        "cart": "🛒 Cart", "food": "🍎 Fresh Food", "home": "🏠 Household",
+        "costco": "📦 Bulk Buy", "party": "🎉 Party", "pet": "🐾 Pet Supplies"
+    ]
+
     var body: some View {
-        StandardNavDialog(title: l10n.text("建立新採購清單", "Create Shopping List"), systemImage: "plus.circle.fill", accentColor: RBColor.coralCTA, onDismiss: onDismiss) {
-            VStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(l10n.text("清單名稱 *", "List Name *"))
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(RBColor.warmSandSubtext)
-                    TextField(l10n.text("例如：每週生鮮、好市多採購", "e.g. Weekly Fresh, Costco Run"), text: $name)
-                        .onChange(of: name) { _, newValue in
-                            if !newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { nameError = false }
-                        }
-                        .padding(12)
-                        .background(.white, in: RoundedRectangle(cornerRadius: 14))
-                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(nameError ? RBColor.crimsonSolid : RBColor.inputLightGrayBorder, lineWidth: 1))
-                    if nameError {
-                        Text(l10n.text("請輸入清單名稱", "Please enter a list name"))
-                            .font(.system(size: 12))
-                            .foregroundStyle(RBColor.crimsonSolid)
-                    }
-                }
+        let isLandscape = verticalSizeClass == .compact
+        GeometryReader { proxy in
+            let dialogWidth = isLandscape ? min(proxy.size.width * 0.96, 980) : min(proxy.size.width * 0.95, 580)
+            let dialogHeight = isLandscape ? proxy.size.height * 0.94 : proxy.size.height * 0.90
 
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(l10n.text("手帳代表色系", "Theme Color"))
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(RBColor.warmSandSubtext)
-                    HStack(spacing: 10) {
-                        ForEach(listDialogColors, id: \.self) { hex in
-                            Button { colorHex = hex } label: {
-                                Circle()
-                                    .fill(Color(hex: hex))
-                                    .frame(width: 36, height: 36)
-                                    .overlay {
-                                        if colorHex == hex {
-                                            Image(systemName: "checkmark")
-                                                .font(.system(size: 15, weight: .bold))
-                                                .foregroundStyle(.white)
-                                        }
-                                    }
-                                    .overlay(Circle().stroke(colorHex == hex ? RBColor.warmIvoryText : RBColor.darkWarmBorder, lineWidth: colorHex == hex ? 2.5 : 1))
-                            }
-                        }
-                    }
-                }
+            ZStack {
+                Color.black.opacity(0.45)
+                    .ignoresSafeArea()
+                    .onTapGesture { onDismiss() }
 
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(l10n.text("清單類型標籤", "List Type"))
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(RBColor.warmSandSubtext)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(listDialogIcons.indices, id: \.self) { idx in
-                                let icon = listDialogIcons[idx]
-                                let isSelected = selectedIcon == icon.key
-                                Button { selectedIcon = icon.key } label: {
-                                    Text(icon.label)
-                                        .font(.system(size: 14, weight: isSelected ? .bold : .medium))
-                                        .foregroundStyle(isSelected ? .white : RBColor.warmIvoryText)
-                                        .padding(.horizontal, 14)
-                                        .padding(.vertical, 8)
-                                        .background(isSelected ? RBColor.coralCTA : RBColor.darkCardElevated, in: Capsule())
+                VStack(spacing: 0) {
+                    // Header：標題 + 34pt 圓形 X
+                    HStack {
+                        Text(l10n.text("建立新採購清單", "Create Shopping List"))
+                            .font(.system(size: 26, weight: .bold))
+                            .foregroundStyle(RBColor.warmIvoryText)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                        Spacer()
+                        Button(action: onDismiss) {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(RBColor.onCloseCancelButton)
+                                .frame(width: 34, height: 34)
+                                .background(RBColor.closeCancelButtonBg, in: Circle())
+                        }
+                        .frame(minWidth: 48, minHeight: 48)
+                        .accessibilityLabel(l10n.text("關閉", "Close"))
+                    }
+                    .padding(.leading, 18)
+                    .padding(.trailing, 10)
+                    .padding(.vertical, 10)
+
+                    Divider().overlay(RBColor.darkWarmBorder)
+
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 18) {
+                            // 清單名稱
+                            VStack(alignment: .leading, spacing: 4) {
+                                TextField(
+                                    l10n.text("清單名稱 *", "List name *"),
+                                    text: $name,
+                                    prompt: Text(l10n.text("清單名稱 *", "List name *")).foregroundStyle(RBColor.warmSandSubtext)
+                                )
+                                .font(.system(size: 17))
+                                .padding(.horizontal, 16)
+                                .frame(minHeight: 56)
+                                .background(RBColor.darkCardElevated, in: RoundedRectangle(cornerRadius: 14))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 14)
+                                        .stroke(nameError ? RBColor.crimsonSolid : RBColor.darkWarmBorder, lineWidth: nameError ? 1.5 : 1)
+                                )
+                                .onChange(of: name) { _, newValue in
+                                    if !newValue.trimmingCharacters(in: .whitespaces).isEmpty { nameError = false }
+                                }
+                                if nameError {
+                                    Text(l10n.text("請輸入清單名稱", "Please enter a list name"))
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(RBColor.crimsonSolid)
+                                        .padding(.leading, 4)
                                 }
                             }
+
+                            // 手帳代表色系
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(l10n.text("手帳代表色系", "List Color"))
+                                    .font(.system(size: 13, weight: .medium))
+                                    .foregroundStyle(RBColor.warmSandSubtext)
+                                HStack(spacing: 10) {
+                                    ForEach(colors, id: \.self) { hex in
+                                        let selected = colorHex == hex
+                                        Button { colorHex = hex } label: {
+                                            Circle()
+                                                .fill(Color(hex: hex))
+                                                .frame(width: 36, height: 36)
+                                                .overlay(
+                                                    Circle().stroke(selected ? RBColor.warmIvoryText : RBColor.darkWarmBorder,
+                                                                    lineWidth: selected ? 2.5 : 1)
+                                                )
+                                                .overlay {
+                                                    if selected {
+                                                        Image(systemName: "checkmark")
+                                                            .font(.system(size: 13, weight: .bold))
+                                                            .foregroundStyle(.white)
+                                                    }
+                                                }
+                                        }
+                                        .buttonStyle(.plain)
+                                        .accessibilityLabel(selected ? l10n.text("已選中", "Selected") : hex)
+                                    }
+                                }
+                            }
+
+                            // 清單類型標籤（橫向捲動；未選＝淺藍、已選＝珊瑚橘）
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(l10n.text("清單類型標籤", "List Type"))
+                                    .font(.system(size: 13, weight: .medium))
+                                    .foregroundStyle(RBColor.warmSandSubtext)
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(spacing: 8) {
+                                        ForEach(icons, id: \.key) { icon in
+                                            let selected = iconKey == icon.key
+                                            Button { iconKey = icon.key } label: {
+                                                Text(l10n.language == .en ? (iconsEn[icon.key] ?? icon.label) : icon.label)
+                                                    .font(.system(size: 17, weight: selected ? .bold : .medium))
+                                                    .foregroundStyle(selected ? Color.white : Color(hex: "#0B1F2A"))
+                                                    .padding(.horizontal, 18)
+                                                    .frame(minHeight: 52)
+                                                    .background(selected ? RBColor.coralCTA : RBColor.darkButtonNeutral, in: Capsule())
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 採購預算（選填）
+                            TextField(
+                                l10n.text("採購預算 (港元 HK$, 選填)", "Budget (HK$, optional)"),
+                                text: $budgetText,
+                                prompt: Text(l10n.text("採購預算 (港元 HK$, 選填)", "Budget (HK$, optional)")).foregroundStyle(RBColor.warmSandSubtext)
+                            )
+                            .keyboardType(.decimalPad)
+                            .font(.system(size: 17))
+                            .padding(.horizontal, 16)
+                            .frame(minHeight: 56)
+                            .background(RBColor.darkCardElevated, in: RoundedRectangle(cornerRadius: 14))
+                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(RBColor.darkWarmBorder, lineWidth: 1))
+                            .onChange(of: budgetText) { _, newValue in
+                                let filtered = newValue.filter { $0.isNumber || $0 == "." }
+                                if filtered != newValue { budgetText = filtered }
+                            }
+                        }
+                        .padding(18)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                    Divider().overlay(RBColor.darkWarmBorder)
+
+                    // Footer：取消（左）／建立清單（右）
+                    HStack(spacing: 10) {
+                        Button(l10n.text("取消", "Cancel"), action: onDismiss)
+                            .buttonStyle(CloseCancelCapsuleButtonStyle())
+                        Spacer()
+                        Button {
+                            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                            guard !trimmed.isEmpty else { nameError = true; return }
+                            onCreate(trimmed, colorHex, iconKey, Double(budgetText))
+                        } label: {
+                            Text(l10n.text("建立清單", "Create List"))
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 28)
+                                .frame(minHeight: 48)
+                                .background(RBColor.coralCTA, in: Capsule())
                         }
                     }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 12)
                 }
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(l10n.text("採購預算（港元 HK$, 選填）", "Budget (HK$, optional)"))
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(RBColor.warmSandSubtext)
-                    TextField(l10n.text("例如：300", "e.g. 300"), text: $budgetText)
-                        .keyboardType(.decimalPad)
-                        .padding(12)
-                        .background(.white, in: RoundedRectangle(cornerRadius: 14))
-                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
-                }
+                .frame(width: dialogWidth, height: dialogHeight)
+                .background(RBColor.darkCardSurface)
+                .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 28, style: .continuous)
+                        .stroke(RBColor.darkWarmBorder, lineWidth: 1)
+                )
+                .shadow(color: .black.opacity(0.18), radius: 24, x: 0, y: 12)
             }
-        } footerActions: {
-            Button(l10n.text("建立清單", "Create List")) {
-                let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !trimmed.isEmpty else { nameError = true; return }
-                onCreate(trimmed, colorHex, selectedIcon, Double(budgetText))
-            }
-            .font(.system(size: 15, weight: .bold))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 22)
-            .frame(minHeight: 48)
-            .background(RBColor.coralCTA, in: Capsule())
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .ignoresSafeArea(.keyboard)
     }
 }
 
