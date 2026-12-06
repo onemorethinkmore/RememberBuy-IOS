@@ -2284,8 +2284,10 @@ struct SharedListsDialog: View {
                         }
 
                         // Card 1: Upgrade current personal list OR show active shared invite code
-                        let isSharedActive = activeSharedMatch != nil
-                        VStack(alignment: .leading, spacing: 14) {
+                        // （同 Android 一樣：冇任何清單就唔顯示呢張卡，只留加入／建立協作清單）
+                        if vm.activeList != nil {
+                            let isSharedActive = activeSharedMatch != nil
+                            VStack(alignment: .leading, spacing: 14) {
                             HStack {
                                 let rawActiveName = vm.activeList?.name ?? "日常購物"
                                 let displayActiveName = (l10n.language == .en && (rawActiveName == "日常購物" || rawActiveName == "日常買餸清單")) ? "Daily Groceries" : rawActiveName
@@ -2599,6 +2601,7 @@ struct SharedListsDialog: View {
                             RoundedRectangle(cornerRadius: 22)
                                 .stroke(isSharedActive ? Color(hex: 0x60A5FA) : RBColor.darkWarmBorder, lineWidth: isSharedActive ? 1.4 : 1)
                         )
+                        }
 
                         // Card 2: Join by Invite Code
                         VStack(alignment: .leading, spacing: 12) {
