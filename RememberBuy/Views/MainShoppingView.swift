@@ -459,7 +459,7 @@ struct MainShoppingView: View {
                             Text(l10n.text("關於", "About"))
                                 .font(.system(size: 17, weight: .medium))
                                 .foregroundStyle(RBColor.warmIvoryText)
-                            Text("v61.0")
+                            Text("v62.0")
                                 .font(.system(size: 13, weight: .bold))
                                 .foregroundStyle(RBColor.coralCTA)
                                 .padding(.horizontal, 7)
@@ -519,6 +519,7 @@ struct MainShoppingView: View {
     private var priceMonitorBanner: some View {
         let watches = vm.priceWatches
         let safeIndex = watches.isEmpty ? 0 : watchCarouselIndex % watches.count
+        let dotCount = min(watches.count, 8)
 
         return VStack(spacing: 10) {
             HStack(spacing: 8) {
@@ -556,10 +557,7 @@ struct MainShoppingView: View {
             }
 
             if let watch = watches.indices.contains(safeIndex) ? watches[safeIndex] : nil {
-                Button {
-                    activeDialog = .priceMonitor
-                } label: {
-                    HStack(spacing: 10) {
+                HStack(spacing: 10) {
                         Image(systemName: "tag.fill")
                             .foregroundStyle(RBColor.stampApricot)
                             .frame(width: 44, height: 44)
@@ -595,10 +593,24 @@ struct MainShoppingView: View {
                             .foregroundStyle(RBColor.warmSandSubtext)
                     }
                     .padding(10)
-                    .background(.white, in: RoundedRectangle(cornerRadius: 14))
-                }
-                .id(safeIndex)
-                .transition(.opacity)
+                    .background(RBColor.darkCardSurface.opacity(0.94), in: RoundedRectangle(cornerRadius: 14))
+                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(RBColor.crimsonSolid.opacity(0.45), lineWidth: 1))
+                    .id(safeIndex)
+                    .transition(.opacity)
+                    .onTapGesture { activeDialog = .priceMonitor }
+                    .gesture(
+                        DragGesture(minimumDistance: 24)
+                            .onEnded { value in
+                                guard watches.count > 1 else { return }
+                                withAnimation(.easeInOut(duration: 0.35)) {
+                                    if value.translation.width < -40 {
+                                        watchCarouselIndex = (safeIndex + 1) % watches.count
+                                    } else if value.translation.width > 40 {
+                                        watchCarouselIndex = (safeIndex - 1 + watches.count) % watches.count
+                                    }
+                                }
+                            }
+                    )
             } else {
                 Button {
                     activeDialog = .priceMonitor
@@ -634,13 +646,27 @@ struct MainShoppingView: View {
                         .background(.white.opacity(0.9), in: Circle())
                 }
                 Spacer()
-                Text("\(watches.isEmpty ? 0 : safeIndex + 1)/\(watches.count)")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 2)
-                    .background(.white.opacity(0.25), in: Capsule())
-                    .monospacedDigit()
+                HStack(spacing: 4) {
+                    if watches.count > 1 {
+                        ForEach(0..<dotCount, id: \.self) { idx in
+                            Capsule()
+                                .fill(idx == safeIndex % dotCount ? .white : .white.opacity(0.45))
+                                .frame(width: idx == safeIndex % dotCount ? 12 : 4, height: 4)
+                                .onTapGesture {
+                                    withAnimation(.easeInOut(duration: 0.35)) {
+                                        watchCarouselIndex = idx
+                                    }
+                                }
+                        }
+                    }
+                    Text("\(watches.isEmpty ? 0 : safeIndex + 1)/\(watches.count)")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 2)
+                        .background(.white.opacity(0.25), in: Capsule())
+                        .monospacedDigit()
+                }
                 Spacer()
                 Button {
                     if !watches.isEmpty {
@@ -909,26 +935,29 @@ struct MainShoppingView: View {
                         .background(RBColor.plumSolid, in: Capsule())
                 }
 
-                Button {
-                    activeDialog = .deleteList
-                } label: {
-                    Label(l10n.text("刪除清單", "Delete"), systemImage: "trash")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 36)
-                        .background(RBColor.crimsonSolid, in: Capsule())
-                }
+                // 零份清單時隱藏「刪除清單」及「多人協力」（冇清單可刪／可分享）
+                if !vm.lists.isEmpty {
+                    Button {
+                        activeDialog = .deleteList
+                    } label: {
+                        Label(l10n.text("刪除清單", "Delete"), systemImage: "trash")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 36)
+                            .background(RBColor.crimsonSolid, in: Capsule())
+                    }
 
-                Button {
-                    activeDialog = .sharedLists
-                } label: {
-                    Label(l10n.text("多人協力", "Share"), systemImage: "person.2")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 36)
-                        .background(RBColor.oceanBlueSolid, in: Capsule())
+                    Button {
+                        activeDialog = .sharedLists
+                    } label: {
+                        Label(l10n.text("多人協力", "Share"), systemImage: "person.2")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 36)
+                            .background(RBColor.oceanBlueSolid, in: Capsule())
+                    }
                 }
             }
         }

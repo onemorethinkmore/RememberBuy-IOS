@@ -4808,7 +4808,7 @@ private let listDialogIcons: [(key: String, label: String)] = [
     ("pet", "🐾 寵物用品")
 ]
 
-/// 建立新採購清單（版面同 Android AddEditListDialog 一致）：
+/// 建立新清單（版面同 Android AddEditListDialog 一致）：
 /// 標題＋圓形 X、清單名稱、手帳代表色系、清單類型標籤（橫向捲動）、採購預算、底部「取消」「建立清單」。
 struct CreateNewListDialog: View {
     @Environment(LocalizationManager.self) private var l10n
@@ -4844,7 +4844,7 @@ struct CreateNewListDialog: View {
                 VStack(spacing: 0) {
                     // Header：標題 + 34pt 圓形 X
                     HStack {
-                        Text(l10n.text("建立新採購清單", "Create Shopping List"))
+                        Text(l10n.text("建立新清單", "Create New List"))
                             .font(.system(size: 29, weight: .bold))
                             .foregroundStyle(RBColor.warmIvoryText)
                             .lineLimit(1)
@@ -4970,11 +4970,8 @@ struct CreateNewListDialog: View {
 
                     Divider().overlay(RBColor.darkWarmBorder)
 
-                    // Footer：取消（左）／建立清單（右）
+                    // Footer：建立清單（左）／關閉（右）
                     HStack(spacing: 10) {
-                        Button(l10n.text("取消", "Cancel"), action: onDismiss)
-                            .buttonStyle(CloseCancelCapsuleButtonStyle())
-                        Spacer()
                         Button {
                             let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
                             guard !trimmed.isEmpty else { nameError = true; return }
@@ -4987,6 +4984,9 @@ struct CreateNewListDialog: View {
                                 .frame(minHeight: 48)
                                 .background(RBColor.coralCTA, in: Capsule())
                         }
+                        Spacer()
+                        Button(l10n.text("關閉", "Close"), action: onDismiss)
+                            .buttonStyle(CloseCancelCapsuleButtonStyle())
                     }
                     .padding(.horizontal, 18)
                     .padding(.vertical, 12)
@@ -5126,6 +5126,7 @@ struct EditShoppingListDialog: View {
 }
 
 struct DeleteListsMultiDialog: View {
+    @Environment(ShoppingViewModel.self) private var vm
     @Environment(LocalizationManager.self) private var l10n
     let lists: [ShoppingList]
     let activeListId: String
@@ -5134,43 +5135,113 @@ struct DeleteListsMultiDialog: View {
 
     @State private var selectedIds: Set<String> = []
 
+    private var allSelected: Bool { !lists.isEmpty && selectedIds.count == lists.count }
+
     var body: some View {
-        StandardNavDialog(title: l10n.text("刪除購物清單", "Delete Shopping Lists"), systemImage: "trash.fill", accentColor: RBColor.crimsonSolid, onDismiss: onDismiss) {
+        StandardNavDialog(title: l10n.text("刪除清單", "Delete Shopping Lists"), systemImage: "trash.fill", accentColor: RBColor.crimsonSolid, onDismiss: onDismiss) {
             VStack(alignment: .leading, spacing: 10) {
-                Text(lists.count <= 1
-                    ? l10n.text("請勾選要刪除的清單（刪咗最後一份清單後會變成空白，可隨時再建立新清單）：", "Select lists to delete (deleting the last list leaves no lists; you can create a new one anytime):")
-                    : l10n.text("請勾選要刪除的清單：", "Select lists to delete:"))
-                    .font(.system(size: 16))
+                // 副標題（同 Android）
+                Text(l10n.text("可勾選一個或多個清單一次刪除", "Select one or multiple lists to delete"))
+                    .font(.system(size: 13))
                     .foregroundStyle(RBColor.warmSandSubtext)
 
-                ForEach(lists) { list in
-                    let id = list.id ?? ""
-                    let checked = selectedIds.contains(id)
+                // 已選取數目＋全選／取消全選（同 Android）
+                HStack {
+                    Text(l10n.text("已選取 \(selectedIds.count) / \(lists.count) 個清單", "Selected \(selectedIds.count) / \(lists.count)"))
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(selectedIds.isEmpty ? RBColor.warmSandSubtext : RBColor.crimsonSolid)
+                    Spacer()
                     Button {
-                        if checked { selectedIds.remove(id) } else { selectedIds.insert(id) }
+                        selectedIds = allSelected ? [] : Set(lists.map { $0.id ?? "" })
                     } label: {
-                        HStack {
-                            Image(systemName: checked ? "checkmark.square.fill" : "square")
-                                .foregroundStyle(checked ? RBColor.crimsonSolid : RBColor.warmSandSubtext)
-                            Text(list.name)
-                                .font(.system(size: 17.5, weight: .semibold))
-                                .foregroundStyle(RBColor.warmIvoryText)
-                            Spacer()
+                        Text(allSelected ? l10n.text("取消全選", "Deselect All") : l10n.text("全選", "Select All"))
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(RBColor.warmIvoryText)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 5)
+                            .background(RBColor.darkButtonNeutral, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                // 多選清單列（同 Android：勾選圈＋顏色點＋名稱＋協作／使用中徽章）
+                VStack(spacing: 8) {
+                    ForEach(lists) { list in
+                        let id = list.id ?? ""
+                        let checked = selectedIds.contains(id)
+                        let dotColor: Color = list.colorHex.isEmpty ? RBColor.plumSolid : Color(hex: list.colorHex)
+                        Button {
+                            if checked { selectedIds.remove(id) } else { selectedIds.insert(id) }
+                        } label: {
+                            HStack(spacing: 10) {
+                                ZStack {
+                                    Circle()
+                                        .fill(checked ? RBColor.crimsonSolid : .white)
+                                        .frame(width: 24, height: 24)
+                                        .overlay(Circle().stroke(checked ? RBColor.crimsonSolid : RBColor.darkWarmBorder, lineWidth: 1.6))
+                                    if checked {
+                                        Image(systemName: "checkmark")
+                                            .font(.system(size: 14, weight: .bold))
+                                            .foregroundStyle(.white)
+                                    }
+                                }
+                                Circle()
+                                    .fill(dotColor)
+                                    .frame(width: 10, height: 10)
+                                Text(list.name)
+                                    .font(.system(size: 15, weight: checked ? .bold : .semibold))
+                                    .foregroundStyle(RBColor.warmIvoryText)
+                                    .lineLimit(1)
+                                Spacer()
+                                if vm.isCloudSharedList(id) {
+                                    Text(l10n.text("協作", "Shared"))
+                                        .font(.system(size: 11, weight: .bold))
+                                        .foregroundStyle(RBColor.oceanBlueSolid)
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 3)
+                                        .background(RBColor.oceanBlueSolid.opacity(0.16), in: Capsule())
+                                }
+                                if id == activeListId {
+                                    Text(l10n.text("使用中", "Current"))
+                                        .font(.system(size: 11.5, weight: .bold))
+                                        .foregroundStyle(dotColor)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 3)
+                                        .background(dotColor.opacity(0.18), in: Capsule())
+                                }
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 11)
+                            .background(checked ? RBColor.crimsonSolid.opacity(0.08) : RBColor.darkCardElevated, in: RoundedRectangle(cornerRadius: 16))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 16)
+                                    .stroke(checked ? RBColor.crimsonSolid : RBColor.darkWarmBorder, lineWidth: checked ? 1.5 : 1)
+                            )
                         }
-                        .padding(12)
-                        .background(RBColor.darkCardElevated, in: RoundedRectangle(cornerRadius: 12))
+                        .buttonStyle(.plain)
                     }
                 }
+
+                // 提醒（同 Android）
+                Text(l10n.text("提醒：所選清單內的商品將一併移除且無法復原。", "Items inside the selected list(s) will also be permanently removed."))
+                    .font(.system(size: 13))
+                    .foregroundStyle(RBColor.warmSandSubtext)
             }
         } footerActions: {
-            Button(l10n.text("確認刪除", "Delete Selected")) {
+            Button {
                 onConfirmDelete(Array(selectedIds))
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "trash")
+                        .font(.system(size: 15, weight: .bold))
+                    Text(l10n.text("確定刪除 (\(selectedIds.count))", "Delete (\(selectedIds.count))"))
+                        .font(.system(size: 18, weight: .bold))
+                }
+                .foregroundStyle(selectedIds.isEmpty ? Color.white.opacity(0.7) : .white)
+                .padding(.horizontal, 22)
+                .frame(minHeight: 48)
+                .background(selectedIds.isEmpty ? RBColor.crimsonSolid.opacity(0.35) : RBColor.crimsonSolid, in: Capsule())
             }
-            .font(.system(size: 18, weight: .bold))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 22)
-            .frame(minHeight: 48)
-            .background(selectedIds.isEmpty ? RBColor.warmMutedHint : RBColor.crimsonSolid, in: Capsule())
             .disabled(selectedIds.isEmpty)
         }
         .onAppear {
