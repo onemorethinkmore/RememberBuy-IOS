@@ -12,14 +12,15 @@ workflows:
       - name: Install XcodeGen
         script: |
           brew list xcodegen || brew install xcodegen
-      - name: Restore GoogleService-Info.plist (Optional)
+      # 注意：唔再用 GOOGLE_SERVICE_INFO_PLIST_BASE64 環境變數蓋過 plist。
+      # 舊變數入面係已停用嘅 rememberbuy-ios 專案，蓋過咗會令 Google 登入用錯 Client ID（Missing clientID／URL Scheme 未註冊）。
+      # 唯一來源係 repo 入面 RememberBuy/Resources/GoogleService-Info.plist（remember-buy 專案）。
+      - name: Check GoogleService-Info.plist (repo copy is the only source)
         script: |
-          if [ -n "$GOOGLE_SERVICE_INFO_PLIST_BASE64" ]; then
-            mkdir -p RememberBuy/Resources
-            echo "$GOOGLE_SERVICE_INFO_PLIST_BASE64" | base64 --decode > RememberBuy/Resources/GoogleService-Info.plist
-            echo "Decoded GoogleService-Info.plist from environment variable."
-          elif [ ! -f RememberBuy/Resources/GoogleService-Info.plist ]; then
+          if [ ! -f RememberBuy/Resources/GoogleService-Info.plist ]; then
             echo "Warning: GoogleService-Info.plist not found. Building in offline mode."
+          else
+            echo "Using repo GoogleService-Info.plist."
           fi
       - name: Generate Xcode project
         script: |

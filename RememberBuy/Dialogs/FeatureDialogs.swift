@@ -152,17 +152,17 @@ struct StorageInventoryDialog: View {
                 // Header Row
                 HStack(spacing: 10) {
                     Image(systemName: "shippingbox.fill")
-                        .font(.system(size: 18))
+                        .font(.system(size: 21))
                         .foregroundStyle(.white)
                         .frame(width: 40, height: 40)
                         .background(Color(hex: "#12B5BC"), in: Circle())
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(l10n.text("物品存放數量", "Storage Inventory"))
-                            .font(.system(size: 19, weight: .bold))
+                            .font(.system(size: 22, weight: .bold))
                             .foregroundStyle(RBColor.warmIvoryText)
                         Text(l10n.text("記錄家中物品種類與即時存放數量", "Home stock & pantry quantities"))
-                            .font(.system(size: 12))
+                            .font(.system(size: 15))
                             .foregroundStyle(RBColor.warmSandSubtext)
                             .lineLimit(1)
                     }
@@ -175,7 +175,7 @@ struct StorageInventoryDialog: View {
                         }
                     } label: {
                         Image(systemName: "magnifyingglass")
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.system(size: 18, weight: .semibold))
                             .foregroundStyle(.white)
                             .frame(width: 36, height: 36)
                             .background(searchQuery.isEmpty ? RBColor.amberSolid : RBColor.coralCTA, in: Circle())
@@ -185,7 +185,7 @@ struct StorageInventoryDialog: View {
                         onDismiss()
                     } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 15, weight: .bold))
+                            .font(.system(size: 18, weight: .bold))
                             .foregroundStyle(.white)
                             .frame(width: 36, height: 36)
                             .background(RBColor.closeCancelButtonBg, in: Circle())
@@ -195,10 +195,10 @@ struct StorageInventoryDialog: View {
                 if showSearchSheet || !searchQuery.isEmpty {
                     HStack(spacing: 8) {
                         Image(systemName: "magnifyingglass")
-                            .font(.system(size: 13))
+                            .font(.system(size: 16))
                             .foregroundStyle(RBColor.warmSandSubtext)
                         TextField(l10n.text("搜尋存貨名稱或備註...", "Search storage..."), text: $searchQuery)
-                            .font(.system(size: 13.5))
+                            .font(.system(size: 16.5))
                         if !searchQuery.isEmpty {
                             Button { searchQuery = "" } label: {
                                 Image(systemName: "xmark.circle.fill")
@@ -233,10 +233,10 @@ struct StorageInventoryDialog: View {
                                 HStack(spacing: 5) {
                                     if cat != "全部" {
                                         Image(systemName: palette.sfSymbol)
-                                            .font(.system(size: 11))
+                                            .font(.system(size: 14))
                                     }
                                     Text(l10n.category(cat))
-                                        .font(.system(size: 13, weight: isSelected ? .bold : .semibold))
+                                        .font(.system(size: 16, weight: isSelected ? .bold : .semibold))
                                 }
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 14)
@@ -252,17 +252,17 @@ struct StorageInventoryDialog: View {
                     Spacer()
                     VStack(spacing: 10) {
                         Image(systemName: isFilteredEmpty ? "magnifyingglass" : "shippingbox.fill")
-                            .font(.system(size: 28))
+                            .font(.system(size: 31))
                             .foregroundStyle(isFilteredEmpty ? Color(hex: "#6B7280") : .white)
                             .frame(width: 64, height: 64)
                             .background(isFilteredEmpty ? Color(hex: "#E5E7EB") : Color(hex: "#12B5BC"), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
 
                         Text(isFilteredEmpty ? l10n.text("找不到相符項目", "No matching items") : l10n.text("尚未記錄任何存放物品", "No storage items recorded yet"))
-                            .font(.system(size: 17, weight: .bold))
+                            .font(.system(size: 20, weight: .bold))
                             .foregroundStyle(RBColor.warmIvoryText)
 
                         Text(l10n.text("點擊下方「新增物品」開始記錄家中存貨數量！", "Tap Add Item below to start tracking home stock!"))
-                            .font(.system(size: 13))
+                            .font(.system(size: 16))
                             .foregroundStyle(RBColor.warmSandSubtext)
                             .multilineTextAlignment(.center)
                     }
@@ -282,11 +282,11 @@ struct StorageInventoryDialog: View {
                                             .frame(width: 28, height: 28)
                                             .background(.white.opacity(0.95), in: RoundedRectangle(cornerRadius: 8))
                                         Text(l10n.category(group.category))
-                                            .font(.system(size: 15, weight: .bold))
+                                            .font(.system(size: 18, weight: .bold))
                                             .foregroundStyle(.white)
                                         Spacer()
                                         Text(l10n.text("\(group.items.count) 款 · 共 \(catQty)", "\(group.items.count) items · \(catQty) total"))
-                                            .font(.system(size: 12, weight: .bold))
+                                            .font(.system(size: 15, weight: .bold))
                                             .foregroundStyle(.white)
                                             .padding(.horizontal, 10)
                                             .padding(.vertical, 4)
@@ -301,11 +301,11 @@ struct StorageInventoryDialog: View {
                                         HStack(spacing: 8) {
                                             VStack(alignment: .leading, spacing: 3) {
                                                 Text(item.name)
-                                                    .font(.system(size: 15, weight: .bold))
+                                                    .font(.system(size: 18, weight: .bold))
                                                     .foregroundStyle(item.quantity == 0 ? RBColor.warmSandSubtext : RBColor.warmIvoryText)
                                                     .lineLimit(1)
                                                 Text("\(l10n.unit(item.unit ?? "個"))\(item.notes.map { " · \($0)" } ?? "")")
-                                                    .font(.system(size: 12))
+                                                    .font(.system(size: 15))
                                                     .foregroundStyle(RBColor.warmSandSubtext)
                                                     .lineLimit(1)
                                             }
@@ -313,19 +313,19 @@ struct StorageInventoryDialog: View {
                                             HStack(spacing: 5) {
                                                 Button { vm.adjustStorageQuantity(item, delta: -1) } label: {
                                                     Image(systemName: "minus")
-                                                        .font(.system(size: 11, weight: .bold))
+                                                        .font(.system(size: 14, weight: .bold))
                                                         .foregroundStyle(RBColor.warmIvoryText)
                                                         .frame(width: 26, height: 26)
                                                         .background(RBColor.darkButtonNeutral, in: Circle())
                                                 }
                                                 Text("\(item.quantity)")
-                                                    .font(.system(size: 14, weight: .heavy))
+                                                    .font(.system(size: 17, weight: .heavy))
                                                     .foregroundStyle(item.quantity == 0 ? RBColor.crimsonSolid : RBColor.warmIvoryText)
                                                     .monospacedDigit()
                                                     .frame(minWidth: 18)
                                                 Button { vm.adjustStorageQuantity(item, delta: 1) } label: {
                                                     Image(systemName: "plus")
-                                                        .font(.system(size: 11, weight: .bold))
+                                                        .font(.system(size: 14, weight: .bold))
                                                         .foregroundStyle(.white)
                                                         .frame(width: 26, height: 26)
                                                         .background(palette.accent, in: Circle())
@@ -338,7 +338,7 @@ struct StorageInventoryDialog: View {
                                                 vm.moveStorageItemToShoppingList(item)
                                             } label: {
                                                 Image(systemName: "cart.badge.plus")
-                                                    .font(.system(size: 12, weight: .bold))
+                                                    .font(.system(size: 15, weight: .bold))
                                                     .foregroundStyle(.white)
                                                     .frame(width: 28, height: 28)
                                                     .background(RBColor.emeraldSolid, in: Circle())
@@ -348,7 +348,7 @@ struct StorageInventoryDialog: View {
                                                 vm.deleteStorageItem(item.id)
                                             } label: {
                                                 Image(systemName: "trash.fill")
-                                                    .font(.system(size: 11, weight: .bold))
+                                                    .font(.system(size: 14, weight: .bold))
                                                     .foregroundStyle(.white)
                                                     .frame(width: 28, height: 28)
                                                     .background(RBColor.crimsonSolid, in: Circle())
@@ -367,26 +367,26 @@ struct StorageInventoryDialog: View {
 
                 Divider().overlay(RBColor.darkWarmBorder)
 
-                // Footer Actions (關閉 + 新增物品)
+                // Footer Actions (新增物品 + 關閉)
                 HStack(spacing: 10) {
-                    Button(l10n.text("關閉", "Close")) {
-                        onDismiss()
-                    }
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 22)
-                    .frame(minHeight: 48)
-                    .background(RBColor.closeCancelButtonBg, in: Capsule())
-
                     Button {
                         showAddStorageSheet = true
                     } label: {
                         Label(l10n.text("新增物品", "Add Item"), systemImage: "plus")
-                            .font(.system(size: 15, weight: .bold))
+                            .font(.system(size: 18, weight: .bold))
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity, minHeight: 48)
                             .background(RBColor.vividRedCTA, in: Capsule())
                     }
+
+                    Button(l10n.text("關閉", "Close")) {
+                        onDismiss()
+                    }
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 22)
+                    .frame(minHeight: 48)
+                    .background(RBColor.closeCancelButtonBg, in: Capsule())
                 }
             }
             .padding(16)
@@ -433,11 +433,11 @@ struct StorageInventoryDialog: View {
     private func statTile(title: String, value: String, color: Color) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .font(.system(size: 11))
+                .font(.system(size: 14))
                 .foregroundStyle(.white.opacity(0.92))
                 .lineLimit(1)
             Text(value)
-                .font(.system(size: 17, weight: .bold))
+                .font(.system(size: 20, weight: .bold))
                 .foregroundStyle(.white)
                 .monospacedDigit()
         }
@@ -535,7 +535,7 @@ struct SupermarketPriceDialog: View {
                                 .lineLimit(1)
                             if !isLandscape {
                                 Text(l10n.text("查詢惠康與百佳即時現價、特價、優惠及商品圖片", "Live prices, deals, offers & product photos"))
-                                    .font(.system(size: 12))
+                                    .font(.system(size: 15))
                                     .foregroundStyle(RBColor.warmSandSubtext)
                                     .lineLimit(1)
                             }
@@ -547,7 +547,7 @@ struct SupermarketPriceDialog: View {
                             onOpenPriceMonitor?()
                         } label: {
                             Label(l10n.text("價格追蹤 (\(vm.priceWatches.count))", "Tracker (\(vm.priceWatches.count))"), systemImage: "bell.fill")
-                                .font(.system(size: 11.5, weight: .bold))
+                                .font(.system(size: 14.5, weight: .bold))
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 6)
@@ -556,7 +556,7 @@ struct SupermarketPriceDialog: View {
 
                         Button(action: onDismiss) {
                             Image(systemName: "xmark")
-                                .font(.system(size: 14, weight: .bold))
+                                .font(.system(size: 17, weight: .bold))
                                 .foregroundStyle(RBColor.onCloseCancelButton)
                                 .frame(width: 34, height: 34)
                                 .background(RBColor.closeCancelButtonBg, in: Circle())
@@ -655,7 +655,7 @@ struct SupermarketPriceDialog: View {
             HStack {
                 TextField(l10n.text("輸入想查詢的商品（例如：鮮奶、白米、可樂）", "Search HK supermarket items"), text: $keyword)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 13.5))
+                    .font(.system(size: 16.5))
                     .foregroundStyle(RBColor.warmIvoryText)
                     .submitLabel(.search)
                     .onSubmit { performSearch() }
@@ -663,7 +663,7 @@ struct SupermarketPriceDialog: View {
                 if !keyword.isEmpty {
                     Button { keyword = "" } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(RBColor.warmSandSubtext)
                     }
                 }
@@ -684,7 +684,7 @@ struct SupermarketPriceDialog: View {
                             performSearch()
                         } label: {
                             Text(l10n.text(entry.query, entry.enLabel))
-                                .font(.system(size: 11.5, weight: .semibold))
+                                .font(.system(size: 14.5, weight: .semibold))
                                 .foregroundStyle(keyword == entry.query ? .white : RBColor.warmIvoryText)
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 5)
@@ -707,7 +707,7 @@ struct SupermarketPriceDialog: View {
                         Text(l10n.text("查詢兩大超市即時現價與特價", "Compare Live HK Prices"))
                     }
                 }
-                .font(.system(size: 13.5, weight: .bold))
+                .font(.system(size: 16.5, weight: .bold))
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity, minHeight: isLandscape ? 40 : 46)
                 .background(RBColor.coralCTA, in: Capsule())
@@ -718,7 +718,7 @@ struct SupermarketPriceDialog: View {
                 if let wURL = URL(string: "https://www.wellcome.com.hk/zh-hant/search?keyword=\(encodedQuery.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")") {
                     Link(destination: wURL) {
                         Label(l10n.text("惠康官網搜尋", "Wellcome Site"), systemImage: "arrow.up.right.square")
-                            .font(.system(size: 12.5, weight: .bold))
+                            .font(.system(size: 15.5, weight: .bold))
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity, minHeight: 38)
                             .background(RBColor.stampRose, in: Capsule())
@@ -727,7 +727,7 @@ struct SupermarketPriceDialog: View {
                 if let pURL = URL(string: "https://www.pns.hk/zh-hk/search?text=\(encodedQuery.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")") {
                     Link(destination: pURL) {
                         Label(l10n.text("百佳官網搜尋", "PARKnSHOP Site"), systemImage: "arrow.up.right.square")
-                            .font(.system(size: 12.5, weight: .bold))
+                            .font(.system(size: 15.5, weight: .bold))
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity, minHeight: 38)
                             .background(RBColor.stampIndigo, in: Capsule())
@@ -742,12 +742,12 @@ struct SupermarketPriceDialog: View {
         if comparisons.isEmpty {
             VStack(spacing: 8) {
                 Image(systemName: hasSearched ? "magnifyingglass" : "tag.fill")
-                    .font(.system(size: 26))
+                    .font(.system(size: 29))
                     .foregroundStyle(RBColor.oceanBlueSolid)
                 Text(hasSearched
                      ? l10n.text("暫時未找到直接報價，可點上方「惠康／百佳官網搜尋」查看即時頁面", "No direct quotes found. Try official store links above.")
                      : l10n.text("輸入商品名稱或點選熱門關鍵字，即時比較惠康與百佳價格", "Enter an item or tap a popular tag to compare HK prices."))
-                    .font(.system(size: 13))
+                    .font(.system(size: 16))
                     .foregroundStyle(RBColor.warmSandSubtext)
                     .multilineTextAlignment(.center)
             }
@@ -771,13 +771,13 @@ struct SupermarketPriceDialog: View {
                                             image.resizable().scaledToFill()
                                         default:
                                             Image(systemName: "storefront.fill")
-                                                .font(.system(size: 22))
+                                                .font(.system(size: 25))
                                                 .foregroundStyle(RBColor.oceanBlueSolid.opacity(0.75))
                                         }
                                     }
                                 } else {
                                     Image(systemName: "storefront.fill")
-                                        .font(.system(size: 22))
+                                        .font(.system(size: 25))
                                         .foregroundStyle(RBColor.oceanBlueSolid.opacity(0.75))
                                 }
                             }
@@ -788,11 +788,11 @@ struct SupermarketPriceDialog: View {
 
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(item.productName)
-                                    .font(.system(size: 14, weight: .bold))
+                                    .font(.system(size: 17, weight: .bold))
                                     .foregroundStyle(RBColor.warmIvoryText)
                                     .lineLimit(2)
                                 Text("\(item.brandName)・\(item.subCategory)")
-                                    .font(.system(size: 11.5))
+                                    .font(.system(size: 14.5))
                                     .foregroundStyle(RBColor.warmSandSubtext)
                                     .lineLimit(1)
                             }
@@ -801,7 +801,7 @@ struct SupermarketPriceDialog: View {
                             VStack(alignment: .trailing, spacing: 5) {
                                 if let badge = item.bestStoreLabel(isEnglish: l10n.language == .en) {
                                     Text(badge)
-                                        .font(.system(size: 11, weight: .bold))
+                                        .font(.system(size: 14, weight: .bold))
                                         .foregroundStyle(.white)
                                         .padding(.horizontal, 8)
                                         .padding(.vertical, 3)
@@ -820,7 +820,7 @@ struct SupermarketPriceDialog: View {
                                         isWatched ? l10n.text("追蹤中", "Watching") : l10n.text("追蹤特價", "Watch"),
                                         systemImage: isWatched ? "bell.fill" : "bell"
                                     )
-                                    .font(.system(size: 11, weight: .bold))
+                                    .font(.system(size: 14, weight: .bold))
                                     .foregroundStyle(isWatched ? .white : RBColor.stampApricot)
                                     .padding(.horizontal, 8)
                                     .padding(.vertical, 4)
@@ -849,13 +849,13 @@ struct SupermarketPriceDialog: View {
             HStack {
                 Circle().fill(dotColor).frame(width: 9, height: 9)
                 Text(storeTitle)
-                    .font(.system(size: 13.5, weight: .bold))
+                    .font(.system(size: 16.5, weight: .bold))
                     .foregroundStyle(RBColor.warmIvoryText)
                 Spacer()
                 if quote != nil, let url = URL(string: officialUrl) {
                     Link(destination: url) {
                         Label(l10n.text("官網", "Site"), systemImage: "arrow.up.right.square")
-                            .font(.system(size: 11.5, weight: .semibold))
+                            .font(.system(size: 14.5, weight: .semibold))
                             .foregroundStyle(RBColor.warmIvoryText)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 4)
@@ -863,19 +863,19 @@ struct SupermarketPriceDialog: View {
                     }
                 } else {
                     Text(l10n.text("暫無此店報價", "No quote available"))
-                        .font(.system(size: 12))
+                        .font(.system(size: 15))
                         .foregroundStyle(RBColor.warmSandSubtext)
                 }
             }
             if let quote {
                 if let offer = quote.offerText, !offer.isEmpty {
                     Label(l10n.text("特價優惠：\(offer)", "Offer: \(offer)"), systemImage: "tag")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(RBColor.stampApricot)
                 }
                 HStack {
                     Text("HK$ \(quote.price, specifier: "%.2f")")
-                        .font(.system(size: 16, weight: .bold))
+                        .font(.system(size: 19, weight: .bold))
                         .foregroundStyle(RBColor.burntTerracotta)
                         .monospacedDigit()
                     Spacer()
@@ -884,7 +884,7 @@ struct SupermarketPriceDialog: View {
                         onDismiss()
                     } label: {
                         Label(l10n.text("套用並加入清單", "Apply & Add"), systemImage: "checkmark")
-                            .font(.system(size: 12, weight: .bold))
+                            .font(.system(size: 15, weight: .bold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
@@ -1066,7 +1066,7 @@ struct SupermarketMapDialog: View {
                     // Header: Emerald Pin Circle + Title/Count + Refresh + #4B5563 Close X
                     HStack(spacing: 8) {
                         Image(systemName: "mappin.and.ellipse")
-                            .font(.system(size: 16, weight: .semibold))
+                            .font(.system(size: 19, weight: .semibold))
                             .foregroundStyle(.white)
                             .frame(width: isLandscape ? 30 : 34, height: isLandscape ? 30 : 34)
                             .background(RBColor.emeraldSolid, in: Circle())
@@ -1080,7 +1080,7 @@ struct SupermarketMapDialog: View {
                                 "全港百佳 \(pnsCount) 間 · 惠康 \(wellcomeCount) 間（目前顯示 \(filteredStores.count) 間）",
                                 "PARKnSHOP \(pnsCount) · Wellcome \(wellcomeCount) (Showing \(filteredStores.count))"
                             ))
-                            .font(.system(size: 11.5))
+                            .font(.system(size: 14.5))
                             .foregroundStyle(RBColor.warmSandSubtext)
                             .lineLimit(1)
                         }
@@ -1094,7 +1094,7 @@ struct SupermarketMapDialog: View {
                                 ProgressView()
                             } else {
                                 Image(systemName: "arrow.clockwise")
-                                    .font(.system(size: 16, weight: .semibold))
+                                    .font(.system(size: 19, weight: .semibold))
                                     .foregroundStyle(RBColor.oceanBlueSolid)
                             }
                         }
@@ -1102,7 +1102,7 @@ struct SupermarketMapDialog: View {
 
                         Button(action: onDismiss) {
                             Image(systemName: "xmark")
-                                .font(.system(size: 14, weight: .bold))
+                                .font(.system(size: 17, weight: .bold))
                                 .foregroundStyle(RBColor.onCloseCancelButton)
                                 .frame(width: 34, height: 34)
                                 .background(RBColor.closeCancelButtonBg, in: Circle())
@@ -1239,7 +1239,7 @@ struct SupermarketMapDialog: View {
     private func filterChip(_ title: String, active: Bool, color: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 11.5, weight: .bold))
+                .font(.system(size: 14.5, weight: .bold))
                 .foregroundStyle(active ? .white : RBColor.warmIvoryText)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity)
@@ -1253,17 +1253,17 @@ struct SupermarketMapDialog: View {
         VStack(spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 14))
+                    .font(.system(size: 17))
                     .foregroundStyle(RBColor.warmSandSubtext)
                 TextField(l10n.text("搜尋地區、商場或分店（如：上水、天水圍、旺角）", "Search district, mall or store (e.g. Mong Kok)"), text: $searchQuery)
-                    .font(.system(size: 12.5))
+                    .font(.system(size: 15.5))
                     .textFieldStyle(.plain)
                     .submitLabel(.search)
                     .onSubmit { focusMapOnFilteredStores(animated: true) }
                 if !searchQuery.isEmpty {
                     Button { searchQuery = "" } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 12))
+                            .font(.system(size: 15))
                             .foregroundStyle(RBColor.warmSandSubtext)
                     }
                 }
@@ -1282,7 +1282,7 @@ struct SupermarketMapDialog: View {
                             searchQuery = active ? "" : area.zh
                         } label: {
                             Text(l10n.text(area.zh, area.en))
-                                .font(.system(size: 11.5, weight: active ? .bold : .medium))
+                                .font(.system(size: 14.5, weight: active ? .bold : .medium))
                                 .foregroundStyle(active ? .white : RBColor.warmIvoryText)
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 5)
@@ -1309,7 +1309,7 @@ struct SupermarketMapDialog: View {
                             }
                         } label: {
                             Text(store.brand == .parknshop ? l10n.text("百", "P") : l10n.text("惠", "W"))
-                                .font(.system(size: 11, weight: .heavy))
+                                .font(.system(size: 14, weight: .heavy))
                                 .foregroundStyle(.white)
                                 .frame(width: selectedStore?.id == store.id ? 30 : 24, height: selectedStore?.id == store.id ? 30 : 24)
                                 .background(store.brand == .parknshop ? RBColor.stampIndigo : RBColor.stampRose, in: Circle())
@@ -1338,10 +1338,10 @@ struct SupermarketMapDialog: View {
                 if let locError = locator.locationError {
                     HStack(spacing: 6) {
                         Image(systemName: "location.slash.fill")
-                            .font(.system(size: 11))
+                            .font(.system(size: 14))
                             .foregroundStyle(RBColor.crimsonSolid)
                         Text(locError)
-                            .font(.system(size: 10.5, weight: .semibold))
+                            .font(.system(size: 13.5, weight: .semibold))
                             .foregroundStyle(RBColor.warmIvoryText)
                             .lineLimit(2)
                         Spacer(minLength: 4)
@@ -1351,7 +1351,7 @@ struct SupermarketMapDialog: View {
                                     UIApplication.shared.open(url)
                                 }
                             }
-                            .font(.system(size: 10.5, weight: .bold))
+                            .font(.system(size: 13.5, weight: .bold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
@@ -1387,7 +1387,7 @@ struct SupermarketMapDialog: View {
                             }
                             Text(locator.isLocating ? l10n.text("定位中...", "Locating...") : l10n.text("我的位置", "My Location"))
                         }
-                        .font(.system(size: 11.5, weight: .bold))
+                        .font(.system(size: 14.5, weight: .bold))
                         .foregroundStyle(RBColor.oceanBlueSolid)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
@@ -1404,7 +1404,7 @@ struct SupermarketMapDialog: View {
     private func legendDot(color: Color, label: String) -> some View {
         HStack(spacing: 4) {
             Circle().fill(color).frame(width: 7, height: 7)
-            Text(label).font(.system(size: 11, weight: .semibold)).foregroundStyle(RBColor.warmIvoryText)
+            Text(label).font(.system(size: 14, weight: .semibold)).foregroundStyle(RBColor.warmIvoryText)
         }
     }
 
@@ -1413,7 +1413,7 @@ struct SupermarketMapDialog: View {
             Text(searchQuery.isEmpty
                 ? l10n.text("已載入全港 18 區 \(locator.stores.count) 間百佳／惠康分店（點擊標記或列表切換）", "Loaded \(locator.stores.count) HK branches across 18 districts")
                 : l10n.text("搜尋「\(searchQuery)」共找到 \(filteredStores.count) 間分店", "Found \(filteredStores.count) branches for '\(searchQuery)'"))
-                .font(.system(size: 11.5, weight: .bold))
+                .font(.system(size: 14.5, weight: .bold))
                 .foregroundStyle(RBColor.warmSandSubtext)
 
             if let store = selectedStore ?? filteredStores.first {
@@ -1421,13 +1421,13 @@ struct SupermarketMapDialog: View {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Text(store.brand == .parknshop ? l10n.text("百佳", "PARKnSHOP") : l10n.text("惠康", "Wellcome"))
-                            .font(.system(size: 11, weight: .bold))
+                            .font(.system(size: 14, weight: .bold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 9)
                             .padding(.vertical, 3)
                             .background(chainColor, in: Capsule())
                         Text(store.district)
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(RBColor.warmIvoryText)
                             .padding(.horizontal, 9)
                             .padding(.vertical, 3)
@@ -1436,28 +1436,28 @@ struct SupermarketMapDialog: View {
                         Spacer()
                         if let meters = locator.distanceMeters(to: store) {
                             Text(l10n.text("距離 \(Int(meters))m", "\(Int(meters))m away"))
-                                .font(.system(size: 11.5, weight: .bold))
+                                .font(.system(size: 14.5, weight: .bold))
                                 .foregroundStyle(RBColor.emeraldSolid)
                         }
                     }
 
                     Text(store.name)
-                        .font(.system(size: 15, weight: .bold))
+                        .font(.system(size: 18, weight: .bold))
                         .foregroundStyle(RBColor.warmIvoryText)
 
                     Label(l10n.text("詳細地址：\(store.address)", "Address: \(store.address)"), systemImage: "mappin.circle.fill")
-                        .font(.system(size: 12))
+                        .font(.system(size: 15))
                         .foregroundStyle(RBColor.warmIvoryText)
 
                     if let hours = store.openingHours, !hours.isEmpty {
                         Label(l10n.text("營業時間：\(hours)", "Hours: \(hours)"), systemImage: "clock")
-                            .font(.system(size: 11.5))
+                            .font(.system(size: 14.5))
                             .foregroundStyle(RBColor.warmSandSubtext)
                     }
 
                     if let phone = store.phone, !phone.isEmpty {
                         Label(l10n.text("電話：\(phone)", "Tel: \(phone)"), systemImage: "phone")
-                            .font(.system(size: 11.5))
+                            .font(.system(size: 14.5))
                             .foregroundStyle(RBColor.oceanBlueSolid)
                     }
 
@@ -1467,7 +1467,7 @@ struct SupermarketMapDialog: View {
                             copiedAddress = true
                         } label: {
                             Label(copiedAddress ? l10n.text("已複製地址", "Copied") : l10n.text("複製地址", "Copy Address"), systemImage: "doc.on.doc")
-                                .font(.system(size: 12, weight: .bold))
+                                .font(.system(size: 15, weight: .bold))
                                 .foregroundStyle(chainColor)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 8)
@@ -1479,7 +1479,7 @@ struct SupermarketMapDialog: View {
                             StoreLocatorService.openInExternalMaps(store: store)
                         } label: {
                             Label(l10n.text("Google 地圖導航", "Navigate in Maps"), systemImage: "location.north.fill")
-                                .font(.system(size: 12.5, weight: .bold))
+                                .font(.system(size: 15.5, weight: .bold))
                                 .foregroundStyle(.white)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 8)
@@ -1492,7 +1492,7 @@ struct SupermarketMapDialog: View {
                 .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(chainColor.opacity(0.5), lineWidth: 1.2))
             } else {
                 Text(l10n.text("找不到相符地區的分店，請嘗試清除搜尋條件或點選上方地區標籤。", "No matching branches found. Try clearing filters or tapping another district."))
-                    .font(.system(size: 13))
+                    .font(.system(size: 16))
                     .foregroundStyle(RBColor.warmSandSubtext)
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1515,18 +1515,18 @@ struct SupermarketMapDialog: View {
                                 .frame(width: 10, height: 10)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(branch.name)
-                                    .font(.system(size: 13, weight: .bold))
+                                    .font(.system(size: 16, weight: .bold))
                                     .foregroundStyle(RBColor.warmIvoryText)
                                     .lineLimit(1)
                                 Text(branch.address)
-                                    .font(.system(size: 11.5))
+                                    .font(.system(size: 14.5))
                                     .foregroundStyle(RBColor.warmSandSubtext)
                                     .lineLimit(1)
                             }
                             Spacer()
                             if let meters = locator.distanceMeters(to: branch) {
                                 Text("\(Int(meters))m")
-                                    .font(.system(size: 11, weight: .semibold))
+                                    .font(.system(size: 14, weight: .semibold))
                                     .foregroundStyle(RBColor.emeraldSolid)
                             }
                         }
@@ -1560,10 +1560,10 @@ struct RoseDatePickerModal: View {
             VStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(title)
-                        .font(.system(size: 12.5, weight: .medium))
+                        .font(.system(size: 15.5, weight: .medium))
                         .foregroundStyle(.white.opacity(0.95))
                     Text(draftDate.formatted(.dateTime.year().month().day().weekday()))
-                        .font(.system(size: 22))
+                        .font(.system(size: 25))
                         .foregroundStyle(.white)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1580,7 +1580,7 @@ struct RoseDatePickerModal: View {
                 HStack(spacing: 10) {
                     Spacer()
                     Button(l10n.text("取消", "Cancel"), action: onDismiss)
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 24)
                         .frame(minHeight: 44)
@@ -1590,7 +1590,7 @@ struct RoseDatePickerModal: View {
                         selection = draftDate
                         onDismiss()
                     }
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 24)
                     .frame(minHeight: 44)
@@ -1644,24 +1644,24 @@ struct PriceMonitorDialog: View {
                             .fill(RBColor.amberSolid)
                             .frame(width: 40, height: 40)
                         Image(systemName: "bell.fill")
-                            .font(.system(size: 18, weight: .bold))
+                            .font(.system(size: 21, weight: .bold))
                             .foregroundStyle(.white)
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(l10n.text("商品價格追蹤（百佳・惠康）", "Price Watch (PARKnSHOP & Wellcome)"))
-                            .font(.system(size: 16.5, weight: .bold))
+                            .font(.system(size: 19.5, weight: .bold))
                             .foregroundStyle(RBColor.warmIvoryText)
                             .lineLimit(1)
                             .minimumScaleFactor(0.82)
                         Text(l10n.text("自動追蹤百佳及惠康特價優惠與目標提醒價", "Auto-track Wellcome & PARKnSHOP deals & target prices"))
-                            .font(.system(size: 12))
+                            .font(.system(size: 15))
                             .foregroundStyle(RBColor.warmSandSubtext)
                             .lineLimit(1)
                     }
                     Spacer()
                     Button(action: onDismiss) {
                         Image(systemName: "xmark")
-                            .font(.system(size: 14, weight: .bold))
+                            .font(.system(size: 17, weight: .bold))
                             .foregroundStyle(.white)
                             .frame(width: 34, height: 34)
                             .background(RBColor.closeCancelButtonBg, in: Circle())
@@ -1701,7 +1701,7 @@ struct PriceMonitorDialog: View {
                 HStack {
                     Spacer()
                     Button(l10n.text("關閉", "Close"), action: onDismiss)
-                        .font(.system(size: 14.5, weight: .bold))
+                        .font(.system(size: 17.5, weight: .bold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 28)
                         .frame(minHeight: 46)
@@ -1739,10 +1739,10 @@ struct PriceMonitorDialog: View {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(l10n.text("背景特價通知", "Background Deal Alerts"))
-                            .font(.system(size: 14.5, weight: .bold))
+                            .font(.system(size: 17.5, weight: .bold))
                             .foregroundStyle(RBColor.warmIvoryText)
                         Text(l10n.text("每 6 小時自動檢查並於特價／跌破目標價時發通知", "Auto-check every 6 hrs and notify on promos or price drops"))
-                            .font(.system(size: 11.5))
+                            .font(.system(size: 14.5))
                             .foregroundStyle(RBColor.warmSandSubtext)
                     }
                     Toggle("", isOn: $backgroundEnabled)
@@ -1752,7 +1752,7 @@ struct PriceMonitorDialog: View {
 
                 HStack {
                     Text(l10n.text("上次檢查：\(lastCheckedLabel)", "Last check: \(lastCheckedLabel)"))
-                        .font(.system(size: 11.5))
+                        .font(.system(size: 14.5))
                         .foregroundStyle(RBColor.warmSandSubtext)
                         .monospacedDigit()
                     Spacer()
@@ -1775,7 +1775,7 @@ struct PriceMonitorDialog: View {
                                 Label(l10n.text("立即檢查所有特價", "Check Deals Now"), systemImage: "arrow.clockwise")
                             }
                         }
-                        .font(.system(size: 12.5, weight: .bold))
+                        .font(.system(size: 15.5, weight: .bold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 14)
                         .frame(minHeight: 40)
@@ -1791,7 +1791,7 @@ struct PriceMonitorDialog: View {
             HStack(spacing: 8) {
                 HStack(spacing: 6) {
                     TextField(l10n.text("輸入商品名或掃條碼", "Item name or scan"), text: $keywordInput)
-                        .font(.system(size: 13))
+                        .font(.system(size: 16))
                         .lineLimit(1)
                         .submitLabel(.search)
                         .onSubmit {
@@ -1801,7 +1801,7 @@ struct PriceMonitorDialog: View {
                         showBarcodeSheet = true
                     } label: {
                         Image(systemName: "barcode.viewfinder")
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.system(size: 18, weight: .semibold))
                             .foregroundStyle(.white)
                             .frame(width: 32, height: 32)
                             .background(RBColor.oceanBlueSolid, in: Circle())
@@ -1814,7 +1814,7 @@ struct PriceMonitorDialog: View {
 
                 TextField(l10n.text("目標價 HK$", "Target HK$"), text: $targetPriceInput)
                     .keyboardType(.decimalPad)
-                    .font(.system(size: 13))
+                    .font(.system(size: 16))
                     .lineLimit(1)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 13)
@@ -1834,7 +1834,7 @@ struct PriceMonitorDialog: View {
                         Label(l10n.text("加入追蹤", "Add to Price Watch"), systemImage: "plus")
                     }
                 }
-                .font(.system(size: 14.5, weight: .bold))
+                .font(.system(size: 17.5, weight: .bold))
                 .foregroundStyle(RBColor.warmIvoryText)
                 .frame(maxWidth: .infinity, minHeight: 46)
                 .background(Color(hex: 0x9BE8FA), in: Capsule())
@@ -1843,7 +1843,7 @@ struct PriceMonitorDialog: View {
 
             if let statusBanner {
                 Text(statusBanner)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(RBColor.emeraldSolid)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(10)
@@ -1877,16 +1877,16 @@ struct PriceMonitorDialog: View {
             if vm.priceWatches.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "bell.badge")
-                        .font(.system(size: 26))
+                        .font(.system(size: 29))
                         .foregroundStyle(RBColor.stampApricot)
                     Text(l10n.text("尚未設定價格追蹤商品", "No Tracked Products Yet"))
-                        .font(.system(size: 14.5, weight: .bold))
+                        .font(.system(size: 17.5, weight: .bold))
                         .foregroundStyle(RBColor.warmIvoryText)
                     Text(l10n.text(
                         "輸入商品名（例如：可口可樂、鮮奶、出前一丁）或掃描條碼加入追蹤，追蹤後可選擇即時比價或加入購物清單！",
                         "Search or scan a product (e.g. Coca-Cola, Milk, Noodles) to track Wellcome & PARKnSHOP prices, then compare or add to your list."
                     ))
-                        .font(.system(size: 12))
+                        .font(.system(size: 15))
                         .foregroundStyle(RBColor.warmSandSubtext)
                         .multilineTextAlignment(.center)
                 }
@@ -1911,23 +1911,23 @@ struct PriceMonitorDialog: View {
             HStack(alignment: .top, spacing: 8) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(watch.productName)
-                        .font(.system(size: 15.5, weight: .bold))
+                        .font(.system(size: 18.5, weight: .bold))
                         .foregroundStyle(RBColor.warmIvoryText)
                         .fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 4) {
                         Text(l10n.text("搜尋詞：\(watch.searchKeyword)", "Keyword: \(watch.searchKeyword)"))
-                            .font(.system(size: 12))
+                            .font(.system(size: 15))
                             .foregroundStyle(RBColor.warmSandSubtext)
                         if let target = watch.targetPrice {
                             Text(l10n.text("· 目標 HK$\(String(format: "%.1f", target))", "· Target HK$\(String(format: "%.1f", target))"))
-                                .font(.system(size: 12, weight: .semibold))
+                                .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(RBColor.oceanBlueSolid)
                         }
                     }
                 }
                 Spacer(minLength: 4)
                 Text(watch.hasActivePromo ? l10n.text("特價優惠", "On Sale") : l10n.text("監控中", "Watching"))
-                    .font(.system(size: 11.5, weight: .bold))
+                    .font(.system(size: 14.5, weight: .bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
@@ -1938,10 +1938,10 @@ struct PriceMonitorDialog: View {
             if let promoSummary {
                 HStack(spacing: 6) {
                     Image(systemName: "tag")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(RBColor.burntTerracotta)
                     Text(promoSummary)
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(RBColor.burntTerracotta)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -1972,7 +1972,7 @@ struct PriceMonitorDialog: View {
             HStack {
                 Spacer()
                 Text(checkedLabel)
-                    .font(.system(size: 11.5))
+                    .font(.system(size: 14.5))
                     .foregroundStyle(RBColor.warmSandSubtext)
                     .monospacedDigit()
             }
@@ -1985,7 +1985,7 @@ struct PriceMonitorDialog: View {
                     }
                 } label: {
                     Label(l10n.text("即時比價", "Compare"), systemImage: "storefront")
-                        .font(.system(size: 13.5, weight: .bold))
+                        .font(.system(size: 16.5, weight: .bold))
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity, minHeight: 42)
                         .background(RBColor.oceanBlueSolid, in: Capsule())
@@ -2006,7 +2006,7 @@ struct PriceMonitorDialog: View {
                     )
                 } label: {
                     Label(l10n.text("加入清單", "Add to List"), systemImage: "plus")
-                        .font(.system(size: 13.5, weight: .bold))
+                        .font(.system(size: 16.5, weight: .bold))
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity, minHeight: 42)
                         .background(RBColor.emeraldSolid, in: Capsule())
@@ -2022,7 +2022,7 @@ struct PriceMonitorDialog: View {
                     editTargetPrice = watch.targetPrice.map { String(format: "%.1f", $0).replacingOccurrences(of: ".0", with: "") } ?? ""
                 } label: {
                     Label(l10n.text("修改名稱", "Edit Name"), systemImage: "pencil")
-                        .font(.system(size: 13, weight: .bold))
+                        .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(RBColor.oceanBlueSolid)
                         .frame(maxWidth: .infinity, minHeight: 40)
                         .background(Color(hex: 0xEEF6FF), in: Capsule())
@@ -2033,7 +2033,7 @@ struct PriceMonitorDialog: View {
                     vm.deletePriceWatch(id: watch.id)
                 } label: {
                     Label(l10n.text("移除", "Remove"), systemImage: "trash")
-                        .font(.system(size: 13, weight: .bold))
+                        .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(Color(hex: 0xE11D48))
                         .padding(.horizontal, 18)
                         .frame(minHeight: 40)
@@ -2064,15 +2064,15 @@ struct PriceMonitorDialog: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 5) {
                 Circle().fill(dotColor).frame(width: 7, height: 7)
-                Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(RBColor.warmIvoryText)
+                Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(RBColor.warmIvoryText)
             }
             Text(price.map { formatPrice($0) } ?? "--")
-                .font(.system(size: 16, weight: .bold))
+                .font(.system(size: 19, weight: .bold))
                 .foregroundStyle(RBColor.burntTerracotta)
                 .monospacedDigit()
             if let offerText, !offerText.isEmpty {
                 Text(offerText)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(RBColor.amberSolid)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -2098,15 +2098,15 @@ struct PriceMonitorDialog: View {
 
             VStack(alignment: .leading, spacing: 14) {
                 Text(l10n.text("修改追蹤商品", "Edit Tracked Product"))
-                    .font(.system(size: 17, weight: .bold))
+                    .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(RBColor.warmIvoryText)
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text(l10n.text("顯示名稱", "Product Name"))
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(RBColor.warmSandSubtext)
                     TextField(l10n.text("商品名稱", "Product name"), text: $editProductName)
-                        .font(.system(size: 14))
+                        .font(.system(size: 17))
                         .padding(10)
                         .background(.white, in: RoundedRectangle(cornerRadius: 12))
                         .overlay(RoundedRectangle(cornerRadius: 12).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
@@ -2114,10 +2114,10 @@ struct PriceMonitorDialog: View {
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text(l10n.text("搜尋關鍵字", "Search Keyword"))
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(RBColor.warmSandSubtext)
                     TextField(l10n.text("關鍵字", "Keyword"), text: $editKeyword)
-                        .font(.system(size: 14))
+                        .font(.system(size: 17))
                         .padding(10)
                         .background(.white, in: RoundedRectangle(cornerRadius: 12))
                         .overlay(RoundedRectangle(cornerRadius: 12).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
@@ -2125,11 +2125,11 @@ struct PriceMonitorDialog: View {
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text(l10n.text("目標提醒價 (HK$，可選)", "Target Price (HK$, optional)"))
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(RBColor.warmSandSubtext)
                     TextField("HK$", text: $editTargetPrice)
                         .keyboardType(.decimalPad)
-                        .font(.system(size: 14))
+                        .font(.system(size: 17))
                         .padding(10)
                         .background(.white, in: RoundedRectangle(cornerRadius: 12))
                         .overlay(RoundedRectangle(cornerRadius: 12).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
@@ -2140,7 +2140,7 @@ struct PriceMonitorDialog: View {
                     Button(l10n.text("取消", "Cancel")) {
                         editingWatch = nil
                     }
-                    .font(.system(size: 14, weight: .bold))
+                    .font(.system(size: 17, weight: .bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 18)
                     .frame(minHeight: 42)
@@ -2157,7 +2157,7 @@ struct PriceMonitorDialog: View {
                         }
                         editingWatch = nil
                     }
-                    .font(.system(size: 14, weight: .bold))
+                    .font(.system(size: 17, weight: .bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 22)
                     .frame(minHeight: 42)
@@ -2232,18 +2232,18 @@ struct SharedListsDialog: View {
                 HStack(alignment: .center, spacing: 12) {
                     ZStack {
                         Circle()
-                            .fill(RBColor.oceanBlueSolid)
+                            .fill(RBColor.coralCTA)
                             .frame(width: 46, height: 46)
                         Image(systemName: "person.2")
-                            .font(.system(size: 19, weight: .bold))
+                            .font(.system(size: 22, weight: .bold))
                             .foregroundStyle(.white)
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         Text(l10n.text("多人共同協作", "Real-Time Collaboration"))
-                            .font(.system(size: 20, weight: .bold))
+                            .font(.system(size: 23, weight: .bold))
                             .foregroundStyle(RBColor.warmIvoryText)
                         Text(l10n.text("與家人朋友即時同步更新清單與已購狀態", "Sync lists & purchased status in real time with family"))
-                            .font(.system(size: 13))
+                            .font(.system(size: 16))
                             .foregroundStyle(RBColor.warmSandSubtext)
                             .lineSpacing(2)
                             .fixedSize(horizontal: false, vertical: true)
@@ -2251,7 +2251,7 @@ struct SharedListsDialog: View {
                     Spacer(minLength: 4)
                     Button(action: onDismiss) {
                         Image(systemName: "xmark")
-                            .font(.system(size: 14, weight: .bold))
+                            .font(.system(size: 17, weight: .bold))
                             .foregroundStyle(.white)
                             .frame(width: 38, height: 38)
                             .background(RBColor.closeCancelButtonBg, in: Circle())
@@ -2267,7 +2267,7 @@ struct SharedListsDialog: View {
                     VStack(alignment: .leading, spacing: 14) {
                         if let statusMessage {
                             Text(statusMessage)
-                                .font(.system(size: 13.5, weight: .semibold))
+                                .font(.system(size: 16.5, weight: .semibold))
                                 .foregroundStyle(isError ? RBColor.crimsonSolid : Color(hex: 0x15803D))
                                 .lineSpacing(3)
                                 .padding(.horizontal, 14)
@@ -2290,21 +2290,21 @@ struct SharedListsDialog: View {
                                 let rawActiveName = vm.activeList?.name ?? "日常購物"
                                 let displayActiveName = (l10n.language == .en && (rawActiveName == "日常購物" || rawActiveName == "日常買餸清單")) ? "Daily Groceries" : rawActiveName
                                 Text(displayActiveName)
-                                    .font(.system(size: 18, weight: .bold))
+                                    .font(.system(size: 21, weight: .bold))
                                     .foregroundStyle(RBColor.warmIvoryText)
                                 Spacer()
                                 if let shared = activeSharedMatch {
                                     let rawMembers = vm.sharedMembers[shared.id ?? ""] ?? []
                                     let memberCount = max(1, max(rawMembers.count, shared.memberUids.count))
                                     Text(l10n.text("協作中 (\(memberCount) 人)", "Shared (\(memberCount))"))
-                                        .font(.system(size: 12.5, weight: .bold))
+                                        .font(.system(size: 15.5, weight: .bold))
                                         .foregroundStyle(.white)
                                         .padding(.horizontal, 14)
                                         .padding(.vertical, 6)
                                         .background(Color(hex: 0x1D8FE1), in: Capsule())
                                 } else {
                                     Text(l10n.text("個人清單", "Personal"))
-                                        .font(.system(size: 12.5, weight: .bold))
+                                        .font(.system(size: 15.5, weight: .bold))
                                         .foregroundStyle(.white)
                                         .padding(.horizontal, 13)
                                         .padding(.vertical, 6)
@@ -2329,11 +2329,11 @@ struct SharedListsDialog: View {
                                 // Inner Invite Code Box
                                 VStack(alignment: .leading, spacing: 12) {
                                     Text(l10n.text("協作邀請碼", "Invite Code"))
-                                        .font(.system(size: 13.5, weight: .medium))
+                                        .font(.system(size: 16.5, weight: .medium))
                                         .foregroundStyle(RBColor.warmSandSubtext)
 
                                     Text(shared.inviteCode)
-                                        .font(.system(size: 26, weight: .bold, design: .monospaced))
+                                        .font(.system(size: 29, weight: .bold, design: .monospaced))
                                         .kerning(3.0)
                                         .foregroundStyle(Color(hex: 0x1D8FE1))
                                         .textSelection(.enabled)
@@ -2347,7 +2347,7 @@ struct SharedListsDialog: View {
                                                 copiedCode == shared.inviteCode ? l10n.text("已複製", "Copied") : l10n.text("複製邀請碼", "Copy Code"),
                                                 systemImage: copiedCode == shared.inviteCode ? "checkmark" : "doc.on.doc"
                                             )
-                                            .font(.system(size: 13.5, weight: .bold))
+                                            .font(.system(size: 16.5, weight: .bold))
                                             .lineLimit(1)
                                             .minimumScaleFactor(0.85)
                                             .foregroundStyle(.white)
@@ -2361,7 +2361,7 @@ struct SharedListsDialog: View {
                                             "Join my shared shopping list “\(shared.name)” in RememberBuy!\nOpen the app and enter invite code: \(shared.inviteCode)"
                                         )) {
                                             Label(l10n.text("傳送邀請", "Send Invite"), systemImage: "square.and.arrow.up")
-                                                .font(.system(size: 13.5, weight: .bold))
+                                                .font(.system(size: 16.5, weight: .bold))
                                                 .lineLimit(1)
                                                 .minimumScaleFactor(0.85)
                                                 .foregroundStyle(.white)
@@ -2390,7 +2390,7 @@ struct SharedListsDialog: View {
                                         }
                                     } label: {
                                         Label(l10n.text("重設邀請碼", "Reset Invite Code"), systemImage: "arrow.triangle.2.circlepath")
-                                            .font(.system(size: 14.5, weight: .bold))
+                                            .font(.system(size: 17.5, weight: .bold))
                                             .foregroundStyle(Color(hex: 0x0F172A))
                                             .frame(maxWidth: .infinity, minHeight: 46)
                                             .background(Color(hex: 0x00D2F2), in: Capsule())
@@ -2405,7 +2405,7 @@ struct SharedListsDialog: View {
                                 // Members List
                                 VStack(alignment: .leading, spacing: 8) {
                                     Text(l10n.text("協作成員 (\(displayMembers.count)/20)", "Members (\(displayMembers.count)/20)"))
-                                        .font(.system(size: 15, weight: .bold))
+                                        .font(.system(size: 18, weight: .bold))
                                         .foregroundStyle(RBColor.warmIvoryText)
 
                                     ForEach(displayMembers) { member in
@@ -2413,17 +2413,17 @@ struct SharedListsDialog: View {
                                         let isOwner = member.role == "owner"
                                         HStack(spacing: 10) {
                                             Text(String(member.displayName.prefix(1)).uppercased())
-                                                .font(.system(size: 14.5, weight: .bold))
+                                                .font(.system(size: 17.5, weight: .bold))
                                                 .foregroundStyle(.white)
                                                 .frame(width: 36, height: 36)
                                                 .background(isOwner ? Color(hex: 0x8347F2) : Color(hex: 0x1D8FE1), in: Circle())
                                             Text(isMe ? l10n.text("\(member.displayName) (我)", "\(member.displayName) (Me)") : member.displayName)
-                                                .font(.system(size: 15, weight: .medium))
+                                                .font(.system(size: 18, weight: .medium))
                                                 .foregroundStyle(RBColor.warmIvoryText)
                                                 .lineLimit(1)
                                             Spacer(minLength: 6)
                                             Text(isOwner ? l10n.text("建立者", "Owner") : l10n.text("協作者", "Editor"))
-                                                .font(.system(size: 12, weight: .bold))
+                                                .font(.system(size: 15, weight: .bold))
                                                 .foregroundStyle(isOwner ? Color(hex: 0x8347F2) : Color(hex: 0x1D8FE1))
                                                 .padding(.horizontal, 10)
                                                 .padding(.vertical, 4)
@@ -2440,7 +2440,7 @@ struct SharedListsDialog: View {
                                     confirmAction = .convert
                                 } label: {
                                     Label(l10n.text("改為單人操作清單", "Switch to Personal List"), systemImage: "person.badge.minus")
-                                        .font(.system(size: 15, weight: .bold))
+                                        .font(.system(size: 18, weight: .bold))
                                         .foregroundStyle(.white)
                                         .padding(.horizontal, 16)
                                         .frame(maxWidth: .infinity, minHeight: 50)
@@ -2529,7 +2529,7 @@ struct SharedListsDialog: View {
                                         confirmAction = .copyOnly
                                     } label: {
                                         Label(l10n.text("只複製為單人清單（保留協作）", "Copy to Personal List (keep sharing)"), systemImage: "doc.on.doc")
-                                            .font(.system(size: 14, weight: .bold))
+                                            .font(.system(size: 17, weight: .bold))
                                             .foregroundStyle(.white)
                                             .padding(.horizontal, 16)
                                             .frame(maxWidth: .infinity, minHeight: 48)
@@ -2543,7 +2543,7 @@ struct SharedListsDialog: View {
                                         confirmAction = .leave
                                     } label: {
                                         Label(l10n.text("退出此協作清單", "Leave Shared List"), systemImage: "rectangle.portrait.and.arrow.right")
-                                            .font(.system(size: 14, weight: .bold))
+                                            .font(.system(size: 17, weight: .bold))
                                             .foregroundStyle(.white)
                                             .frame(maxWidth: .infinity, minHeight: 48)
                                             .background(RBColor.crimsonSolid, in: Capsule())
@@ -2555,7 +2555,7 @@ struct SharedListsDialog: View {
                                     "目前為個人專屬清單，可一鍵升級為即時協作清單並取得邀請碼，清單內現有商品將完整保留同步。",
                                     "Currently a personal list. Upgrade with one tap to get an invite code while keeping all existing items synced."
                                 ))
-                                .font(.system(size: 13.5))
+                                .font(.system(size: 16.5))
                                 .foregroundStyle(RBColor.warmSandSubtext)
                                 .lineSpacing(3.5)
 
@@ -2578,12 +2578,12 @@ struct SharedListsDialog: View {
                                 } label: {
                                     HStack(spacing: 8) {
                                         Image(systemName: "person.2")
-                                            .font(.system(size: 15, weight: .semibold))
+                                            .font(.system(size: 18, weight: .semibold))
                                         Text(l10n.text("將此清單升級為多人即時協作", "Upgrade to Shared List"))
                                             .lineLimit(1)
                                             .minimumScaleFactor(0.75)
                                     }
-                                    .font(.system(size: 15, weight: .bold))
+                                    .font(.system(size: 18, weight: .bold))
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 16)
                                     .padding(.vertical, 13)
@@ -2603,14 +2603,14 @@ struct SharedListsDialog: View {
                         // Card 2: Join by Invite Code
                         VStack(alignment: .leading, spacing: 12) {
                             Text(l10n.text("輸入邀請碼加入清單", "Join List via Invite Code"))
-                                .font(.system(size: 15.5, weight: .bold))
+                                .font(.system(size: 18.5, weight: .bold))
                                 .foregroundStyle(RBColor.warmIvoryText)
 
                             HStack(alignment: .center, spacing: 10) {
                                 TextField(l10n.text("輸入 6-12 位英數字邀請碼", "Enter 6-12 char invite code"), text: $inviteInput, axis: .vertical)
                                     .textInputAutocapitalization(.characters)
                                     .autocorrectionDisabled()
-                                    .font(.system(size: 14))
+                                    .font(.system(size: 17))
                                     .lineLimit(1...2)
                                     .padding(.horizontal, 14)
                                     .padding(.vertical, 14)
@@ -2637,7 +2637,7 @@ struct SharedListsDialog: View {
                                         isWorking = false
                                     }
                                 }
-                                .font(.system(size: 14.5, weight: .bold))
+                                .font(.system(size: 17.5, weight: .bold))
                                 .lineLimit(1)
                                 .foregroundStyle(canJoin ? .white : Color(hex: 0x8B94A1))
                                 .padding(.horizontal, 18)
@@ -2654,12 +2654,12 @@ struct SharedListsDialog: View {
                         // Card 3: Create New Shared List
                         VStack(alignment: .leading, spacing: 12) {
                             Text(l10n.text("或直接建立新協作清單", "Or Create New Shared List"))
-                                .font(.system(size: 15.5, weight: .bold))
+                                .font(.system(size: 18.5, weight: .bold))
                                 .foregroundStyle(RBColor.warmIvoryText)
 
                             HStack(alignment: .center, spacing: 10) {
                                 TextField(l10n.text("例如：家庭每週採購清單", "e.g. Family Weekly Groceries"), text: $newSharedName, axis: .vertical)
-                                    .font(.system(size: 14))
+                                    .font(.system(size: 17))
                                     .lineLimit(1...2)
                                     .padding(.horizontal, 14)
                                     .padding(.vertical, 14)
@@ -2687,7 +2687,7 @@ struct SharedListsDialog: View {
                                     }
                                 } label: {
                                     Label(l10n.text("建立", "Create"), systemImage: "plus")
-                                        .font(.system(size: 15, weight: .bold))
+                                        .font(.system(size: 18, weight: .bold))
                                         .lineLimit(1)
                                         .foregroundStyle(.white)
                                         .padding(.horizontal, 22)
@@ -2707,16 +2707,16 @@ struct SharedListsDialog: View {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack(spacing: 10) {
                                 Image(systemName: vm.isSignedIn ? "person.crop.circle.badge.checkmark" : "person.crop.circle")
-                                    .font(.system(size: 22))
+                                    .font(.system(size: 25))
                                     .foregroundStyle(vm.isSignedIn ? RBColor.emeraldSolid : RBColor.oceanBlueSolid)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(vm.isSignedIn
                                         ? l10n.text("已登入 Google 雲端帳號", "Google Cloud Account Signed In")
                                         : l10n.text("目前為本機訪客模式", "Local Guest Mode"))
-                                        .font(.system(size: 13.5, weight: .bold))
+                                        .font(.system(size: 16.5, weight: .bold))
                                         .foregroundStyle(RBColor.warmIvoryText)
                                     Text(vm.isSignedIn ? vm.currentUserEmail : l10n.text("登入 Google 可跨裝置同步多人清單", "Sign in with Google to sync across devices"))
-                                        .font(.system(size: 11.5))
+                                        .font(.system(size: 14.5))
                                         .foregroundStyle(RBColor.warmSandSubtext)
                                 }
                                 Spacer()
@@ -2726,7 +2726,7 @@ struct SharedListsDialog: View {
                                         statusMessage = l10n.text("已切換回本機訪客模式", "Switched to local guest mode")
                                         isError = false
                                     }
-                                    .font(.system(size: 12, weight: .bold))
+                                    .font(.system(size: 15, weight: .bold))
                                     .foregroundStyle(RBColor.warmIvoryText)
                                     .padding(.horizontal, 12)
                                     .padding(.vertical, 6)
@@ -2737,7 +2737,7 @@ struct SharedListsDialog: View {
                                         showClientIDSetup.toggle()
                                     } label: {
                                         Image(systemName: "gearshape.fill")
-                                            .font(.system(size: 13))
+                                            .font(.system(size: 16))
                                             .foregroundStyle(RBColor.warmSandSubtext)
                                             .frame(width: 30, height: 30)
                                             .background(RBColor.darkButtonNeutral, in: Circle())
@@ -2748,7 +2748,7 @@ struct SharedListsDialog: View {
                             if vm.isSignedIn {
                                 HStack(spacing: 8) {
                                     Image(systemName: vm.privateSyncState == .failed ? "exclamationmark.triangle.fill" : (vm.privateSyncState == .success ? "checkmark.circle.fill" : (vm.privateSyncState == .syncing ? "arrow.triangle.2.circlepath" : "clock")))
-                                        .font(.system(size: 13, weight: .bold))
+                                        .font(.system(size: 16, weight: .bold))
                                         .foregroundStyle(vm.privateSyncState == .failed ? RBColor.crimsonSolid : (vm.privateSyncState == .success ? RBColor.emeraldSolid : RBColor.oceanBlueSolid))
                                     Text(
                                         vm.privateSyncState == .failed ? l10n.text("私人清單同步失敗", "Private list sync failed") :
@@ -2757,14 +2757,14 @@ struct SharedListsDialog: View {
                                         vm.privateSyncState == .success ? l10n.text("私人清單已同步", "Private lists synced") :
                                         l10n.text("私人清單未同步", "Private lists not synced yet")
                                     )
-                                    .font(.system(size: 12, weight: .semibold))
+                                    .font(.system(size: 15, weight: .semibold))
                                     .foregroundStyle(RBColor.warmIvoryText)
                                     Spacer()
                                     Button {
                                         Task { await vm.resyncPrivateData() }
                                     } label: {
                                         Text(l10n.text("重新同步", "Resync"))
-                                            .font(.system(size: 12, weight: .bold))
+                                            .font(.system(size: 15, weight: .bold))
                                             .foregroundStyle(.white)
                                             .padding(.horizontal, 12)
                                             .padding(.vertical, 6)
@@ -2776,14 +2776,14 @@ struct SharedListsDialog: View {
 
                                 if let message = vm.privateSyncMessage {
                                     Text(message)
-                                        .font(.system(size: 11.5))
+                                        .font(.system(size: 14.5))
                                         .foregroundStyle(RBColor.crimsonSolid)
                                         .textSelection(.enabled)
                                 }
 
                                 if let lastSync = vm.lastPrivateSyncAt {
                                     Text(l10n.text("上次私人清單同步：\(lastSync.formatted(.dateTime.year().month(.twoDigits).day(.twoDigits).hour().minute()))", "Last private sync: \(lastSync.formatted(.dateTime.year().month(.twoDigits).day(.twoDigits).hour().minute()))"))
-                                        .font(.system(size: 11))
+                                        .font(.system(size: 14))
                                         .foregroundStyle(RBColor.warmSandSubtext)
                                 }
                             }
@@ -2793,7 +2793,7 @@ struct SharedListsDialog: View {
                                     Task { await performGoogleSignIn() }
                                 } label: {
                                     Label(l10n.text("登入 Google 帳號以啟用跨裝置同步", "Sign in with Google for Cloud Sync"), systemImage: "g.circle.fill")
-                                        .font(.system(size: 13, weight: .bold))
+                                        .font(.system(size: 16, weight: .bold))
                                         .foregroundStyle(.white)
                                         .frame(maxWidth: .infinity, minHeight: 42)
                                         .background(RBColor.oceanBlueSolid, in: Capsule())
@@ -2806,20 +2806,20 @@ struct SharedListsDialog: View {
                                             "Google OAuth Client ID 設定（解決 Missing clientID）",
                                             "Google OAuth Client ID Setup"
                                         ))
-                                        .font(.system(size: 12, weight: .bold))
+                                        .font(.system(size: 15, weight: .bold))
                                         .foregroundStyle(RBColor.warmIvoryText)
 
                                         Text(l10n.text(
                                             "請貼上 Firebase Console → Authentication → Google 登入 → Web/iOS SDK 設定內的 Client ID（格式：xxxx.apps.googleusercontent.com），並確認 Info.plist 已加入對應 REVERSED_CLIENT_ID URL Scheme：",
                                             "Paste your iOS OAuth Client ID (xxxx.apps.googleusercontent.com) and ensure its REVERSED_CLIENT_ID URL scheme is registered in Info.plist:"
                                         ))
-                                        .font(.system(size: 11))
+                                        .font(.system(size: 14))
                                         .foregroundStyle(RBColor.warmSandSubtext)
 
                                         TextField("xxxx.apps.googleusercontent.com", text: $clientIDInput)
                                             .textInputAutocapitalization(.never)
                                             .autocorrectionDisabled()
-                                            .font(.system(size: 12, design: .monospaced))
+                                            .font(.system(size: 15, design: .monospaced))
                                             .padding(10)
                                             .background(.white, in: RoundedRectangle(cornerRadius: 10))
                                             .overlay(RoundedRectangle(cornerRadius: 10).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
@@ -2829,7 +2829,7 @@ struct SharedListsDialog: View {
                                             let rev = GoogleOAuthClientHelper.reversedClientID(from: trimmedCID)
                                             HStack(spacing: 6) {
                                                 Text("URL Scheme: \(rev)")
-                                                    .font(.system(size: 10.5, design: .monospaced))
+                                                    .font(.system(size: 13.5, design: .monospaced))
                                                     .foregroundStyle(RBColor.warmIvoryText)
                                                     .lineLimit(1)
                                                 Spacer()
@@ -2837,7 +2837,7 @@ struct SharedListsDialog: View {
                                                     UIPasteboard.general.string = rev
                                                     copiedScheme = true
                                                 }
-                                                .font(.system(size: 10.5, weight: .bold))
+                                                .font(.system(size: 13.5, weight: .bold))
                                                 .foregroundStyle(RBColor.oceanBlueSolid)
                                             }
                                             .padding(8)
@@ -2849,7 +2849,7 @@ struct SharedListsDialog: View {
                                             Task { await performGoogleSignIn() }
                                         } label: {
                                             Text(l10n.text("儲存 Client ID 並登入 Google", "Save Client ID & Sign In"))
-                                                .font(.system(size: 12.5, weight: .bold))
+                                                .font(.system(size: 15.5, weight: .bold))
                                                 .foregroundStyle(.white)
                                                 .frame(maxWidth: .infinity, minHeight: 38)
                                                 .background(RBColor.emeraldSolid, in: Capsule())
@@ -2870,12 +2870,12 @@ struct SharedListsDialog: View {
                         if !vm.sharedLists.isEmpty {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text(l10n.text("我的協作清單 (\(vm.sharedLists.count))", "My Shared Lists (\(vm.sharedLists.count))"))
-                                    .font(.system(size: 13.5, weight: .bold))
+                                    .font(.system(size: 16.5, weight: .bold))
                                     .foregroundStyle(RBColor.warmIvoryText)
 
                                 if let syncError = vm.sharedSyncError {
                                     Text(syncError)
-                                        .font(.system(size: 12))
+                                        .font(.system(size: 15))
                                         .foregroundStyle(RBColor.crimsonSolid)
                                         .textSelection(.enabled)
                                 }
@@ -2885,23 +2885,23 @@ struct SharedListsDialog: View {
                                         HStack {
                                             VStack(alignment: .leading, spacing: 2) {
                                                 Text(list.name)
-                                                    .font(.system(size: 15, weight: .bold))
+                                                    .font(.system(size: 18, weight: .bold))
                                                     .foregroundStyle(RBColor.warmIvoryText)
                                                 Text(l10n.text("發起人：\(list.ownerName) · \(list.memberUids.count) 位成員", "Owner: \(list.ownerName) · \(list.memberUids.count) members"))
-                                                    .font(.system(size: 12))
+                                                    .font(.system(size: 15))
                                                     .foregroundStyle(RBColor.warmSandSubtext)
                                             }
                                             Spacer()
                                             if let budget = list.budget {
                                                 Text(l10n.text("預算 HK$\(Int(budget))", "Budget HK$\(Int(budget))"))
-                                                    .font(.system(size: 11.5, weight: .bold))
+                                                    .font(.system(size: 14.5, weight: .bold))
                                                     .foregroundStyle(RBColor.oceanBlueSolid)
                                             }
                                         }
 
                                         HStack(spacing: 8) {
                                             Text(l10n.text("邀請碼：\(list.inviteCode)", "Code: \(list.inviteCode)"))
-                                                .font(.system(size: 16, weight: .bold, design: .monospaced))
+                                                .font(.system(size: 19, weight: .bold, design: .monospaced))
                                                 .foregroundStyle(RBColor.plumSolid)
                                                 .padding(.horizontal, 12)
                                                 .padding(.vertical, 7)
@@ -2915,7 +2915,7 @@ struct SharedListsDialog: View {
                                                     copiedCode == list.inviteCode ? l10n.text("已複製", "Copied") : l10n.text("複製", "Copy"),
                                                     systemImage: copiedCode == list.inviteCode ? "checkmark" : "doc.on.doc"
                                                 )
-                                                .font(.system(size: 12, weight: .bold))
+                                                .font(.system(size: 15, weight: .bold))
                                                 .foregroundStyle(.white)
                                                 .padding(.horizontal, 12)
                                                 .padding(.vertical, 6)
@@ -2935,7 +2935,7 @@ struct SharedListsDialog: View {
                                                     }
                                                 } label: {
                                                     Text(l10n.text("退出", "Leave"))
-                                                        .font(.system(size: 12, weight: .bold))
+                                                        .font(.system(size: 15, weight: .bold))
                                                         .foregroundStyle(RBColor.crimsonSolid)
                                                         .padding(.horizontal, 12)
                                                         .padding(.vertical, 6)
@@ -2957,7 +2957,7 @@ struct SharedListsDialog: View {
                 HStack {
                     Spacer()
                     Button(l10n.text("關閉", "Close"), action: onDismiss)
-                        .font(.system(size: 15.5, weight: .bold))
+                        .font(.system(size: 18.5, weight: .bold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 28)
                         .frame(minHeight: 46)
@@ -3089,7 +3089,7 @@ struct QuickPresetsDialog: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     Text(l10n.text("點選品項即可加入記住買", "Tap items to add to list"))
-                        .font(.system(size: 12.5))
+                        .font(.system(size: 15.5))
                         .foregroundStyle(RBColor.warmSandSubtext)
                     Spacer()
                     Button {
@@ -3097,9 +3097,9 @@ struct QuickPresetsDialog: View {
                     } label: {
                         HStack(spacing: 5) {
                             Image(systemName: "slider.horizontal.3")
-                                .font(.system(size: 12, weight: .bold))
+                                .font(.system(size: 15, weight: .bold))
                             Text(l10n.text("自訂快捷", "Edit Presets"))
-                                .font(.system(size: 13, weight: .bold))
+                                .font(.system(size: 16, weight: .bold))
                         }
                         .foregroundStyle(.white)
                         .padding(.horizontal, 14)
@@ -3110,7 +3110,7 @@ struct QuickPresetsDialog: View {
 
                 if let toastMessage {
                     Label(toastMessage, systemImage: "checkmark.circle.fill")
-                        .font(.system(size: 12.5, weight: .bold))
+                        .font(.system(size: 15.5, weight: .bold))
                         .foregroundStyle(RBColor.emeraldSolid)
                         .padding(10)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -3129,16 +3129,16 @@ struct QuickPresetsDialog: View {
                         } label: {
                             HStack(spacing: 5) {
                                 Text(preset.emoji ?? "🛒")
-                                    .font(.system(size: 15))
+                                    .font(.system(size: 18))
                                 Text(shownName)
-                                    .font(.system(size: 14, weight: .semibold))
+                                    .font(.system(size: 17, weight: .semibold))
                                 if let p = preset.defaultPrice {
                                     Text("$\(Int(p))")
-                                        .font(.system(size: 11, weight: .bold))
+                                        .font(.system(size: 14, weight: .bold))
                                         .opacity(0.88)
                                 }
                                 Image(systemName: "plus")
-                                    .font(.system(size: 12, weight: .bold))
+                                    .font(.system(size: 15, weight: .bold))
                             }
                             .foregroundStyle(.white)
                             .padding(.horizontal, 14)
@@ -3150,13 +3150,13 @@ struct QuickPresetsDialog: View {
 
                 if vm.quickPresets.isEmpty {
                     Text(l10n.text("目前沒有快捷品項，可點擊「自訂快捷」新增或恢復預設。", "No quick presets configured."))
-                        .font(.system(size: 12.5))
+                        .font(.system(size: 15.5))
                         .foregroundStyle(RBColor.warmSandSubtext)
                 }
             }
         } footerActions: {
             Text(l10n.text("共 \(vm.quickPresets.count) 個常備品項", "\(vm.quickPresets.count) presets"))
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(RBColor.warmSandSubtext)
         }
         .sheet(isPresented: $showManagePresets) {
@@ -3184,7 +3184,7 @@ struct ManagePresetsSheet: View {
         StandardNavDialog(title: l10n.text("自訂常備快捷物品", "Customize Quick Presets"), systemImage: "slider.horizontal.3", accentColor: RBColor.plumSolid, onDismiss: onDismiss) {
             VStack(alignment: .leading, spacing: 14) {
                 Text(l10n.text("點擊上方快捷可直接加入購物單。您可在下方編輯、刪除或新增您常買的物品。", "Tap a preset to add it to your list. Edit, delete or add your regular items below."))
-                    .font(.system(size: 12.5))
+                    .font(.system(size: 15.5))
                     .foregroundStyle(RBColor.warmSandSubtext)
 
                 HStack(spacing: 10) {
@@ -3193,9 +3193,9 @@ struct ManagePresetsSheet: View {
                     } label: {
                         HStack(spacing: 5) {
                             Image(systemName: "plus")
-                                .font(.system(size: 13, weight: .bold))
+                                .font(.system(size: 16, weight: .bold))
                             Text(l10n.text("新增快捷品項", "Add Preset"))
-                                .font(.system(size: 14, weight: .bold))
+                                .font(.system(size: 17, weight: .bold))
                         }
                         .foregroundStyle(.white)
                         .padding(.horizontal, 16)
@@ -3208,9 +3208,9 @@ struct ManagePresetsSheet: View {
                     } label: {
                         HStack(spacing: 5) {
                             Image(systemName: "arrow.counterclockwise")
-                                .font(.system(size: 13, weight: .bold))
+                                .font(.system(size: 16, weight: .bold))
                             Text(l10n.text("恢復預設快捷", "Reset to Default"))
-                                .font(.system(size: 14, weight: .bold))
+                                .font(.system(size: 17, weight: .bold))
                         }
                         .foregroundStyle(.white)
                         .padding(.horizontal, 16)
@@ -3221,7 +3221,7 @@ struct ManagePresetsSheet: View {
 
                 if vm.quickPresets.isEmpty {
                     Text(l10n.text("目前沒有快捷品項，可點擊上方按鈕新增或恢復預設。", "No quick presets configured."))
-                        .font(.system(size: 12.5))
+                        .font(.system(size: 15.5))
                         .foregroundStyle(RBColor.warmSandSubtext)
                         .padding(.vertical, 8)
                 } else {
@@ -3257,7 +3257,7 @@ struct ManagePresetsSheet: View {
         let colors = CategoryPalette.colors(for: preset.category)
         return HStack(spacing: 12) {
             Text(preset.emoji ?? "🛒")
-                .font(.system(size: 21))
+                .font(.system(size: 24))
                 .frame(width: 48, height: 48)
                 .background(.white, in: RoundedRectangle(cornerRadius: 12))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(RBColor.darkWarmBorder, lineWidth: 1))
@@ -3265,13 +3265,13 @@ struct ManagePresetsSheet: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Text(displayPresetName(preset.name))
-                        .font(.system(size: 16, weight: .bold))
+                        .font(.system(size: 19, weight: .bold))
                         .foregroundStyle(RBColor.warmIvoryText)
                     HStack(spacing: 3) {
                         Image(systemName: colors.sfSymbol)
-                            .font(.system(size: 9, weight: .bold))
+                            .font(.system(size: 12, weight: .bold))
                         Text(l10n.category(preset.category))
-                            .font(.system(size: 11, weight: .bold))
+                            .font(.system(size: 14, weight: .bold))
                     }
                     .foregroundStyle(.white)
                     .padding(.horizontal, 8)
@@ -3279,7 +3279,7 @@ struct ManagePresetsSheet: View {
                     .background(colors.accent, in: Capsule())
                 }
                 Text(presetDetailText(preset))
-                    .font(.system(size: 12.5))
+                    .font(.system(size: 15.5))
                     .foregroundStyle(RBColor.warmSandSubtext)
             }
 
@@ -3289,7 +3289,7 @@ struct ManagePresetsSheet: View {
                 editingPreset = preset
             } label: {
                 Image(systemName: "pencil")
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(.white)
                     .frame(width: 40, height: 40)
                     .background(RBColor.oceanBlueSolid, in: Circle())
@@ -3298,7 +3298,7 @@ struct ManagePresetsSheet: View {
                 vm.deletePreset(id: preset.id)
             } label: {
                 Image(systemName: "trash")
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(.white)
                     .frame(width: 40, height: 40)
                     .background(RBColor.crimsonSolid, in: Circle())
@@ -3350,7 +3350,7 @@ struct PresetEditSheet: View {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(l10n.text("選擇圖示", "Choose Icon"))
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(RBColor.warmSandSubtext)
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
@@ -3359,7 +3359,7 @@ struct PresetEditSheet: View {
                                     emoji = e
                                 } label: {
                                     Text(e)
-                                        .font(.system(size: 20))
+                                        .font(.system(size: 23))
                                         .frame(width: 46, height: 46)
                                         .background(emoji == e ? RBColor.oceanBlueSolid : RBColor.oceanBlueSolid.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
                                         .overlay(RoundedRectangle(cornerRadius: 12).stroke(emoji == e ? RBColor.warmIvoryText : Color.clear, lineWidth: 2))
@@ -3371,20 +3371,20 @@ struct PresetEditSheet: View {
 
                 VStack(alignment: .leading, spacing: 8) {
                     TextField(l10n.text("商品名稱", "Item Name"), text: $name)
-                        .font(.system(size: 15))
+                        .font(.system(size: 18))
                         .padding(12)
                         .background(.white, in: RoundedRectangle(cornerRadius: 12))
                         .overlay(RoundedRectangle(cornerRadius: 12).stroke(showNameError ? RBColor.crimsonSolid : RBColor.inputLightGrayBorder, lineWidth: 1))
                     if showNameError {
                         Text(l10n.text("商品名稱不能為空", "Item name cannot be empty"))
-                            .font(.system(size: 12))
+                            .font(.system(size: 15))
                             .foregroundStyle(RBColor.crimsonSolid)
                     }
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
                     Text(l10n.text("分類標籤", "Category"))
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(RBColor.warmSandSubtext)
                     Picker(l10n.text("分類標籤", "Category"), selection: $category) {
                         ForEach(cats, id: \.self) { Text(l10n.category($0)).tag($0) }
@@ -3398,7 +3398,7 @@ struct PresetEditSheet: View {
 
                 VStack(alignment: .leading, spacing: 8) {
                     Text(l10n.text("預設單位", "Default Unit"))
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(RBColor.warmSandSubtext)
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
@@ -3407,7 +3407,7 @@ struct PresetEditSheet: View {
                                     unit = u
                                 } label: {
                                     Text(u)
-                                        .font(.system(size: 14, weight: .semibold))
+                                        .font(.system(size: 17, weight: .semibold))
                                         .foregroundStyle(.white)
                                         .frame(width: 46, height: 46)
                                         .background(unit == u ? RBColor.coralCTA : RBColor.oceanBlueSolid, in: Circle())
@@ -3419,7 +3419,7 @@ struct PresetEditSheet: View {
 
                 TextField(l10n.text("預估單價 (HK$)", "Est. Price (HK$)"), text: $priceText)
                     .keyboardType(.decimalPad)
-                    .font(.system(size: 15))
+                    .font(.system(size: 18))
                     .padding(12)
                     .background(.white, in: RoundedRectangle(cornerRadius: 12))
                     .overlay(RoundedRectangle(cornerRadius: 12).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
@@ -3428,7 +3428,7 @@ struct PresetEditSheet: View {
             Button(l10n.text("儲存", "Save")) {
                 save()
             }
-            .font(.system(size: 15, weight: .bold))
+            .font(.system(size: 18, weight: .bold))
             .foregroundStyle(.white)
             .padding(.horizontal, 22)
             .frame(minHeight: 48)
@@ -3488,23 +3488,23 @@ struct BackupDialog: View {
                             .fill(RBColor.emeraldSolid)
                             .frame(width: 44, height: 44)
                         Image(systemName: "cloud.fill")
-                            .font(.system(size: 20, weight: .bold))
+                            .font(.system(size: 23, weight: .bold))
                             .foregroundStyle(.white)
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(l10n.text("資料備份與還原", "Backup & Restore"))
-                            .font(.system(size: 18, weight: .bold))
+                            .font(.system(size: 21, weight: .bold))
                             .foregroundStyle(RBColor.warmIvoryText)
                         Text(selectedTab == 0
                             ? l10n.text("手機本機離線儲存・支援檔案存取", "Local Offline Storage & File Transfer")
                             : l10n.text("Google 雲端硬碟同步・每週自動備份", "Google Drive Sync & Weekly Backup"))
-                            .font(.system(size: 12))
+                            .font(.system(size: 15))
                             .foregroundStyle(RBColor.warmSandSubtext)
                     }
                     Spacer()
                     Button(action: onDismiss) {
                         Image(systemName: "xmark")
-                            .font(.system(size: 14, weight: .bold))
+                            .font(.system(size: 17, weight: .bold))
                             .foregroundStyle(.white)
                             .frame(width: 34, height: 34)
                             .background(RBColor.closeCancelButtonBg, in: Circle())
@@ -3542,7 +3542,7 @@ struct BackupDialog: View {
 
                         if let statusBanner {
                             Text(statusBanner)
-                                .font(.system(size: 12.5, weight: .semibold))
+                                .font(.system(size: 15.5, weight: .semibold))
                                 .foregroundStyle(isErrorBanner ? RBColor.crimsonSolid : RBColor.emeraldSolid)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(12)
@@ -3558,7 +3558,7 @@ struct BackupDialog: View {
                 HStack {
                     Spacer()
                     Button(l10n.text("關閉", "Close"), action: onDismiss)
-                        .font(.system(size: 14.5, weight: .bold))
+                        .font(.system(size: 17.5, weight: .bold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 28)
                         .frame(minHeight: 46)
@@ -3625,7 +3625,7 @@ struct BackupDialog: View {
                 Image(systemName: icon)
                 Text(title)
             }
-            .font(.system(size: 13.5, weight: active ? .bold : .medium))
+            .font(.system(size: 16.5, weight: active ? .bold : .medium))
             .foregroundStyle(active ? RBColor.warmIvoryText : RBColor.warmSandSubtext)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 11)
@@ -3641,7 +3641,7 @@ struct BackupDialog: View {
         VStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 10) {
                 Label(l10n.text("上次本機備份狀態", "Last Local Backup"), systemImage: "clock.arrow.circlepath")
-                    .font(.system(size: 14.5, weight: .bold))
+                    .font(.system(size: 17.5, weight: .bold))
                     .foregroundStyle(RBColor.warmIvoryText)
 
                 HStack {
@@ -3649,7 +3649,7 @@ struct BackupDialog: View {
                     Spacer()
                     Text(lastLocalTime).monospacedDigit()
                 }
-                .font(.system(size: 13))
+                .font(.system(size: 16))
 
                 HStack {
                     Text(l10n.text("儲存位置：", "Storage:")).foregroundStyle(RBColor.warmSandSubtext)
@@ -3658,7 +3658,7 @@ struct BackupDialog: View {
                         .foregroundStyle(RBColor.emeraldSolid)
                         .fontWeight(.semibold)
                 }
-                .font(.system(size: 13))
+                .font(.system(size: 16))
 
                 HStack {
                     Text(l10n.text("資料量：", "Data Size:")).foregroundStyle(RBColor.warmSandSubtext)
@@ -3666,7 +3666,7 @@ struct BackupDialog: View {
                     Text(l10n.text("\(vm.backupLists.count) 個清單 / \(vm.backupItems.count) 個物品", "\(vm.backupLists.count) lists / \(vm.backupItems.count) items"))
                         .monospacedDigit()
                 }
-                .font(.system(size: 13))
+                .font(.system(size: 16))
             }
             .padding(14)
             .background(RBColor.darkCardElevated, in: RoundedRectangle(cornerRadius: 20))
@@ -3687,7 +3687,7 @@ struct BackupDialog: View {
                 }
             } label: {
                 Label(l10n.text("一鍵立即備份到手機", "Back Up to Phone Now"), systemImage: "bolt.fill")
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity, minHeight: 50)
                     .background(Color(hex: 0xFF6043), in: Capsule())
@@ -3707,7 +3707,7 @@ struct BackupDialog: View {
                 }
             } label: {
                 Label(l10n.text("一鍵從本機檔案還原", "Restore from Local File"), systemImage: "arrow.counterclockwise")
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity, minHeight: 50)
                     .background(RBColor.oceanBlueSolid, in: Capsule())
@@ -3718,13 +3718,13 @@ struct BackupDialog: View {
     private var fileTransferSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(l10n.text("手機檔案存取與轉移", "File Access & Device Transfer"))
-                .font(.system(size: 15, weight: .bold))
+                .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(RBColor.warmIvoryText)
             Text(l10n.text(
                 "可將備份匯出至手機「下載 / 文件」資料夾，或從其他手機傳來的備份檔直接還原：",
                 "Export backup JSON to Files, or restore directly from another device:"
             ))
-            .font(.system(size: 12.5))
+            .font(.system(size: 15.5))
             .foregroundStyle(RBColor.warmSandSubtext)
 
             HStack(spacing: 10) {
@@ -3732,7 +3732,7 @@ struct BackupDialog: View {
                     showExporter = true
                 } label: {
                     Label(l10n.text("匯出到手機", "Export JSON"), systemImage: "square.and.arrow.down")
-                        .font(.system(size: 13.5, weight: .bold))
+                        .font(.system(size: 16.5, weight: .bold))
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity, minHeight: 50)
                         .background(RBColor.emeraldSolid, in: Capsule())
@@ -3742,7 +3742,7 @@ struct BackupDialog: View {
                     showImporter = true
                 } label: {
                     Label(l10n.text("選取檔案還原", "Import JSON"), systemImage: "folder")
-                        .font(.system(size: 13.5, weight: .bold))
+                        .font(.system(size: 16.5, weight: .bold))
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity, minHeight: 50)
                         .background(RBColor.plumSolid, in: Capsule())
@@ -3752,7 +3752,7 @@ struct BackupDialog: View {
             if let doc = backupDocument, let jsonStr = String(data: doc.jsonData, encoding: .utf8) {
                 ShareLink(item: jsonStr) {
                     Label(l10n.text("分享備份檔（傳送至 LINE / WhatsApp / Email）", "Share Backup (WhatsApp / Email / AirDrop)"), systemImage: "square.and.arrow.up")
-                        .font(.system(size: 13.5, weight: .bold))
+                        .font(.system(size: 16.5, weight: .bold))
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity, minHeight: 50)
                         .background(RBColor.burntTerracotta, in: Capsule())
@@ -3768,13 +3768,13 @@ struct BackupDialog: View {
         VStack(spacing: 12) {
             Toggle(isOn: $autoWeeklyCloud) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(l10n.text("每週自動雲端備份", "Weekly Auto Cloud Backup")).font(.system(size: 14, weight: .bold))
+                    Text(l10n.text("每週自動雲端備份", "Weekly Auto Cloud Backup")).font(.system(size: 17, weight: .bold))
                     Text(l10n.text("上次雲端同步：\(lastCloudTime)", "Last Cloud Sync: \(lastCloudTime)"))
-                        .font(.system(size: 12))
+                        .font(.system(size: 15))
                         .foregroundStyle(RBColor.warmSandSubtext)
                     if let lastCloudError {
                         Text(l10n.text("上次雲端備份失敗：\(lastCloudError)", "Last cloud backup failed: \(lastCloudError)"))
-                            .font(.system(size: 11.5))
+                            .font(.system(size: 14.5))
                             .foregroundStyle(RBColor.crimsonSolid)
                             .textSelection(.enabled)
                     }
@@ -3804,7 +3804,7 @@ struct BackupDialog: View {
                         isCloudBusy = false
                     }
                 }
-                .font(.system(size: 14, weight: .bold))
+                .font(.system(size: 17, weight: .bold))
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .background(RBColor.emeraldSolid, in: Capsule())
@@ -3813,7 +3813,7 @@ struct BackupDialog: View {
                 Button(l10n.text("選取備份還原", "Restore Backup")) {
                     showImporter = true
                 }
-                .font(.system(size: 14, weight: .bold))
+                .font(.system(size: 17, weight: .bold))
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .background(RBColor.oceanBlueSolid, in: Capsule())
@@ -3835,7 +3835,7 @@ struct BackupDialog: View {
                     isCloudBusy = false
                 }
             }
-            .font(.system(size: 14, weight: .bold))
+            .font(.system(size: 17, weight: .bold))
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity, minHeight: 48)
             .background(RBColor.plumSolid, in: Capsule())
@@ -3889,17 +3889,17 @@ struct AIImageSearchDialog: View {
                             .fill(RBColor.stampRose)
                             .frame(width: 40, height: 40)
                         Image(systemName: "sparkles")
-                            .font(.system(size: 18, weight: .bold))
+                            .font(.system(size: 21, weight: .bold))
                             .foregroundStyle(.white)
                     }
                     Text(l10n.text("拍照或上載圖片搜尋 / AI 辨識", "Photo Search / AI Recognition"))
-                        .font(.system(size: 17, weight: .bold))
+                        .font(.system(size: 20, weight: .bold))
                         .foregroundStyle(RBColor.warmIvoryText)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer()
                     Button(action: onDismiss) {
                         Image(systemName: "xmark")
-                            .font(.system(size: 14, weight: .bold))
+                            .font(.system(size: 17, weight: .bold))
                             .foregroundStyle(.white)
                             .frame(width: 34, height: 34)
                             .background(RBColor.closeCancelButtonBg, in: Circle())
@@ -3915,7 +3915,7 @@ struct AIImageSearchDialog: View {
                             "選擇即時拍攝商品或從相簿上載圖片，AI 辨識商品後會自動搜尋百佳與惠康即時價錢。",
                             "Take a product photo or upload from album. AI will identify the item and search real-time Wellcome & PARKnSHOP prices."
                         ))
-                        .font(.system(size: 14))
+                        .font(.system(size: 17))
                         .foregroundStyle(RBColor.warmSandSubtext)
                         .lineSpacing(3)
 
@@ -3930,7 +3930,7 @@ struct AIImageSearchDialog: View {
                                 }
                                 ProgressView()
                                 Text(l10n.text("正在壓縮圖片 (≤ 1024px) 並透過 AI／條碼辨識...", "Compressing image & identifying product..."))
-                                    .font(.system(size: 13, weight: .semibold))
+                                    .font(.system(size: 16, weight: .semibold))
                                     .foregroundStyle(RBColor.warmIvoryText)
                                     .multilineTextAlignment(.center)
                             }
@@ -3956,10 +3956,10 @@ struct AIImageSearchDialog: View {
                                     }
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(product.recognitionSource ?? l10n.text("成功辨識商品", "Product Identified"))
-                                            .font(.system(size: 11, weight: .bold))
+                                            .font(.system(size: 14, weight: .bold))
                                             .foregroundStyle(isFallback ? RBColor.amberSolid : RBColor.emeraldSolid)
                                         Text(product.productName)
-                                            .font(.system(size: 15.5, weight: .bold))
+                                            .font(.system(size: 18.5, weight: .bold))
                                             .foregroundStyle(RBColor.warmIvoryText)
                                             .fixedSize(horizontal: false, vertical: true)
                                     }
@@ -3967,7 +3967,7 @@ struct AIImageSearchDialog: View {
 
                                 if let diag = product.diagnosticNote, !diag.isEmpty {
                                     Text(diag)
-                                        .font(.system(size: 11.5, weight: .medium))
+                                        .font(.system(size: 14.5, weight: .medium))
                                         .foregroundStyle(RBColor.burntTerracotta)
                                         .padding(8)
                                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -3976,10 +3976,10 @@ struct AIImageSearchDialog: View {
 
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(l10n.text("比價搜尋詞（可手動修正）：", "Search keyword (editable):"))
-                                        .font(.system(size: 11, weight: .semibold))
+                                        .font(.system(size: 14, weight: .semibold))
                                         .foregroundStyle(RBColor.warmSandSubtext)
                                     TextField(l10n.text("輸入商品關鍵字", "Enter keyword"), text: $editableKeyword)
-                                        .font(.system(size: 13.5, weight: .semibold))
+                                        .font(.system(size: 16.5, weight: .semibold))
                                         .padding(.horizontal, 10)
                                         .padding(.vertical, 8)
                                         .background(.white, in: RoundedRectangle(cornerRadius: 10))
@@ -3991,7 +3991,7 @@ struct AIImageSearchDialog: View {
                                         onSearchPrice(finalKeyword)
                                     } label: {
                                         Label(l10n.text("百佳・惠康即時比價", "Compare Prices"), systemImage: "storefront")
-                                            .font(.system(size: 13, weight: .bold))
+                                            .font(.system(size: 16, weight: .bold))
                                             .foregroundStyle(.white)
                                             .frame(maxWidth: .infinity, minHeight: 44)
                                             .background(RBColor.stampRose, in: RoundedRectangle(cornerRadius: 12))
@@ -4007,7 +4007,7 @@ struct AIImageSearchDialog: View {
                                         onDismiss()
                                     } label: {
                                         Label(l10n.text("加入購物清單", "Add to List"), systemImage: "checkmark")
-                                            .font(.system(size: 13, weight: .bold))
+                                            .font(.system(size: 16, weight: .bold))
                                             .foregroundStyle(.white)
                                             .frame(maxWidth: .infinity, minHeight: 44)
                                             .background(RBColor.oceanBlueSolid, in: RoundedRectangle(cornerRadius: 12))
@@ -4019,7 +4019,7 @@ struct AIImageSearchDialog: View {
                                     editableKeyword = ""
                                     errorMessage = nil
                                 }
-                                .font(.system(size: 12.5, weight: .semibold))
+                                .font(.system(size: 15.5, weight: .semibold))
                                 .foregroundStyle(RBColor.warmSandSubtext)
                             }
                             .padding(14)
@@ -4032,7 +4032,7 @@ struct AIImageSearchDialog: View {
                                 startCameraFlow()
                             } label: {
                                 Label(l10n.text("拍照搜尋", "Take Photo to Search"), systemImage: "camera")
-                                    .font(.system(size: 15, weight: .bold))
+                                    .font(.system(size: 18, weight: .bold))
                                     .foregroundStyle(.white)
                                     .frame(maxWidth: .infinity, minHeight: 50)
                                     .background(RBColor.stampRose, in: RoundedRectangle(cornerRadius: 14))
@@ -4041,7 +4041,7 @@ struct AIImageSearchDialog: View {
                             // 2. Ocean Blue PhotosPicker Album Button
                             PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
                                 Label(l10n.text("從相簿上載圖片", "Upload from Album"), systemImage: "photo.badge.plus")
-                                    .font(.system(size: 15, weight: .bold))
+                                    .font(.system(size: 18, weight: .bold))
                                     .foregroundStyle(.white)
                                     .frame(maxWidth: .infinity, minHeight: 50)
                                     .background(RBColor.oceanBlueSolid, in: RoundedRectangle(cornerRadius: 14))
@@ -4050,7 +4050,7 @@ struct AIImageSearchDialog: View {
                             // 3. Quick Keyword Search Fallback
                             HStack(spacing: 8) {
                                 TextField(l10n.text("或直接輸入商品名稱比價...", "Or enter product name to compare..."), text: $manualKeywordFallback)
-                                    .font(.system(size: 13))
+                                    .font(.system(size: 16))
                                     .padding(10)
                                     .background(.white, in: RoundedRectangle(cornerRadius: 10))
                                     .overlay(RoundedRectangle(cornerRadius: 10).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
@@ -4059,7 +4059,7 @@ struct AIImageSearchDialog: View {
                                     guard !q.isEmpty else { return }
                                     onSearchPrice(q)
                                 }
-                                .font(.system(size: 13, weight: .bold))
+                                .font(.system(size: 16, weight: .bold))
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 14)
                                 .frame(minHeight: 38)
@@ -4069,17 +4069,17 @@ struct AIImageSearchDialog: View {
                             // 4. Debug App Check Token Card
                             VStack(alignment: .leading, spacing: 10) {
                                 Text(l10n.text("測試版 App Check Debug Token", "Beta App Check Debug Token"))
-                                    .font(.system(size: 12.5, weight: .bold))
+                                    .font(.system(size: 15.5, weight: .bold))
                                     .foregroundStyle(Color(hex: 0xFF6B4A))
                                 Text(debugAppCheckToken)
-                                    .font(.system(size: 12.5, design: .monospaced))
+                                    .font(.system(size: 15.5, design: .monospaced))
                                     .foregroundStyle(RBColor.warmIvoryText)
                                     .textSelection(.enabled)
                                 Text(l10n.text(
                                     "複製上面呢串真 Token，去 Firebase Console（remember-buy）→ App Check → Apps → com.rememberbuy.ios → Manage debug tokens 登記，之後重新開啟 App 再試拍照搜尋。Token 係秘密，唔好公開分享；重裝 App 之後 Token 會變，要重新登記。",
                                     "Copy this real token, register it in Firebase Console (remember-buy) > App Check > Apps > com.rememberbuy.ios > Manage debug tokens, then restart the app and retry photo search. Keep the token secret; reinstalling changes it."
                                 ))
-                                .font(.system(size: 11.5))
+                                .font(.system(size: 14.5))
                                 .foregroundStyle(RBColor.warmSandSubtext)
                                 .lineSpacing(3)
                                 Button {
@@ -4090,7 +4090,7 @@ struct AIImageSearchDialog: View {
                                         l10n.text(tokenCopied ? "已複製 Token" : "複製 Token", tokenCopied ? "Token Copied" : "Copy Token"),
                                         systemImage: tokenCopied ? "checkmark" : "doc.on.doc"
                                     )
-                                    .font(.system(size: 14, weight: .bold))
+                                    .font(.system(size: 17, weight: .bold))
                                     .foregroundStyle(RBColor.warmIvoryText)
                                     .frame(maxWidth: .infinity, minHeight: 44)
                                     .background(Color(hex: 0x1BCBF2), in: RoundedRectangle(cornerRadius: 12))
@@ -4103,7 +4103,7 @@ struct AIImageSearchDialog: View {
 
                         if let errorMessage {
                             Text(errorMessage)
-                                .font(.system(size: 12.5, weight: .semibold))
+                                .font(.system(size: 15.5, weight: .semibold))
                                 .foregroundStyle(RBColor.crimsonSolid)
                                 .padding(12)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -4118,8 +4118,8 @@ struct AIImageSearchDialog: View {
 
                 HStack {
                     Spacer()
-                    Button(l10n.text("取消", "Cancel"), action: onDismiss)
-                        .font(.system(size: 14.5, weight: .bold))
+                    Button(l10n.text("關閉", "Close"), action: onDismiss)
+                        .font(.system(size: 17.5, weight: .bold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 28)
                         .frame(minHeight: 46)
@@ -4281,21 +4281,21 @@ struct BarcodeScannerDialog: View {
                             .fill(RBColor.oceanBlueSolid)
                             .frame(width: 40, height: 40)
                         Image(systemName: "barcode.viewfinder")
-                            .font(.system(size: 18, weight: .bold))
+                            .font(.system(size: 21, weight: .bold))
                             .foregroundStyle(.white)
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(l10n.text("掃描商品條碼", "Scan Product Barcode"))
-                            .font(.system(size: 16.5, weight: .bold))
+                            .font(.system(size: 19.5, weight: .bold))
                             .foregroundStyle(RBColor.warmIvoryText)
                         Text(l10n.text("鏡頭掃描、相簿圖片或手動輸入條碼", "Camera scan, album image, or manual entry"))
-                            .font(.system(size: 11.5))
+                            .font(.system(size: 14.5))
                             .foregroundStyle(RBColor.warmSandSubtext)
                     }
                     Spacer()
                     Button(action: onDismiss) {
                         Image(systemName: "xmark")
-                            .font(.system(size: 14, weight: .bold))
+                            .font(.system(size: 17, weight: .bold))
                             .foregroundStyle(.white)
                             .frame(width: 34, height: 34)
                             .background(RBColor.closeCancelButtonBg, in: Circle())
@@ -4327,7 +4327,7 @@ struct BarcodeScannerDialog: View {
                 HStack {
                     Spacer()
                     Button(l10n.text("關閉", "Close"), action: onDismiss)
-                        .font(.system(size: 14.5, weight: .bold))
+                        .font(.system(size: 17.5, weight: .bold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 28)
                         .frame(minHeight: 46)
@@ -4380,7 +4380,7 @@ struct BarcodeScannerDialog: View {
             VStack(spacing: 12) {
                 HStack {
                     Text("EAN-13 / EAN-8 / UPC / QR")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.9))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
@@ -4390,7 +4390,7 @@ struct BarcodeScannerDialog: View {
                         torchEnabled.toggle()
                     } label: {
                         Label(l10n.text(torchEnabled ? "閃光燈開" : "閃光燈", "Torch"), systemImage: torchEnabled ? "flashlight.on.fill" : "flashlight.off.fill")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(torchEnabled ? RBColor.warmIvoryText : .white)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 4)
@@ -4402,7 +4402,7 @@ struct BarcodeScannerDialog: View {
 
                 if let cameraErrorMessage {
                     Text(cameraErrorMessage)
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(.white)
                         .multilineTextAlignment(.center)
                         .padding(10)
@@ -4421,7 +4421,7 @@ struct BarcodeScannerDialog: View {
                 Spacer()
 
                 Text(l10n.text("請將商品條碼對準掃描框內，支援相簿選圖或手動查詢", "Align barcode inside frame, pick from album, or enter manually"))
-                    .font(.system(size: 11))
+                    .font(.system(size: 14))
                     .foregroundStyle(.white.opacity(0.85))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
@@ -4437,27 +4437,27 @@ struct BarcodeScannerDialog: View {
         VStack(spacing: 12) {
             PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
                 Label(l10n.text("相簿圖片掃條碼", "Scan Barcode from Album"), systemImage: "photo.badge.plus")
-                    .font(.system(size: 14, weight: .bold))
+                    .font(.system(size: 17, weight: .bold))
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity, minHeight: 46)
                     .background(RBColor.oceanBlueSolid, in: RoundedRectangle(cornerRadius: 14))
             }
 
             Text(l10n.text("── 或手動輸入條碼編號 ──", "── Or enter barcode number ──"))
-                .font(.system(size: 11.5, weight: .semibold))
+                .font(.system(size: 14.5, weight: .semibold))
                 .foregroundStyle(RBColor.warmSandSubtext)
 
             HStack(spacing: 8) {
                 TextField(l10n.text("例如：4890008100309", "e.g. 4890008100309"), text: $manualBarcode)
                     .keyboardType(.numberPad)
-                    .font(.system(size: 13, design: .monospaced))
+                    .font(.system(size: 16, design: .monospaced))
                     .padding(10)
                     .background(RBColor.darkCardElevated, in: RoundedRectangle(cornerRadius: 12))
                     .overlay(RoundedRectangle(cornerRadius: 12).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
                 Button(l10n.text("查詢", "Lookup")) {
                     lookupCode(manualBarcode.isEmpty ? "4890008100309" : manualBarcode)
                 }
-                .font(.system(size: 13, weight: .bold))
+                .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(.white)
                 .padding(.horizontal, 16)
                 .frame(minHeight: 44)
@@ -4466,23 +4466,23 @@ struct BarcodeScannerDialog: View {
 
             if isLookingUp {
                 ProgressView(l10n.text("正在查詢條碼資料庫...", "Looking up barcode..."))
-                    .font(.system(size: 12))
+                    .font(.system(size: 15))
             } else if let resolvedCode {
                 let targetName = resolvedProductName ?? l10n.text("條碼商品 \(resolvedCode)", "Barcode Item \(resolvedCode)")
                 VStack(alignment: .leading, spacing: 8) {
                     Text(resolvedProductName != nil
                         ? l10n.text("成功識別條碼商品 · \(resolvedCode)", "Recognized · \(resolvedCode)")
                         : l10n.text("已掃描條碼 · \(resolvedCode)", "Scanned Barcode · \(resolvedCode)"))
-                        .font(.system(size: 11, weight: .bold))
+                        .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(resolvedProductName != nil ? RBColor.emeraldSolid : RBColor.amberSolid)
 
                     Text(targetName)
-                        .font(.system(size: 14.5, weight: .bold))
+                        .font(.system(size: 17.5, weight: .bold))
                         .foregroundStyle(RBColor.warmIvoryText)
 
                     if let statusNote {
                         Text(statusNote)
-                            .font(.system(size: 11.5))
+                            .font(.system(size: 14.5))
                             .foregroundStyle(RBColor.warmSandSubtext)
                     }
 
@@ -4491,7 +4491,7 @@ struct BarcodeScannerDialog: View {
                             vm.addItem(name: targetName, category: "其他", unit: "件", notes: "[\(l10n.text("條碼", "Barcode")): \(resolvedCode)]")
                             onDismiss()
                         }
-                        .font(.system(size: 12.5, weight: .bold))
+                        .font(.system(size: 15.5, weight: .bold))
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity, minHeight: 42)
                         .background(RBColor.oceanBlueSolid, in: RoundedRectangle(cornerRadius: 12))
@@ -4499,7 +4499,7 @@ struct BarcodeScannerDialog: View {
                         Button(l10n.text("惠康・百佳比價", "Compare Price")) {
                             onSearchPrice(resolvedProductName ?? resolvedCode)
                         }
-                        .font(.system(size: 12.5, weight: .bold))
+                        .font(.system(size: 15.5, weight: .bold))
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity, minHeight: 42)
                         .background(RBColor.stampRose, in: RoundedRectangle(cornerRadius: 12))
@@ -4512,7 +4512,7 @@ struct BarcodeScannerDialog: View {
                                 statusNote = l10n.text("已加入價格追蹤！", "Added to Price Watch!")
                             }
                         }
-                        .font(.system(size: 12, weight: .bold))
+                        .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity, minHeight: 38)
                         .background(RBColor.amberSolid, in: RoundedRectangle(cornerRadius: 10))
@@ -4523,7 +4523,7 @@ struct BarcodeScannerDialog: View {
                             self.statusNote = nil
                             self.scanResetToken += 1
                         }
-                        .font(.system(size: 12, weight: .bold))
+                        .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(RBColor.warmIvoryText)
                         .frame(maxWidth: .infinity, minHeight: 38)
                         .background(RBColor.darkButtonNeutral, in: RoundedRectangle(cornerRadius: 10))
@@ -4535,13 +4535,13 @@ struct BarcodeScannerDialog: View {
             } else if let statusNote {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(statusNote)
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(RBColor.coralCTA)
                     Button(l10n.text("重新掃描", "Scan Again")) {
                         self.statusNote = nil
                         self.scanResetToken += 1
                     }
-                    .font(.system(size: 12, weight: .bold))
+                    .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(RBColor.oceanBlueSolid)
                 }
                 .padding(12)
@@ -4621,7 +4621,7 @@ struct VoiceShoppingDialog: View {
                             : l10n.text("按此開始語音輸入", "Tap to Speak"),
                         systemImage: speech.isRecording ? "stop.circle.fill" : "mic.fill"
                     )
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity, minHeight: 50)
                     .background(speech.isRecording ? RBColor.crimsonSolid : RBColor.oceanBlueSolid, in: RoundedRectangle(cornerRadius: 14))
@@ -4629,14 +4629,14 @@ struct VoiceShoppingDialog: View {
 
                 TextField(l10n.text("例如：買兩盒鮮奶同三斤菜心（或說出商品名比價）", "e.g. 2 cartons of milk and apples (or say item to search)"), text: $speech.transcript, axis: .vertical)
                     .lineLimit(2...4)
-                    .font(.system(size: 14))
+                    .font(.system(size: 17))
                     .padding(12)
                     .background(RBColor.darkCardElevated, in: RoundedRectangle(cornerRadius: 14))
                     .overlay(RoundedRectangle(cornerRadius: 14).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
 
                 if let err = speech.errorMessage {
                     Text(err)
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(RBColor.crimsonSolid)
                 }
 
@@ -4649,7 +4649,7 @@ struct VoiceShoppingDialog: View {
                                 onSearchPrice(kw)
                             } label: {
                                 Label(l10n.text("惠康・百佳比價", "Compare Prices"), systemImage: "storefront")
-                                    .font(.system(size: 13, weight: .bold))
+                                    .font(.system(size: 16, weight: .bold))
                                     .foregroundStyle(.white)
                                     .frame(maxWidth: .infinity, minHeight: 42)
                                     .background(RBColor.stampRose, in: Capsule())
@@ -4663,7 +4663,7 @@ struct VoiceShoppingDialog: View {
                                 onSearchList(kw)
                             } label: {
                                 Label(l10n.text("搜尋清單", "Search List"), systemImage: "magnifyingglass")
-                                    .font(.system(size: 13, weight: .bold))
+                                    .font(.system(size: 16, weight: .bold))
                                     .foregroundStyle(.white)
                                     .frame(maxWidth: .infinity, minHeight: 42)
                                     .background(RBColor.amberSolid, in: Capsule())
@@ -4675,11 +4675,11 @@ struct VoiceShoppingDialog: View {
                 if !parsed.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(l10n.text("即時解析結果 (\(parsed.count) 項)：", "Parsed Items (\(parsed.count)):"))
-                            .font(.system(size: 12.5, weight: .bold))
+                            .font(.system(size: 15.5, weight: .bold))
                             .foregroundStyle(RBColor.warmIvoryText)
                         ForEach(parsed) { item in
                             Text("• \(item.name) × \(item.quantity) \(l10n.unit(item.unit))")
-                                .font(.system(size: 13))
+                                .font(.system(size: 16))
                                 .foregroundStyle(RBColor.warmSandSubtext)
                         }
                     }
@@ -4695,7 +4695,7 @@ struct VoiceShoppingDialog: View {
                         onDismiss()
                     } label: {
                         Text(l10n.text("全部加入清單", "Add All to List"))
-                            .font(.system(size: 14, weight: .bold))
+                            .font(.system(size: 17, weight: .bold))
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity, minHeight: 46)
                             .background(RBColor.vividRedCTA, in: Capsule())
@@ -4710,7 +4710,7 @@ struct VoiceShoppingDialog: View {
             localeId = id
         } label: {
             Text(title)
-                .font(.system(size: 12.5, weight: .bold))
+                .font(.system(size: 15.5, weight: .bold))
                 .foregroundStyle(localeId == id ? .white : RBColor.warmIvoryText)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
@@ -4740,20 +4740,20 @@ struct SearchItemDialog: View {
                             .fill(RBColor.amberSolid)
                             .frame(width: 44, height: 44)
                         Image(systemName: "magnifyingglass")
-                            .font(.system(size: 19, weight: .bold))
+                            .font(.system(size: 22, weight: .bold))
                             .foregroundStyle(.white)
                     }
-                    Text(l10n.text("搜尋購物項目", "Search Shopping Items"))
-                        .font(.system(size: 20, weight: .bold))
+                    Text(l10n.text("搜尋物品項目", "Search Items"))
+                        .font(.system(size: 23, weight: .bold))
                         .foregroundStyle(RBColor.warmIvoryText)
                 }
 
                 HStack(spacing: 10) {
                     Image(systemName: "magnifyingglass")
-                        .font(.system(size: 18))
+                        .font(.system(size: 21))
                         .foregroundStyle(RBColor.warmSandSubtext)
                     TextField(l10n.text("搜尋品項或備註...", "Search item or notes..."), text: $draftQuery)
-                        .font(.system(size: 15))
+                        .font(.system(size: 18))
                         .foregroundStyle(RBColor.warmIvoryText)
                 }
                 .padding(.horizontal, 16)
@@ -4766,22 +4766,22 @@ struct SearchItemDialog: View {
 
                 HStack(spacing: 10) {
                     Spacer()
-                    Button(l10n.text("取消", "Cancel"), action: onDismiss)
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 28)
-                        .frame(minHeight: 46)
-                        .background(RBColor.closeCancelButtonBg, in: Capsule())
-
                     Button(l10n.text("搜尋", "Search")) {
                         query = draftQuery
                         onDismiss()
                     }
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 28)
                     .frame(minHeight: 46)
                     .background(Color(hex: 0xFF6043), in: Capsule())
+
+                    Button(l10n.text("關閉", "Close"), action: onDismiss)
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 28)
+                        .frame(minHeight: 46)
+                        .background(RBColor.closeCancelButtonBg, in: Capsule())
                 }
             }
             .padding(24)
@@ -4845,14 +4845,14 @@ struct CreateNewListDialog: View {
                     // Header：標題 + 34pt 圓形 X
                     HStack {
                         Text(l10n.text("建立新採購清單", "Create Shopping List"))
-                            .font(.system(size: 26, weight: .bold))
+                            .font(.system(size: 29, weight: .bold))
                             .foregroundStyle(RBColor.warmIvoryText)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
                         Spacer()
                         Button(action: onDismiss) {
                             Image(systemName: "xmark")
-                                .font(.system(size: 14, weight: .bold))
+                                .font(.system(size: 17, weight: .bold))
                                 .foregroundStyle(RBColor.onCloseCancelButton)
                                 .frame(width: 34, height: 34)
                                 .background(RBColor.closeCancelButtonBg, in: Circle())
@@ -4875,7 +4875,7 @@ struct CreateNewListDialog: View {
                                     text: $name,
                                     prompt: Text(l10n.text("清單名稱 *", "List name *")).foregroundStyle(RBColor.warmSandSubtext)
                                 )
-                                .font(.system(size: 17))
+                                .font(.system(size: 20))
                                 .padding(.horizontal, 16)
                                 .frame(minHeight: 56)
                                 .background(RBColor.darkCardElevated, in: RoundedRectangle(cornerRadius: 14))
@@ -4888,7 +4888,7 @@ struct CreateNewListDialog: View {
                                 }
                                 if nameError {
                                     Text(l10n.text("請輸入清單名稱", "Please enter a list name"))
-                                        .font(.system(size: 12))
+                                        .font(.system(size: 15))
                                         .foregroundStyle(RBColor.crimsonSolid)
                                         .padding(.leading, 4)
                                 }
@@ -4897,7 +4897,7 @@ struct CreateNewListDialog: View {
                             // 手帳代表色系
                             VStack(alignment: .leading, spacing: 8) {
                                 Text(l10n.text("手帳代表色系", "List Color"))
-                                    .font(.system(size: 13, weight: .medium))
+                                    .font(.system(size: 16, weight: .medium))
                                     .foregroundStyle(RBColor.warmSandSubtext)
                                 HStack(spacing: 10) {
                                     ForEach(colors, id: \.self) { hex in
@@ -4913,7 +4913,7 @@ struct CreateNewListDialog: View {
                                                 .overlay {
                                                     if selected {
                                                         Image(systemName: "checkmark")
-                                                            .font(.system(size: 13, weight: .bold))
+                                                            .font(.system(size: 16, weight: .bold))
                                                             .foregroundStyle(.white)
                                                     }
                                                 }
@@ -4927,7 +4927,7 @@ struct CreateNewListDialog: View {
                             // 清單類型標籤（橫向捲動；未選＝淺藍、已選＝珊瑚橘）
                             VStack(alignment: .leading, spacing: 8) {
                                 Text(l10n.text("清單類型標籤", "List Type"))
-                                    .font(.system(size: 13, weight: .medium))
+                                    .font(.system(size: 16, weight: .medium))
                                     .foregroundStyle(RBColor.warmSandSubtext)
                                 ScrollView(.horizontal, showsIndicators: false) {
                                     HStack(spacing: 8) {
@@ -4935,7 +4935,7 @@ struct CreateNewListDialog: View {
                                             let selected = iconKey == icon.key
                                             Button { iconKey = icon.key } label: {
                                                 Text(l10n.language == .en ? (iconsEn[icon.key] ?? icon.label) : icon.label)
-                                                    .font(.system(size: 17, weight: selected ? .bold : .medium))
+                                                    .font(.system(size: 20, weight: selected ? .bold : .medium))
                                                     .foregroundStyle(selected ? Color.white : Color(hex: "#0B1F2A"))
                                                     .padding(.horizontal, 18)
                                                     .frame(minHeight: 52)
@@ -4954,7 +4954,7 @@ struct CreateNewListDialog: View {
                                 prompt: Text(l10n.text("採購預算 (港元 HK$, 選填)", "Budget (HK$, optional)")).foregroundStyle(RBColor.warmSandSubtext)
                             )
                             .keyboardType(.decimalPad)
-                            .font(.system(size: 17))
+                            .font(.system(size: 20))
                             .padding(.horizontal, 16)
                             .frame(minHeight: 56)
                             .background(RBColor.darkCardElevated, in: RoundedRectangle(cornerRadius: 14))
@@ -4981,7 +4981,7 @@ struct CreateNewListDialog: View {
                             onCreate(trimmed, colorHex, iconKey, Double(budgetText))
                         } label: {
                             Text(l10n.text("建立清單", "Create List"))
-                                .font(.system(size: 16, weight: .bold))
+                                .font(.system(size: 19, weight: .bold))
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 28)
                                 .frame(minHeight: 48)
@@ -5029,7 +5029,7 @@ struct EditShoppingListDialog: View {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(l10n.text("清單名稱 *", "List Name *"))
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(RBColor.warmSandSubtext)
                     TextField(l10n.text("例如：每週生鮮、好市多採購", "e.g. Weekly Fresh, Costco Run"), text: $name)
                         .onChange(of: name) { _, newValue in
@@ -5040,14 +5040,14 @@ struct EditShoppingListDialog: View {
                         .overlay(RoundedRectangle(cornerRadius: 14).stroke(nameError ? RBColor.crimsonSolid : RBColor.inputLightGrayBorder, lineWidth: 1))
                     if nameError {
                         Text(l10n.text("請輸入清單名稱", "Please enter a list name"))
-                            .font(.system(size: 12))
+                            .font(.system(size: 15))
                             .foregroundStyle(RBColor.crimsonSolid)
                     }
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
                     Text(l10n.text("手帳代表色系", "Theme Color"))
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(RBColor.warmSandSubtext)
                     HStack(spacing: 10) {
                         ForEach(listDialogColors, id: \.self) { hex in
@@ -5058,7 +5058,7 @@ struct EditShoppingListDialog: View {
                                     .overlay {
                                         if colorHex == hex {
                                             Image(systemName: "checkmark")
-                                                .font(.system(size: 15, weight: .bold))
+                                                .font(.system(size: 18, weight: .bold))
                                                 .foregroundStyle(.white)
                                         }
                                     }
@@ -5070,7 +5070,7 @@ struct EditShoppingListDialog: View {
 
                 VStack(alignment: .leading, spacing: 8) {
                     Text(l10n.text("清單類型標籤", "List Type"))
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(RBColor.warmSandSubtext)
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
@@ -5079,7 +5079,7 @@ struct EditShoppingListDialog: View {
                                 let isSelected = selectedIcon == icon.key
                                 Button { selectedIcon = icon.key } label: {
                                     Text(icon.label)
-                                        .font(.system(size: 14, weight: isSelected ? .bold : .medium))
+                                        .font(.system(size: 17, weight: isSelected ? .bold : .medium))
                                         .foregroundStyle(isSelected ? .white : RBColor.warmIvoryText)
                                         .padding(.horizontal, 14)
                                         .padding(.vertical, 8)
@@ -5092,7 +5092,7 @@ struct EditShoppingListDialog: View {
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text(l10n.text("採購預算（港元 HK$, 選填）", "Budget (HK$, optional)"))
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(RBColor.warmSandSubtext)
                     TextField(l10n.text("例如：300", "e.g. 300"), text: $budgetText)
                         .keyboardType(.decimalPad)
@@ -5108,7 +5108,7 @@ struct EditShoppingListDialog: View {
                 guard !trimmed.isEmpty else { nameError = true; return }
                 onSave(id, trimmed, colorHex, selectedIcon, Double(budgetText))
             }
-            .font(.system(size: 15, weight: .bold))
+            .font(.system(size: 18, weight: .bold))
             .foregroundStyle(.white)
             .padding(.horizontal, 22)
             .frame(minHeight: 48)
@@ -5138,9 +5138,9 @@ struct DeleteListsMultiDialog: View {
         StandardNavDialog(title: l10n.text("刪除購物清單", "Delete Shopping Lists"), systemImage: "trash.fill", accentColor: RBColor.crimsonSolid, onDismiss: onDismiss) {
             VStack(alignment: .leading, spacing: 10) {
                 Text(lists.count <= 1
-                    ? l10n.text("請勾選要刪除的清單（刪咗最後一份清單後，會自動建立一份空白「日常購物」）：", "Select lists to delete (deleting the last list creates a fresh empty list):")
+                    ? l10n.text("請勾選要刪除的清單（刪咗最後一份清單後會變成空白，可隨時再建立新清單）：", "Select lists to delete (deleting the last list leaves no lists; you can create a new one anytime):")
                     : l10n.text("請勾選要刪除的清單：", "Select lists to delete:"))
-                    .font(.system(size: 13))
+                    .font(.system(size: 16))
                     .foregroundStyle(RBColor.warmSandSubtext)
 
                 ForEach(lists) { list in
@@ -5153,7 +5153,7 @@ struct DeleteListsMultiDialog: View {
                             Image(systemName: checked ? "checkmark.square.fill" : "square")
                                 .foregroundStyle(checked ? RBColor.crimsonSolid : RBColor.warmSandSubtext)
                             Text(list.name)
-                                .font(.system(size: 14.5, weight: .semibold))
+                                .font(.system(size: 17.5, weight: .semibold))
                                 .foregroundStyle(RBColor.warmIvoryText)
                             Spacer()
                         }
@@ -5166,7 +5166,7 @@ struct DeleteListsMultiDialog: View {
             Button(l10n.text("確認刪除", "Delete Selected")) {
                 onConfirmDelete(Array(selectedIds))
             }
-            .font(.system(size: 15, weight: .bold))
+            .font(.system(size: 18, weight: .bold))
             .foregroundStyle(.white)
             .padding(.horizontal, 22)
             .frame(minHeight: 48)
@@ -5197,7 +5197,7 @@ struct CustomCategoriesDialog: View {
                         vm.addCustomCategory(name: catName)
                         catName = ""
                     }
-                    .font(.system(size: 14, weight: .bold))
+                    .font(.system(size: 17, weight: .bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 16)
                     .frame(minHeight: 44)
@@ -5206,13 +5206,13 @@ struct CustomCategoriesDialog: View {
 
                 if vm.customCategories.isEmpty {
                     Text(l10n.text("尚未建立自訂分類，預設已有蔬菜、生果、肉品、海鮮等 11 個分類。", "No custom categories yet. 11 default categories are ready to use."))
-                        .font(.system(size: 13))
+                        .font(.system(size: 16))
                         .foregroundStyle(RBColor.warmSandSubtext)
                 } else {
                     ForEach(vm.customCategories) { cat in
                         HStack {
                             Label(cat.name, systemImage: cat.sfSymbol)
-                                .font(.system(size: 14, weight: .semibold))
+                                .font(.system(size: 17, weight: .semibold))
                             Spacer()
                             Button {
                                 vm.deleteCustomCategory(name: cat.name)
@@ -5241,7 +5241,7 @@ struct ShareListDialog: View {
         StandardNavDialog(title: l10n.text("分享購物清單", "Share Shopping List"), systemImage: "square.and.arrow.up", accentColor: RBColor.plumSolid, onDismiss: onDismiss) {
             VStack(alignment: .leading, spacing: 14) {
                 Text(shareText)
-                    .font(.system(size: 13.5))
+                    .font(.system(size: 16.5))
                     .foregroundStyle(RBColor.warmIvoryText)
                     .padding(14)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -5257,7 +5257,7 @@ struct ShareListDialog: View {
                             copied ? l10n.text("已複製清單文字", "Copied Text") : l10n.text("複製文字", "Copy Text"),
                             systemImage: copied ? "checkmark" : "doc.on.doc"
                         )
-                        .font(.system(size: 14, weight: .bold))
+                        .font(.system(size: 17, weight: .bold))
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity, minHeight: 46)
                         .background(RBColor.oceanBlueSolid, in: Capsule())
@@ -5265,7 +5265,7 @@ struct ShareListDialog: View {
 
                     ShareLink(item: shareText) {
                         Label(l10n.text("分享到 WhatsApp / 訊息", "Share via Messages / Apps"), systemImage: "square.and.arrow.up")
-                            .font(.system(size: 14, weight: .bold))
+                            .font(.system(size: 17, weight: .bold))
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity, minHeight: 46)
                             .background(RBColor.emeraldSolid, in: Capsule())
@@ -5284,13 +5284,13 @@ struct AboutDialog: View {
         StandardNavDialog(title: l10n.text("關於記住買 RememberBuy", "About RememberBuy"), systemImage: "info.circle.fill", accentColor: RBColor.coralCTA, onDismiss: onDismiss) {
             VStack(alignment: .leading, spacing: 12) {
                 Text(l10n.text("RememberBuy 記住買 iOS (v54.0)", "RememberBuy iOS (v54.0)"))
-                    .font(.system(size: 17, weight: .bold))
+                    .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(RBColor.warmIvoryText)
                 Text(l10n.text(
                     "專為香港家庭與超市購物打造的智能買餸管家，支援惠康／百佳即時格價、全港分店地圖、價格降價追蹤、語音輸入、條碼掃描、AI 拍照識貨及離線／雲端雙備份。",
                     "Your smart Hong Kong grocery companion featuring live Wellcome & PARKnSHOP price comparison, HK store map, price drop tracker, voice entry, barcode scanner, AI photo recognition, and local/cloud backup."
                 ))
-                    .font(.system(size: 13.5))
+                    .font(.system(size: 16.5))
                     .foregroundStyle(RBColor.warmSandSubtext)
                     .lineSpacing(4)
             }
@@ -5303,6 +5303,7 @@ struct StoreBrowseDialog: View {
     @Environment(ShoppingViewModel.self) private var vm
     @Environment(LocalizationManager.self) private var l10n
 
+    var initialStore: String? = nil
     let onDismiss: () -> Void
     @State private var selectedStore: String? = nil
     @State private var showManager = false
@@ -5316,7 +5317,7 @@ struct StoreBrowseDialog: View {
     }
 
     var body: some View {
-        StandardNavDialog(title: l10n.text("按店舖睇商品", "Browse by Store"), systemImage: "tag.fill", accentColor: Color(hex: "#E31837"), onDismiss: onDismiss) {
+        StandardNavDialog(title: l10n.text("各店舖的物品", "Items by Store"), systemImage: "tag.fill", accentColor: Color(hex: "#E31837"), onDismiss: onDismiss) {
             VStack(alignment: .leading, spacing: 14) {
                 // 店舖清單（連商品數量）
                 VStack(spacing: 8) {
@@ -5327,22 +5328,22 @@ struct StoreBrowseDialog: View {
                         } label: {
                             HStack(spacing: 10) {
                                 Image(systemName: "tag.fill")
-                                    .font(.system(size: 13))
+                                    .font(.system(size: 16))
                                     .foregroundStyle(.white)
                                     .frame(width: 30, height: 30)
                                     .background(Color(hex: tag.colorHex), in: Circle())
                                 Text(tag.name)
-                                    .font(.system(size: 15, weight: .semibold))
+                                    .font(.system(size: 18, weight: .semibold))
                                     .foregroundStyle(RBColor.warmIvoryText)
                                 Spacer()
                                 Text(l10n.text("\(count) 件", "\(count) items"))
-                                    .font(.system(size: 12, weight: .bold))
+                                    .font(.system(size: 15, weight: .bold))
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 8)
                                     .padding(.vertical, 2)
                                     .background(Color(hex: tag.colorHex), in: Capsule())
                                 Image(systemName: selectedStore == tag.name ? "chevron.up" : "chevron.down")
-                                    .font(.system(size: 11, weight: .bold))
+                                    .font(.system(size: 14, weight: .bold))
                                     .foregroundStyle(RBColor.warmSandSubtext)
                             }
                             .padding(.horizontal, 12)
@@ -5357,16 +5358,16 @@ struct StoreBrowseDialog: View {
                     } label: {
                         HStack(spacing: 10) {
                             Image(systemName: "tag")
-                                .font(.system(size: 13))
+                                .font(.system(size: 16))
                                 .foregroundStyle(.white)
                                 .frame(width: 30, height: 30)
                                 .background(RBColor.warmMutedHint, in: Circle())
                             Text(l10n.text("未指定店舖", "No Store"))
-                                .font(.system(size: 15, weight: .semibold))
+                                .font(.system(size: 18, weight: .semibold))
                                 .foregroundStyle(RBColor.warmIvoryText)
                             Spacer()
                             Text(l10n.text("\(unassigned) 件", "\(unassigned) items"))
-                                .font(.system(size: 12, weight: .bold))
+                                .font(.system(size: 15, weight: .bold))
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 2)
@@ -5383,25 +5384,25 @@ struct StoreBrowseDialog: View {
 
                     if storeItems.isEmpty {
                         Text(l10n.text("呢間店舖暫時冇商品。", "No items for this store yet."))
-                            .font(.system(size: 13))
+                            .font(.system(size: 16))
                             .foregroundStyle(RBColor.warmSandSubtext)
                     } else {
                         VStack(spacing: 8) {
                             ForEach(storeItems) { item in
                                 HStack(spacing: 10) {
                                     Image(systemName: item.isPurchased ? "checkmark.circle.fill" : "circle")
-                                        .font(.system(size: 18))
+                                        .font(.system(size: 21))
                                         .foregroundStyle(item.isPurchased ? RBColor.emeraldSolid : RBColor.warmSandSubtext)
                                     VStack(alignment: .leading, spacing: 2) {
                                         HStack(spacing: 6) {
                                             Text(item.name)
-                                                .font(.system(size: 14, weight: .bold))
+                                                .font(.system(size: 17, weight: .bold))
                                                 .strikethrough(item.isPurchased)
                                                 .foregroundStyle(item.isPurchased ? RBColor.warmMutedHint : RBColor.warmIvoryText)
                                                 .lineLimit(1)
                                             if item.isPurchased {
                                                 Text(l10n.text("已購", "Bought"))
-                                                    .font(.system(size: 10, weight: .bold))
+                                                    .font(.system(size: 13, weight: .bold))
                                                     .foregroundStyle(.white)
                                                     .padding(.horizontal, 6)
                                                     .padding(.vertical, 1)
@@ -5409,14 +5410,14 @@ struct StoreBrowseDialog: View {
                                             }
                                         }
                                         Text("\(item.quantity) \(l10n.unit(item.unit ?? "個")) · \(vm.lists.first { $0.id == item.listId }?.name ?? "")")
-                                            .font(.system(size: 11))
+                                            .font(.system(size: 14))
                                             .foregroundStyle(RBColor.warmSandSubtext)
                                             .lineLimit(1)
                                     }
                                     Spacer()
                                     if let price = item.price {
                                         Text("HK$\(price * Double(item.quantity), specifier: "%.0f")")
-                                            .font(.system(size: 12, weight: .bold))
+                                            .font(.system(size: 15, weight: .bold))
                                             .foregroundStyle(item.isPurchased ? RBColor.warmMutedHint : RBColor.coralCTA)
                                             .monospacedDigit()
                                     }
@@ -5433,7 +5434,7 @@ struct StoreBrowseDialog: View {
             Button(l10n.text("管理店舖", "Manage Stores")) {
                 showManager = true
             }
-            .font(.system(size: 15, weight: .bold))
+            .font(.system(size: 18, weight: .bold))
             .foregroundStyle(.white)
             .padding(.horizontal, 22)
             .frame(minHeight: 48)
@@ -5442,6 +5443,11 @@ struct StoreBrowseDialog: View {
         .overlay {
             if showManager {
                 StoreManagerDialog { showManager = false }
+            }
+        }
+        .onAppear {
+            if selectedStore == nil {
+                selectedStore = initialStore
             }
         }
     }
@@ -5463,7 +5469,7 @@ struct StoreManagerDialog: View {
                 // 新增／修改表單
                 VStack(alignment: .leading, spacing: 8) {
                     Text(editingOldName == nil ? l10n.text("新增店舖", "Add Store") : l10n.text("修改店舖", "Edit Store"))
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(RBColor.warmSandSubtext)
                     TextField(l10n.text("店舖名稱", "Store Name"), text: $nameInput)
                         .padding(12)
@@ -5478,7 +5484,7 @@ struct StoreManagerDialog: View {
                                     .overlay {
                                         if colorInput == hex {
                                             Image(systemName: "checkmark")
-                                                .font(.system(size: 12, weight: .bold))
+                                                .font(.system(size: 15, weight: .bold))
                                                 .foregroundStyle(.white)
                                         }
                                     }
@@ -5498,7 +5504,7 @@ struct StoreManagerDialog: View {
                             editingOldName = nil
                             nameInput = ""
                         }
-                        .font(.system(size: 14, weight: .bold))
+                        .font(.system(size: 17, weight: .bold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 18)
                         .frame(minHeight: 42)
@@ -5509,7 +5515,7 @@ struct StoreManagerDialog: View {
                                 editingOldName = nil
                                 nameInput = ""
                             }
-                            .font(.system(size: 14, weight: .semibold))
+                            .font(.system(size: 17, weight: .semibold))
                             .foregroundStyle(RBColor.warmSandSubtext)
                             .padding(.horizontal, 18)
                             .frame(minHeight: 42)
@@ -5528,7 +5534,7 @@ struct StoreManagerDialog: View {
                                 .fill(Color(hex: tag.colorHex))
                                 .frame(width: 22, height: 22)
                             Text(tag.name)
-                                .font(.system(size: 15, weight: .semibold))
+                                .font(.system(size: 18, weight: .semibold))
                                 .foregroundStyle(RBColor.warmIvoryText)
                             Spacer()
                             Button {
@@ -5537,7 +5543,7 @@ struct StoreManagerDialog: View {
                                 colorInput = tag.colorHex
                             } label: {
                                 Image(systemName: "pencil")
-                                    .font(.system(size: 12))
+                                    .font(.system(size: 15))
                                     .foregroundStyle(.white)
                                     .frame(width: 30, height: 30)
                                     .background(RBColor.plumSolid, in: Circle())
@@ -5550,7 +5556,7 @@ struct StoreManagerDialog: View {
                                 vm.deleteStoreTag(name: tag.name)
                             } label: {
                                 Image(systemName: "trash.fill")
-                                    .font(.system(size: 12))
+                                    .font(.system(size: 15))
                                     .foregroundStyle(.white)
                                     .frame(width: 30, height: 30)
                                     .background(RBColor.crimsonSolid, in: Circle())

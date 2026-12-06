@@ -23,16 +23,16 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
-      - name: Restore GoogleService-Info.plist from GitHub Secret (optional)
-        env:
-          PLIST_B64: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST_BASE64 }}
+      # 注意：唔再用 GOOGLE_SERVICE_INFO_PLIST_BASE64 secret 蓋過 plist。
+      # 舊 secret 入面係已停用嘅 rememberbuy-ios 專案，蓋過咗會令 Google 登入用錯 Client ID（Missing clientID／URL Scheme 未註冊）。
+      # 唯一來源係 repo 入面 RememberBuy/Resources/GoogleService-Info.plist（remember-buy 專案）。
+      - name: Check GoogleService-Info.plist (repo copy is the only source)
         run: |
-          if [ -n "$PLIST_B64" ]; then
-            mkdir -p RememberBuy/Resources
-            echo "$PLIST_B64" | base64 --decode > RememberBuy/Resources/GoogleService-Info.plist
-            echo "Decoded GoogleService-Info.plist from secret."
-          elif [ ! -f RememberBuy/Resources/GoogleService-Info.plist ]; then
-            echo "::warning::未找到 GoogleService-Info.plist，建置後的 App 將以離線訪客模式啟動。若需 Firebase 同步與 AI 識貨，請設定 GOOGLE_SERVICE_INFO_PLIST_BASE64。"
+          if [ ! -f RememberBuy/Resources/GoogleService-Info.plist ]; then
+            echo "::warning::未找到 GoogleService-Info.plist，建置後的 App 將以離線訪客模式啟動。請將 remember-buy 專案嘅 plist 放喺 RememberBuy/Resources/。"
+          else
+            echo "Using repo GoogleService-Info.plist:"
+            grep -o "<key>PROJECT_ID</key>[[:space:]]*<string>[^<]*</string>" RememberBuy/Resources/GoogleService-Info.plist || true
           fi
 
       - name: Generate Xcode project with XcodeGen
