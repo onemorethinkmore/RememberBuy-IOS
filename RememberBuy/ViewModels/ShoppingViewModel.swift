@@ -827,24 +827,6 @@ final class ShoppingViewModel {
         }
     }
 
-    /// 刪晒所有清單之後自動建返一份空白預設清單，App 唔會變成冇清單可用
-    private func ensureDefaultList() {
-        guard lists.isEmpty else { return }
-        let defaultList = ShoppingList(
-            id: UUID().uuidString,
-            userId: firestore.currentUser?.uid ?? "guest_user",
-            name: "日常購物",
-            colorHex: "#FF6B4A",
-            iconName: "cart.fill",
-            budget: 600,
-            createdAt: Date(),
-            updatedAt: Date()
-        )
-        lists.append(defaultList)
-        activeListId = defaultList.id ?? ""
-        enqueuePrivateUpsertList(defaultList)
-    }
-
     func deleteList(id: String) {
         // 協作清單唔可以當私人清單刪除：非建立者 = 退出；建立者 = 提示
         if isCloudSharedList(id) {
@@ -856,8 +838,8 @@ final class ShoppingViewModel {
         lists.removeAll { $0.id == id }
         items.removeAll { $0.listId == id }
         if lists.isEmpty {
-            // 最後一份清單都可以刪（同 Android 一樣），刪後自動建返一份空白預設清單
-            ensureDefaultList()
+            // 最後一份清單都可以刪（同 Android 一樣）：唔再自動建返預設清單，留返空白狀態等用家再建立
+            activeListId = ""
         } else if activeListId == id || !lists.contains(where: { $0.id == activeListId }) {
             activeListId = lists.first?.id ?? ""
         }
@@ -1242,9 +1224,7 @@ final class ShoppingViewModel {
         mergedSharedIds = ids
         dedupeListsById()
 
-        if lists.isEmpty {
-            lists = [ShoppingList(id: "default-hk", userId: "guest_user", name: "日常購物", colorHex: "#FF6B4A", iconName: "cart.fill", budget: 600)]
-        }
+        // 清單可以係零份（同 Android 一樣），唔再自動補一份預設清單
         if !lists.contains(where: { $0.id == activeListId }) {
             activeListId = lists.first?.id ?? ""
         }
@@ -1287,7 +1267,7 @@ final class ShoppingViewModel {
 
     func upgradeActiveListToShared() async throws -> SharedList {
         guard let current = activeList else {
-            return try await createSharedList(name: "日常購物", budget: nil)
+            throw NSError(domain: "SharedList", code: 400, userInfo: [NSLocalizedDescriptionKey: "請先建立一份清單，再升級為多人協作清單"])
         }
         if isCloudSharedList(current.id), let existing = sharedLists.first(where: { $0.id == current.id }) {
             return existing
@@ -1413,7 +1393,7 @@ final class ShoppingViewModel {
             sharedLists.removeAll { $0.id == sharedId }
             persistSharedLists()
             syncSharedListsIntoLists()
-            ensureDefaultList()
+            activeListId = lists.first?.id ?? ""
             saveGuestSnapshot()
             return
         }
@@ -1641,8 +1621,8 @@ final class ShoppingViewModel {
         sharedLists.removeAll { $0.id == id }
         persistSharedLists()
         syncSharedListsIntoLists()
-        // 退出嘅係唯一一份清單時，建返一份空白預設清單
-        ensureDefaultList()
+        // 退出嘅係唯一一份清單時，留返空白狀態（同 Android 一樣，唔自動建預設清單）
+        activeListId = lists.first?.id ?? ""
         saveGuestSnapshot()
         return true
     }
@@ -1840,9 +1820,9 @@ final class ShoppingViewModel {
             }
             self.activeListId = lists.first?.id ?? ""
         } else {
-            let defaultList = ShoppingList(id: "default-hk", userId: "guest_user", name: "日常購物", colorHex: "#FF6B4A", iconName: "cart.fill", budget: 600)
-            self.lists = [defaultList]
-            self.activeListId = defaultList.id ?? ""
+            // 冇本機快照／快照係空：留返零份清單（同 Android 一樣），等用家自己建立第一份
+            self.lists = []
+            self.activeListId = ""
         }
     }
 

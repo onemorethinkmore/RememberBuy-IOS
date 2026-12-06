@@ -234,6 +234,11 @@ struct MainShoppingView: View {
     }
 
     private func openNewItemModal() {
+        // 未有清單時先叫用家建立清單
+        guard !vm.lists.isEmpty else {
+            activeDialog = .newList
+            return
+        }
         editingItem = nil
         newItemName = ""
         newItemCategory = vm.selectedCategory == "全部" ? "蔬菜" : vm.selectedCategory
@@ -454,7 +459,7 @@ struct MainShoppingView: View {
                             Text(l10n.text("關於", "About"))
                                 .font(.system(size: 17, weight: .medium))
                                 .foregroundStyle(RBColor.warmIvoryText)
-                            Text("v54.0")
+                            Text("v59.0")
                                 .font(.system(size: 13, weight: .bold))
                                 .foregroundStyle(RBColor.coralCTA)
                                 .padding(.horizontal, 7)
@@ -709,6 +714,11 @@ struct MainShoppingView: View {
     private func submitQuickAdd() {
         let trimmed = quickAddText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        // 未有清單時先叫用家建立清單，唔好靜靜哋吞咗輸入
+        guard !vm.lists.isEmpty else {
+            activeDialog = .newList
+            return
+        }
         let cat = vm.selectedCategory == "全部" ? "其他" : vm.selectedCategory
         vm.addItem(name: trimmed, category: cat)
         quickAddText = ""
@@ -927,7 +937,35 @@ struct MainShoppingView: View {
     // MARK: - CategoryAisleCard Groups
     private var categoryGroupsStack: some View {
         LazyVStack(spacing: 12) {
-            if vm.groupedItems.isEmpty {
+            if vm.lists.isEmpty {
+                // 零份清單狀態（同 Android 一樣）：等用家建立第一份清單
+                VStack(spacing: 14) {
+                    Image(systemName: "bag.fill")
+                        .font(.system(size: 40, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 92, height: 92)
+                        .background(RBColor.coralCTA, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    Text(l10n.text("目前沒有任何清單", "No lists yet"))
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(RBColor.warmIvoryText)
+                    Text(l10n.text("請點擊「建立新清單」或「新增」建立您的第一份清單！", "Tap \"+ New List\" or \"Add\" to create your first list!"))
+                        .font(.system(size: 15.5))
+                        .foregroundStyle(RBColor.warmSandSubtext)
+                        .multilineTextAlignment(.center)
+                    Button {
+                        activeDialog = .newList
+                    } label: {
+                        Text(l10n.text("+ 建立新清單", "+ New List"))
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 22)
+                            .frame(minHeight: 48)
+                            .background(RBColor.coralCTA, in: Capsule())
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(24)
+            } else if vm.groupedItems.isEmpty {
                 VStack(spacing: 10) {
                     Image(systemName: "cart.badge.plus")
                         .font(.system(size: 33))
