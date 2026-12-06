@@ -135,9 +135,9 @@ final class ShoppingViewModel {
     @ObservationIgnored private var latestRemotePrivateLists: [ShoppingList]?
     @ObservationIgnored private var latestRemotePrivateItems: [ShoppingItem]?
 
-    private var canApplyRemotePrivate: Bool {
-        pendingPrivateSyncOperations.isEmpty && !isProcessingPrivateSyncQueue && privateSyncState != .failed
-    }
+    // v61：唔再用 canApplyRemotePrivate 全域開關。舊開關喺佇列有失敗／未完成操作時
+    // 會永久閂埋接收，令其他裝置嘅新建／刪除／修改永遠唔會即時出現（要返前景先下載到）。
+    // 改為逐個 ID 保護：只有嗰啲有待發送操作嘅清單／商品先唔俾雲端快照覆蓋，其餘即時套用。
 
     private func startPrivateSync(uid: String) {
         if privateListenerUid == uid, privateListsListener != nil, privateItemsListener != nil { return }
@@ -178,16 +178,32 @@ final class ShoppingViewModel {
     }
 
     /// 套用最新雲端快照：updatedAt 較新者贏、雲端有本機冇就補入；
-    /// 其他裝置刪咗嘅私人清單／商品（雲端冇、而本機佇列已清空）喺本機一併移除。
+    /// 其他裝置刪咗嘅私人清單／商品（雲端冇）喺本機一併移除。
+    /// v61：唔再等成條佇列清空先套用。有待發送操作嘅清單／商品 ID 受保護（唔俾快照覆蓋、
+    /// 唔會因為雲端未有而被刪走），其餘即時套用——咁就算某個操作卡住失敗，其他裝置嘅
+    /// 新建／刪除／修改都唔會俾佢拖住。
     private func applyRemotePrivateIfSafe() {
-        guard canApplyRemotePrivate,
+        guard !isProcessingPrivateSyncQueue,
               let remoteLists = latestRemotePrivateLists else { return }
         let shared = mergedSharedIds
         let remoteListIds = Set(remoteLists.compactMap { $0.id })
+        // 有待發送操作嘅 ID：本機最新狀態為準，雲端快照唔可以覆蓋，亦唔可以因為雲端未有而刪走
+        let pendingListIds = Set(pendingPrivateSyncOperations
+            .filter { $0.kind == .upsertList || $0.kind == .deleteList }
+            .compactMap { $0.listId })
+        let pendingUpsertListIds = Set(pendingPrivateSyncOperations
+            .filter { $0.kind == .upsertList }
+            .compactMap { $0.listId })
+        let pendingItemIds = Set(pendingPrivateSyncOperations
+            .filter { $0.kind == .upsertItem || $0.kind == .deleteItem }
+            .compactMap { $0.itemId })
+            .union(pendingPrivateSyncOperations
+                .filter { $0.kind == .deleteItems }
+                .flatMap { $0.itemIds ?? [] })
         var changed = false
 
         for cloud in remoteLists {
-            guard let cid = cloud.id, !shared.contains(cid) else { continue }
+            guard let cid = cloud.id, !shared.contains(cid), !pendingListIds.contains(cid) else { continue }
             if let idx = lists.firstIndex(where: { $0.id == cid }) {
                 if (cloud.updatedAt ?? .distantPast) > (lists[idx].updatedAt ?? .distantPast) {
                     lists[idx] = cloud; changed = true
@@ -196,10 +212,11 @@ final class ShoppingViewModel {
                 lists.append(cloud); changed = true
             }
         }
-        // 本機私人清單（非協作）而雲端冇 = 已喺其他裝置刪除
+        // 本機私人清單（非協作）而雲端冇 = 已喺其他裝置刪除；但未上傳嘅本機新清單唔可以刪走
         let before = lists.count
         lists.removeAll { l in
             guard let id = l.id, !shared.contains(id), l.userId != "guest_user" else { return false }
+            if pendingUpsertListIds.contains(id) { return false }
             return !remoteListIds.contains(id)
         }
         if lists.count != before { changed = true }
@@ -208,7 +225,8 @@ final class ShoppingViewModel {
             let remoteItemIds = Set(remoteItems.compactMap { $0.id })
             let validPrivate = Set(lists.compactMap { $0.id }).subtracting(shared)
             for cloud in remoteItems {
-                guard let cid = cloud.id, validPrivate.contains(cloud.listId) else { continue }
+                guard let cid = cloud.id, validPrivate.contains(cloud.listId),
+                      !pendingItemIds.contains(cid), !pendingListIds.contains(cloud.listId) else { continue }
                 if let idx = items.firstIndex(where: { $0.id == cid }) {
                     if (cloud.updatedAt ?? .distantPast) > (items[idx].updatedAt ?? .distantPast) {
                         items[idx] = cloud; changed = true
@@ -218,10 +236,18 @@ final class ShoppingViewModel {
                 }
             }
             let beforeItems = items.count
-            items.removeAll { !shared.contains($0.listId) && !remoteItemIds.contains($0.id ?? "") }
+            items.removeAll {
+                if pendingItemIds.contains($0.id ?? "") { return false }
+                if pendingUpsertListIds.contains($0.listId) { return false }
+                return !shared.contains($0.listId) && !remoteItemIds.contains($0.id ?? "")
+            }
             if items.count != beforeItems { changed = true }
         }
-        items.removeAll { item in !shared.contains(item.listId) && !lists.contains(where: { l in l.id == item.listId }) }
+        items.removeAll { item in
+            if pendingItemIds.contains(item.id ?? "") { return false }
+            if pendingUpsertListIds.contains(item.listId) { return false }
+            return !shared.contains(item.listId) && !lists.contains(where: { l in l.id == item.listId })
+        }
         if !lists.contains(where: { $0.id == activeListId }) { activeListId = lists.first?.id ?? "" }
         if changed { saveGuestSnapshot() }
     }
