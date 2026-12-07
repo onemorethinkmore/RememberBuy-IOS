@@ -964,6 +964,7 @@ struct SupermarketMapDialog: View {
     @State private var chainFilter: MapChainFilter = .all
     @State private var searchQuery = ""
     @State private var selectedStore: SupermarketStore?
+    @State private var didManuallySelectStore = false
     @State private var copiedAddress = false
     @State private var shouldCenterOnNextLocation = false
     @State private var position: MapCameraPosition = .region(
@@ -1050,6 +1051,21 @@ struct SupermarketMapDialog: View {
             let db = locator.distanceMeters(to: b) ?? .greatestFiniteMagnitude
             return da < db
         }
+    }
+
+    /// v65：每間連鎖店最近分店（同 Android `findNearestByChain` 一致）；冇定位就係 nil。
+    private var nearestByChain: (parknshop: (store: SupermarketStore, distance: Double)?, wellcome: (store: SupermarketStore, distance: Double)?)? {
+        guard locator.userLocation != nil else { return nil }
+        func nearest(for brand: StoreBrand) -> (store: SupermarketStore, distance: Double)? {
+            locator.stores
+                .filter { $0.brand == brand }
+                .compactMap { store -> (store: SupermarketStore, distance: Double)? in
+                    guard let d = locator.distanceMeters(to: store) else { return nil }
+                    return (store, d)
+                }
+                .min(by: { $0.distance < $1.distance })
+        }
+        return (nearest(for: .parknshop), nearest(for: .wellcome))
     }
 
     var body: some View {
@@ -1178,6 +1194,13 @@ struct SupermarketMapDialog: View {
                     selectedStore = nearest
                 }
             }
+            // v65：定位一到就自動揀最近分店（同 Android 一致），除非用戶已經手動揀過／正在搜尋
+            if loc != nil, searchQuery.isEmpty, !didManuallySelectStore, let nearest = nearestByChain {
+                let closest = [nearest.parknshop, nearest.wellcome].compactMap { $0 }.min(by: { $0.distance < $1.distance })
+                if let closest {
+                    selectedStore = closest.store
+                }
+            }
         }
         .onDisappear {
             locator.stopUpdatingLocation()
@@ -1302,6 +1325,7 @@ struct SupermarketMapDialog: View {
                 ForEach(filteredStores) { store in
                     Annotation(store.name, coordinate: store.coordinate) {
                         Button {
+                            didManuallySelectStore = true
                             selectedStore = store
                             copiedAddress = false
                             withAnimation(.easeInOut(duration: 0.25)) {
@@ -1408,6 +1432,41 @@ struct SupermarketMapDialog: View {
         }
     }
 
+    /// v65：最近分店推薦卡（同 Android `NearestStoreSuggestionCard` 一致）。
+    private func nearestStoreCard(store: SupermarketStore, distanceMeters: Double, accent: Color, chainName: String) -> some View {
+        let isSelected = selectedStore?.id == store.id
+        return Button {
+            didManuallySelectStore = true
+            selectedStore = store
+            copiedAddress = false
+            withAnimation(.easeInOut(duration: 0.25)) {
+                position = .region(MKCoordinateRegion(center: store.coordinate, span: MKCoordinateSpan(latitudeDelta: 0.015, longitudeDelta: 0.015)))
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack {
+                    Text(l10n.text("最近\(chainName)", "Nearest \(chainName)"))
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(accent)
+                    Spacer()
+                    Text(formatDistanceLabel(distanceMeters, english: l10n.language == .en))
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(RBColor.emeraldSolid)
+                }
+                Text(store.name)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(RBColor.warmIvoryText)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(isSelected ? accent.opacity(0.12) : RBColor.darkCardElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(accent.opacity(isSelected ? 0.9 : 0.4), lineWidth: isSelected ? 1.5 : 1))
+        }
+        .buttonStyle(.plain)
+    }
+
     private var detailsAndNearestSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(searchQuery.isEmpty
@@ -1415,6 +1474,46 @@ struct SupermarketMapDialog: View {
                 : l10n.text("搜尋「\(searchQuery)」共找到 \(filteredStores.count) 間分店", "Found \(filteredStores.count) branches for '\(searchQuery)'"))
                 .font(.system(size: 14.5, weight: .bold))
                 .foregroundStyle(RBColor.warmSandSubtext)
+
+            // v65：根據位置推薦最近分店（同 Android 一致）：最近百佳＋最近惠康各一張卡
+            if let nearest = nearestByChain {
+                Text(l10n.text("根據你的位置推薦最近分店", "Nearest Branches to You"))
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(RBColor.warmSandSubtext)
+                HStack(spacing: 8) {
+                    if let pns = nearest.parknshop {
+                        nearestStoreCard(store: pns.store, distanceMeters: pns.distance, accent: RBColor.stampIndigo, chainName: l10n.text("百佳", "PARKnSHOP"))
+                    }
+                    if let wel = nearest.wellcome {
+                        nearestStoreCard(store: wel.store, distanceMeters: wel.distance, accent: RBColor.stampRose, chainName: l10n.text("惠康", "Wellcome"))
+                    }
+                }
+            } else if locator.userLocation == nil,
+                      locator.authorizationStatus != .denied,
+                      locator.authorizationStatus != .restricted {
+                // 未有定位：提示開啟定位（同 Android 嘅 locationPermissionPrompt 一致；被拒絕嗰陣地圖上面已經有紅色提示＋設定按鈕）
+                HStack(spacing: 8) {
+                    Image(systemName: "location.fill")
+                        .font(.system(size: 16))
+                        .foregroundStyle(RBColor.oceanBlueSolid)
+                    Text(l10n.text("開啟定位即可顯示你的位置及推薦最近百佳、惠康分店", "Enable location to show your pin & nearest PARKnSHOP / Wellcome"))
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(RBColor.warmIvoryText)
+                    Spacer(minLength: 4)
+                    Button(l10n.text("立即定位", "Locate Now")) {
+                        locator.requestLocation()
+                    }
+                    .font(.system(size: 13.5, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(RBColor.oceanBlueSolid, in: Capsule())
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(RBColor.oceanBlueSolid.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(RBColor.oceanBlueSolid.opacity(0.35), lineWidth: 1))
+            }
 
             if let store = selectedStore ?? filteredStores.first {
                 let chainColor = store.brand == .parknshop ? RBColor.stampIndigo : RBColor.stampRose
@@ -1503,6 +1602,7 @@ struct SupermarketMapDialog: View {
                 ForEach(filteredStores.prefix(80)) { branch in
                     let isSelected = (selectedStore?.id ?? filteredStores.first?.id) == branch.id
                     Button {
+                        didManuallySelectStore = true
                         selectedStore = branch
                         copiedAddress = false
                         withAnimation(.easeInOut(duration: 0.25)) {
@@ -1537,6 +1637,145 @@ struct SupermarketMapDialog: View {
                     }
                 }
             }
+        }
+    }
+}
+
+// MARK: - 3b. CheapestNearbyDialog (v65, 由 Android v54.16 CheapestNearbyDialog.kt 移植)
+/// 「附近邊間最平」底部比較表：行按價錢由平到貴排，最平嗰行高亮＋「最平」徽章；
+/// 每行顯示分店名＋該連鎖店網上價＋分店距離（價錢按連鎖店計，唔係按分店計）。
+/// 冇定位嗰陣行只顯示連鎖店名＋價錢，下面有「開啟定位」按鈕。
+struct CheapestNearbyDialog: View {
+    @Environment(ShoppingViewModel.self) private var vm
+    @Environment(LocalizationManager.self) private var l10n
+    let item: ShoppingItem
+    let onDismiss: () -> Void
+
+    private var options: [NearbyBranchOption] { vm.cheapestNearbyOptions(for: item.name) }
+    private var hasLocation: Bool { vm.cheapestNearbyLocator.userLocation != nil }
+    private var isEnglish: Bool { l10n.language == .en }
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Color.black.opacity(0.45)
+                .ignoresSafeArea()
+                .onTapGesture { onDismiss() }
+
+            VStack(alignment: .leading, spacing: 0) {
+                Capsule()
+                    .fill(RBColor.darkWarmBorder)
+                    .frame(width: 40, height: 4)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.top, 12)
+
+                Text(l10n.text("附近邊間最平 — \(item.name)", "Cheapest nearby — \(item.name)"))
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(RBColor.warmIvoryText)
+                    .padding(.top, 12)
+
+                Text(l10n.text("價錢為連鎖店網上價，個別分店或有差異", "Online chain prices; individual branches may vary slightly"))
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(RBColor.warmSandSubtext)
+                    .padding(.top, 4)
+
+                if options.isEmpty {
+                    Text(l10n.text("呢件貨暫無格價資料", "No price data for this item yet"))
+                        .font(.system(size: 16))
+                        .foregroundStyle(RBColor.warmSandSubtext)
+                        .padding(.top, 12)
+                } else {
+                    let cheapestPrice = options.map(\.price).min() ?? 0
+                    VStack(spacing: 8) {
+                        ForEach(options, id: \.chain) { option in
+                            let isCheapest = option.price == cheapestPrice
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 8) {
+                                        Text(option.store?.name ?? chainTitle(option.chain, english: isEnglish))
+                                            .font(.system(size: 16, weight: .bold))
+                                            .foregroundStyle(RBColor.warmIvoryText)
+                                            .lineLimit(1)
+                                        if isCheapest {
+                                            Text(l10n.text("最平", "Cheapest"))
+                                                .font(.system(size: 11, weight: .bold))
+                                                .foregroundStyle(.white)
+                                                .padding(.horizontal, 7)
+                                                .padding(.vertical, 2)
+                                                .background(RBColor.emeraldSolid, in: Capsule())
+                                        }
+                                    }
+                                    if let store = option.store {
+                                        Text(store.district)
+                                            .font(.system(size: 13))
+                                            .foregroundStyle(RBColor.warmSandSubtext)
+                                    }
+                                }
+                                Spacer()
+                                VStack(alignment: .trailing, spacing: 2) {
+                                    Text(formatShortPrice(option.price))
+                                        .font(.system(size: 16, weight: .bold))
+                                        .foregroundStyle(isCheapest ? RBColor.emeraldSolid : RBColor.warmIvoryText)
+                                    if let meters = option.distanceMeters {
+                                        Text(formatKmDistance(meters))
+                                            .font(.system(size: 13))
+                                            .foregroundStyle(RBColor.warmSandSubtext)
+                                    }
+                                }
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 12)
+                            .background(
+                                isCheapest ? RBColor.emeraldSolid.opacity(0.10) : Color.clear,
+                                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .stroke(isCheapest ? RBColor.emeraldSolid.opacity(0.6) : RBColor.darkWarmBorder, lineWidth: 1)
+                            )
+                        }
+                    }
+                    .padding(.top, 12)
+                }
+
+                if !hasLocation && !options.isEmpty {
+                    Text(l10n.text("未有定位，只顯示各連鎖店價錢", "No location yet — showing chain prices only"))
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(RBColor.warmSandSubtext)
+                        .padding(.top, 12)
+                    Button {
+                        vm.refreshCheapestNearbyLocation()
+                    } label: {
+                        Text(l10n.text("開啟定位，顯示最近分店及距離", "Enable location to show nearest branches"))
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(RBColor.coralCTA, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 8)
+                }
+
+                Button {
+                    onDismiss()
+                } label: {
+                    Text(l10n.text("關閉", "Close"))
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(RBColor.warmIvoryText)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(RBColor.darkCardElevated, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 12)
+                .padding(.bottom, 6)
+            }
+            .padding(.horizontal, 18)
+            .padding(.bottom, 14)
+            .background(
+                .white,
+                in: UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24)
+            )
         }
     }
 }
@@ -5357,7 +5596,7 @@ struct AboutDialog: View {
     var body: some View {
         StandardNavDialog(title: l10n.text("關於記住買 RememberBuy", "About RememberBuy"), systemImage: "info.circle.fill", accentColor: RBColor.coralCTA, onDismiss: onDismiss) {
             VStack(alignment: .leading, spacing: 12) {
-                Text(l10n.text("RememberBuy 記住買 iOS (v64.0)", "RememberBuy iOS (v64.0)"))
+                Text(l10n.text("RememberBuy 記住買 iOS (v65.0)", "RememberBuy iOS (v65.0)"))
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(RBColor.warmIvoryText)
                 Text(l10n.text(

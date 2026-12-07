@@ -116,6 +116,66 @@ final class ShoppingViewModel {
     /// ⋮ 選單帳戶列用：Google 帳戶 email（無則 nil）
     var accountEmail: String? { firestore.currentUser?.email }
 
+    // MARK: - 「附近邊間最平」(v65, 由 Android v54.16 移植)
+    /// 最平價錢用嘅定位＋分店表（獨立實例，地圖對話框有自己嗰個）。
+    let cheapestNearbyLocator = StoreLocatorService()
+    /// 每個商品名（normalize 後）對應嘅連鎖店價錢；只係今次 App session 嘅快取。
+    var cheapestNearbyPrices: [String: [ChainPrice]] = [:]
+    @ObservationIgnored private var cheapestNearbyInFlight: Set<String> = []
+    @ObservationIgnored private var cheapestNearbyLocationRequested = false
+    @ObservationIgnored private var cheapestNearbyStoresRequested = false
+
+    /**
+     * 載入「附近邊間最平」所需資料（每個 session 做一次）：OPW 連鎖店價錢、
+     * 裝置定位（只喺已經授權嗰陣先攞 — 首頁絕對唔彈權限）同全港分店表。
+     * 喺首頁每次重繪嗰陣叫都安全：已經快取／載入緊嘅名會跳過。
+     */
+    func ensureCheapestNearbyData(itemNames: [String]) {
+        Task { @MainActor in
+            if !cheapestNearbyLocationRequested {
+                cheapestNearbyLocationRequested = true
+                let status = cheapestNearbyLocator.authorizationStatus
+                if status == .authorizedWhenInUse || status == .authorizedAlways {
+                    cheapestNearbyLocator.requestLocation()
+                }
+            }
+            if !cheapestNearbyStoresRequested {
+                cheapestNearbyStoresRequested = true
+                await cheapestNearbyLocator.loadAllHKBranches()
+            }
+            let pending = itemNames
+                .map { (name: $0, key: normalizeCheapestName($0)) }
+                .filter { !$0.key.isEmpty && cheapestNearbyPrices[$0.key] == nil }
+                .filter { cheapestNearbyInFlight.insert($0.key).inserted }
+            for (originalName, key) in pending {
+                let chainPrices = await SupermarketPriceService.shared.findBestOpwMatch(query: originalName)
+                cheapestNearbyPrices[key] = chainPrices
+                cheapestNearbyInFlight.remove(key)
+            }
+        }
+    }
+
+    /// 用戶喺比較表撳「開啟定位」之後再攞定位（呢度先會彈權限提示）。
+    func refreshCheapestNearbyLocation() {
+        cheapestNearbyLocator.requestLocation()
+    }
+
+    /// 一件商品嘅比較表行（按價錢由平到貴排），畀比較表用。
+    func cheapestNearbyOptions(for itemName: String) -> [NearbyBranchOption] {
+        let prices = cheapestNearbyPrices[normalizeCheapestName(itemName)] ?? []
+        if prices.isEmpty { return [] }
+        return buildNearbyOptions(
+            chainPrices: prices,
+            stores: cheapestNearbyLocator.stores,
+            userLocation: cheapestNearbyLocator.userLocation
+        )
+    }
+
+    /// 商品卡上面綠色嗰行（最平嗰間）；冇價錢資料就係 nil，唔顯示。
+    func cheapestNearbyLine(for itemName: String) -> CheapestNearbyLine? {
+        cheapestLineFor(cheapestNearbyOptions(for: itemName))
+    }
+
     private let firestore = FirestoreService()
     @ObservationIgnored private var authStateHandle: AuthStateDidChangeListenerHandle?
     @ObservationIgnored private var sharedListListener: ListenerRegistration?

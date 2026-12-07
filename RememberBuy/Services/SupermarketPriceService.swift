@@ -56,6 +56,265 @@ actor SupermarketPriceService {
         return finalResults
     }
 
+    // MARK: - 「附近邊間最平」(v65, 由 Android v54.16 移植)
+    // OPW 指數專用查價：只讀消委會 OPW JSON，唔掂惠康／百佳即時網站，
+    // 亦唔用 fallbackHKQuotes 嘅參考價（嗰啲唔係真價錢）。
+    // OPW JSON 全份載入一次之後喺記憶體入面查（同 Android 一致）。
+
+    private struct IndexedOpwRow {
+        let zhJoined: String
+        let hansJoined: String
+        let enJoined: String
+        let fullText: String
+        let fullCompact: String
+        let productName: String
+        let brandName: String
+        let wellcomePrice: Double?
+        let parknshopPrice: Double?
+        let wellcomeOffer: String?
+        let parknshopOffer: String?
+    }
+
+    private var opwIndexedCache: [IndexedOpwRow]?
+
+    /// v54.16 `findBestOpwMatch` 嘅 iOS 版：回傳最佳配對商品每間連鎖店嘅
+    /// 有效價錢（特價均價優先，否則現價）；搵唔到就回傳空陣列。
+    func findBestOpwMatch(query: String) async -> [ChainPrice] {
+        let cleanQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanQuery.isEmpty else { return [] }
+        let normalizedQuery = Self.normalizeText(cleanQuery)
+        let tokens = normalizedQuery
+            .split(whereSeparator: { $0 == " " || $0 == "," || $0 == "，" || $0 == "+" })
+            .map(String.init)
+            .filter { !$0.isEmpty }
+        guard !tokens.isEmpty else { return [] }
+
+        let indexed = await fetchOpwIndexed()
+        guard !indexed.isEmpty else { return [] }
+
+        let contentTokens = tokens.filter { token in
+            token.range(of: #"^\d+(\.\d+)?(ml|g|kg|l|pcs)?$"#, options: .regularExpression) == nil
+        }
+
+        var matched = evaluateOpwMatches(indexed, normalizedQuery: normalizedQuery, tokens: tokens, contentTokens: contentTokens, requireAllTokens: true, useContentTokensOnly: false)
+        if matched.isEmpty && !contentTokens.isEmpty && contentTokens.count < tokens.count {
+            matched = evaluateOpwMatches(indexed, normalizedQuery: normalizedQuery, tokens: tokens, contentTokens: contentTokens, requireAllTokens: true, useContentTokensOnly: true)
+        }
+        if matched.isEmpty && contentTokens.count >= 2 {
+            matched = evaluateOpwMatches(indexed, normalizedQuery: normalizedQuery, tokens: tokens, contentTokens: contentTokens, requireAllTokens: false, useContentTokensOnly: true)
+        }
+
+        return matched.sorted { $0.score > $1.score }.first?.chainPrices ?? []
+    }
+
+    private func evaluateOpwMatches(
+        _ indexed: [IndexedOpwRow],
+        normalizedQuery: String,
+        tokens: [String],
+        contentTokens: [String],
+        requireAllTokens: Bool,
+        useContentTokensOnly: Bool
+    ) -> [(chainPrices: [ChainPrice], score: Int)] {
+        let activeTokens = (useContentTokensOnly && !contentTokens.isEmpty) ? contentTokens : tokens
+        let activeCompactTokens = activeTokens.map { Self.compactText($0) }.filter { !$0.isEmpty }
+        var list: [(chainPrices: [ChainPrice], score: Int)] = []
+
+        for row in indexed {
+            let isMatch: Bool
+            if activeTokens.count > 1 {
+                var matchedCount = 0
+                for (idx, tok) in activeTokens.enumerated() {
+                    let cTok = idx < activeCompactTokens.count ? activeCompactTokens[idx] : tok
+                    if row.fullText.contains(tok) || row.fullCompact.contains(cTok) {
+                        matchedCount += 1
+                    }
+                }
+                isMatch = requireAllTokens
+                    ? (matchedCount == activeTokens.count)
+                    : (matchedCount >= max(1, activeTokens.count - 1))
+            } else {
+                let singleNorm = activeTokens.first ?? normalizedQuery
+                let singleCompact = Self.compactText(singleNorm)
+                isMatch = row.zhJoined.contains(singleCompact)
+                    || row.hansJoined.contains(singleCompact)
+                    || row.enJoined.contains(singleNorm)
+                    || row.fullCompact.contains(singleCompact)
+                    || row.fullText.contains(singleNorm)
+            }
+            guard isMatch else { continue }
+            guard row.wellcomePrice != nil || row.parknshopPrice != nil
+                || row.wellcomeOffer != nil || row.parknshopOffer != nil else { continue }
+
+            var chainPrices: [ChainPrice] = []
+            if let price = Self.effectivePrice(current: row.wellcomePrice, offer: row.wellcomeOffer) {
+                chainPrices.append(ChainPrice(
+                    chain: .wellcome, price: price,
+                    isPromo: Self.parsePromoUnit(offerText: row.wellcomeOffer ?? "", currentPrice: row.wellcomePrice) != nil
+                ))
+            }
+            if let price = Self.effectivePrice(current: row.parknshopPrice, offer: row.parknshopOffer) {
+                chainPrices.append(ChainPrice(
+                    chain: .parknshop, price: price,
+                    isPromo: Self.parsePromoUnit(offerText: row.parknshopOffer ?? "", currentPrice: row.parknshopPrice) != nil
+                ))
+            }
+            guard !chainPrices.isEmpty else { continue }
+
+            var score = Self.scoreTextMatch(normalizedQuery: normalizedQuery, tokens: activeTokens, brand: row.brandName, name: row.productName)
+            if !requireAllTokens { score -= 20 }
+            if chainPrices.count == 2 { score += 25 }
+            list.append((chainPrices: chainPrices, score: score))
+        }
+        return list
+    }
+
+    /// 有效價錢：特價均價優先，否則現價（同 Android `effectiveChainPrice` 一致）。
+    private nonisolated static func effectivePrice(current: Double?, offer: String?) -> Double? {
+        guard let offer, !offer.isEmpty else { return current }
+        return parsePromoUnit(offerText: offer, currentPrice: current) ?? current
+    }
+
+    private nonisolated static func scoreTextMatch(normalizedQuery: String, tokens: [String], brand: String, name: String) -> Int {
+        let combined = normalizeText("\(brand) \(name)")
+        let compactCombined = compactText(combined)
+        let compactQ = compactText(normalizedQuery)
+        var score = 0
+        if compactCombined.contains(compactQ) { score += 60 }
+        if combined.contains(normalizedQuery) { score += 20 }
+        for tok in tokens {
+            if combined.contains(tok) || compactCombined.contains(compactText(tok)) {
+                score += 15
+            }
+        }
+        if compactCombined.hasPrefix(compactQ) { score += 10 }
+        return score
+    }
+
+    /// 特價均價解析（同 Android `parsePromoUnit` 一致）：
+    /// 模式 1「買2件$14」→ 總價／件數；模式 2「買2件慳$4」→（現價×件數−慳咗）／件數。
+    private nonisolated static func parsePromoUnit(offerText: String, currentPrice: Double?) -> Double? {
+        let normalizedOffer = offerText.precomposedStringWithCompatibilityMapping
+        let nsOffer = normalizedOffer as NSString
+        if let regex = try? NSRegularExpression(pattern: #"買?(\d+)件[\$只需]*([\d.]+)"#),
+           let m = regex.firstMatch(in: normalizedOffer, range: NSRange(location: 0, length: nsOffer.length)),
+           m.numberOfRanges == 3,
+           let qty = Int(nsOffer.substring(with: m.range(at: 1))),
+           let total = Double(nsOffer.substring(with: m.range(at: 2))),
+           qty > 0, total > 0 {
+            return total / Double(qty)
+        }
+        if let regex = try? NSRegularExpression(pattern: #"買?(\d+)件慳[\$]*([\d.]+)"#),
+           let m = regex.firstMatch(in: normalizedOffer, range: NSRange(location: 0, length: nsOffer.length)),
+           m.numberOfRanges == 3,
+           let qty = Int(nsOffer.substring(with: m.range(at: 1))),
+           let save = Double(nsOffer.substring(with: m.range(at: 2))),
+           let currentPrice, qty > 0 {
+            return max(0.0, ((currentPrice * Double(qty)) - save) / Double(qty))
+        }
+        return nil
+    }
+
+    private nonisolated static func normalizeHkVariants(_ input: String) -> String {
+        var result = input
+        for (from, to) in [("佰", "百"), ("蕃", "番"), ("菓", "果"), ("臺", "台"), ("麪", "麵"), ("麺", "麵"), ("衛", "衞"), ("邨", "村"), ("裏", "裡")] {
+            result = result.replacingOccurrences(of: from, with: to)
+        }
+        return result
+    }
+
+    private nonisolated static func normalizeText(_ input: String) -> String {
+        let lowered = normalizeHkVariants(input.precomposedStringWithCompatibilityMapping).lowercased()
+        let collapsed = lowered.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+        return collapsed.trimmingCharacters(in: .whitespaces)
+    }
+
+    private nonisolated static func compactText(_ normalized: String) -> String {
+        normalized.replacingOccurrences(of: "[\\s\\p{P}]+", with: "", options: .regularExpression)
+    }
+
+    private func fetchOpwIndexed() async -> [IndexedOpwRow] {
+        if let cached = opwIndexedCache { return cached }
+        guard let url = URL(string: "https://online-price-watch.consumer.org.hk/opw/opendata/pricewatch.json") else { return [] }
+        do {
+            var req = URLRequest(url: url, timeoutInterval: 6.5)
+            req.setValue(browserUA, forHTTPHeaderField: "User-Agent")
+            let (data, _) = try await URLSession.shared.data(for: req)
+            let obj = try JSONSerialization.jsonObject(with: data)
+            let rows: [[String: Any]]
+            if let arr = obj as? [[String: Any]] {
+                rows = arr
+            } else if let dict = obj as? [String: Any], let dataArr = dict["data"] as? [[String: Any]] {
+                rows = dataArr
+            } else {
+                rows = []
+            }
+            let indexed = rows.map { Self.indexOpwRow($0) }
+            opwIndexedCache = indexed
+            return indexed
+        } catch {
+            return opwIndexedCache ?? []
+        }
+    }
+
+    private nonisolated static func indexOpwRow(_ row: [String: Any]) -> IndexedOpwRow {
+        func langText(_ dict: [String: Any]?, _ key: String) -> String {
+            dict?[key] as? String ?? ""
+        }
+        func bestText(_ dict: [String: Any]?) -> String {
+            let zhHant = langText(dict, "zh-Hant")
+            if !zhHant.isEmpty { return zhHant }
+            let zhHans = langText(dict, "zh-Hans")
+            if !zhHans.isEmpty { return zhHans }
+            return langText(dict, "en")
+        }
+        let brand = row["brand"] as? [String: Any]
+        let name = row["name"] as? [String: Any]
+        let cat3 = row["cat3Name"] as? [String: Any]
+        let brandZhHant = normalizeText(langText(brand, "zh-Hant"))
+        let brandZhHans = normalizeText(langText(brand, "zh-Hans"))
+        let brandEn = normalizeText(langText(brand, "en"))
+        let nameZhHant = normalizeText(langText(name, "zh-Hant"))
+        let nameZhHans = normalizeText(langText(name, "zh-Hans"))
+        let nameEn = normalizeText(langText(name, "en"))
+        let catZh = normalizeText(langText(cat3, "zh-Hant"))
+
+        var wellcomePrice: Double? = nil
+        var parknshopPrice: Double? = nil
+        if let prices = row["prices"] as? [[String: Any]] {
+            for p in prices {
+                let code = ((p["supermarketCode"] as? String) ?? "").uppercased()
+                let value = Double("\(p["price"] ?? "")")
+                if code == "WELLCOME" { wellcomePrice = value }
+                else if code == "PARKNSHOP" { parknshopPrice = value }
+            }
+        }
+        var wellcomeOffer: String? = nil
+        var parknshopOffer: String? = nil
+        if let offers = row["offers"] as? [[String: Any]] {
+            for o in offers {
+                let code = ((o["supermarketCode"] as? String) ?? "").uppercased()
+                let text = bestText(o)
+                if text.isEmpty { continue }
+                if code == "WELLCOME" { wellcomeOffer = text }
+                else if code == "PARKNSHOP" { parknshopOffer = text }
+            }
+        }
+
+        return IndexedOpwRow(
+            zhJoined: compactText("\(brandZhHant)\(nameZhHant)"),
+            hansJoined: compactText("\(brandZhHans)\(nameZhHans)"),
+            enJoined: "\(brandEn) \(nameEn)",
+            fullText: "\(brandZhHant) \(brandEn) \(nameZhHant) \(nameEn) \(brandZhHans) \(nameZhHans) \(catZh)",
+            fullCompact: compactText("\(brandZhHant) \(brandEn) \(nameZhHant) \(nameEn) \(brandZhHans) \(nameZhHans) \(catZh)"),
+            productName: bestText(name).isEmpty ? "未知商品" : bestText(name),
+            brandName: bestText(brand),
+            wellcomePrice: wellcomePrice,
+            parknshopPrice: parknshopPrice,
+            wellcomeOffer: wellcomeOffer,
+            parknshopOffer: parknshopOffer
+        )
+    }
+
     private static func fallbackHKQuotes(for key: String) -> [SupermarketProductQuote] {
         let catalog: [(keywords: [String], name: String, wPrice: Double, wOffer: String?, pPrice: Double, pOffer: String?)] = [
             (["奶", "鮮奶", "milk", "維記", "十字"], "維記／十字牌鮮牛奶 946ml", 24.9, "2盒優惠 $45", 25.5, "會員特價"),

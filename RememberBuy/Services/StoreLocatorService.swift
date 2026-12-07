@@ -23,6 +23,41 @@ struct SupermarketStore: Identifiable, Hashable {
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }
 
+/// v65：分店表磁碟快取（`hk_supermarket_stores_v3.json`，同 Android 一致）用。
+/// 用 extension 加 Codable，等 memberwise init 唔受影響；經緯度分開存（CLLocationCoordinate2D 本身唔係 Codable）。
+extension SupermarketStore: Codable {
+    enum CodingKeys: String, CodingKey {
+        case id, brand, name, district, address, latitude, longitude, openingHours, phone
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        brand = try container.decode(StoreBrand.self, forKey: .brand)
+        name = try container.decode(String.self, forKey: .name)
+        district = try container.decode(String.self, forKey: .district)
+        address = try container.decode(String.self, forKey: .address)
+        let latitude = try container.decode(Double.self, forKey: .latitude)
+        let longitude = try container.decode(Double.self, forKey: .longitude)
+        coordinate = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+        openingHours = try container.decodeIfPresent(String.self, forKey: .openingHours)
+        phone = try container.decodeIfPresent(String.self, forKey: .phone)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(brand, forKey: .brand)
+        try container.encode(name, forKey: .name)
+        try container.encode(district, forKey: .district)
+        try container.encode(address, forKey: .address)
+        try container.encode(coordinate.latitude, forKey: .latitude)
+        try container.encode(coordinate.longitude, forKey: .longitude)
+        try container.encodeIfPresent(openingHours, forKey: .openingHours)
+        try container.encodeIfPresent(phone, forKey: .phone)
+    }
+}
+
 @MainActor
 @Observable
 final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
@@ -127,11 +162,45 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
         return userLocation.distance(from: CLLocation(latitude: store.coordinate.latitude, longitude: store.coordinate.longitude))
     }
 
+    // MARK: - 分店表磁碟快取 (v65, 同 Android `hk_supermarket_stores_v3.json` 一致：7 日有效)
+    private static let storeCacheFileName = "hk_supermarket_stores_v3.json"
+    private static let storeCacheTTL: TimeInterval = 7 * 24 * 3600
+
+    private nonisolated static func storeCacheURL() -> URL? {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent(storeCacheFileName)
+    }
+
+    private nonisolated static func readCachedStores(ignoreExpiry: Bool) -> [SupermarketStore]? {
+        guard let url = storeCacheURL(),
+              let data = try? Data(contentsOf: url) else { return nil }
+        if !ignoreExpiry {
+            guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+                  let modified = attrs[.modificationDate] as? Date,
+                  Date().timeIntervalSince(modified) < storeCacheTTL else { return nil }
+        }
+        return try? JSONDecoder().decode([SupermarketStore].self, from: data)
+    }
+
+    private nonisolated static func writeCachedStores(_ stores: [SupermarketStore]) {
+        guard let url = storeCacheURL(),
+              let data = try? JSONEncoder().encode(stores) else { return }
+        try? data.write(to: url, options: .atomic)
+    }
+
     func loadAllHKBranches(forceRefresh: Bool = false) async {
         if stores.isEmpty {
             self.stores = Self.baselineHKStores
         }
         guard forceRefresh || stores.count <= Self.baselineHKStores.count else { return }
+        // 另一邊已經喺度載入緊（例如 VM 同地圖對話框同時叫）：唔好重覆拉網絡
+        guard !isLoading else { return }
+
+        // 先用 7 日內嘅磁碟快取（唔使每次冷啟動都拉網絡；同 Android 一致）
+        if !forceRefresh, let cached = Self.readCachedStores(ignoreExpiry: false), !cached.isEmpty {
+            self.stores = cached
+            return
+        }
 
         isLoading = true
         defer { isLoading = false }
@@ -160,34 +229,61 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
             return combined
         }
 
-        self.stores = loaded
+        if loaded.count > Self.baselineHKStores.count {
+            self.stores = loaded
+            Self.writeCachedStores(loaded)
+        } else if let stale = Self.readCachedStores(ignoreExpiry: true), !stale.isEmpty {
+            // 拉唔到新資料：用過期快取頂住（好過得返 100 間 baseline）
+            self.stores = stale
+        } else {
+            self.stores = loaded
+        }
     }
 
+    private nonisolated static func haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double) -> Double {
+        let earthRadius = 6_371_000.0
+        let dLat = (lat2 - lat1) * .pi / 180.0
+        let dLon = (lon2 - lon1) * .pi / 180.0
+        let a = sin(dLat / 2) * sin(dLat / 2)
+            + cos(lat1 * .pi / 180.0) * cos(lat2 * .pi / 180.0) * sin(dLon / 2) * sin(dLon / 2)
+        return 2 * earthRadius * asin(sqrt(a))
+    }
+
+    /// 淨係得品牌名、冇分店名嘅通用名（例如 OSM 淨係寫「惠康」）：同 Android `isGenericStoreName` 一致。
+    private nonisolated static func isGenericStoreName(_ name: String) -> Bool {
+        let clean = name.lowercased()
+            .replacingOccurrences(of: "超級市場", with: "")
+            .replacingOccurrences(of: "百佳", with: "")
+            .replacingOccurrences(of: "惠康", with: "")
+            .replacingOccurrences(of: "parknshop", with: "")
+            .replacingOccurrences(of: "wellcome", with: "")
+            .replacingOccurrences(of: "market place", with: "")
+            .trimmingCharacters(in: .whitespaces)
+        return clean.isEmpty
+    }
+
+    /// 兩間分店係咪可能同一間（同 Android v54.12 `sameBranchLikely` 一致）：
+    /// 其中一邊係通用名，或者名互相包含，或者其中一邊個名包含對方嘅地區名。
+    /// iOS 冇 Android 嘅 subDistrict 欄位，用 district 代替。
+    private nonisolated static func sameBranchLikely(_ a: SupermarketStore, _ b: SupermarketStore) -> Bool {
+        if isGenericStoreName(a.name) || isGenericStoreName(b.name) { return true }
+        if !b.district.isEmpty && a.name.contains(b.district) { return true }
+        if !a.district.isEmpty && b.name.contains(a.district) { return true }
+        let na = a.name.lowercased()
+        let nb = b.name.lowercased()
+        return !na.isEmpty && !nb.isEmpty && (na.contains(nb) || nb.contains(na))
+    }
+
+    /// v65：同 Android v54.12 嘅去重邏輯一致 — 35 米內都要名相似先合併
+    ///（同一商場可以有兩間同品牌分店，例如 TASTE + PARKnSHOP，唔可以齋靠距離合併）；
+    /// 90 米內只合併名相似嘅（Android 只限跨來源； iOS 唔記來源，一律用名相似把關）。
     private nonisolated static func isSameBranch(_ a: SupermarketStore, _ b: SupermarketStore) -> Bool {
         if a.id == b.id { return true }
         guard a.brand == b.brand else { return false }
-        let dLat = abs(a.coordinate.latitude - b.coordinate.latitude)
-        let dLng = abs(a.coordinate.longitude - b.coordinate.longitude)
-        if dLat < 0.0005 && dLng < 0.0005 {
-            return true
-        }
-        if dLat < 0.0010 && dLng < 0.0010 {
-            let coreA = normalizeStoreName(a.name)
-            let coreB = normalizeStoreName(b.name)
-            if !coreA.isEmpty && !coreB.isEmpty && (coreA.contains(coreB) || coreB.contains(coreA)) {
-                return true
-            }
-        }
+        let dist = haversineMeters(lat1: a.coordinate.latitude, lon1: a.coordinate.longitude, lat2: b.coordinate.latitude, lon2: b.coordinate.longitude)
+        if dist <= 35.0 { return sameBranchLikely(a, b) }
+        if dist <= 90.0 { return sameBranchLikely(a, b) }
         return false
-    }
-
-    private nonisolated static func normalizeStoreName(_ name: String) -> String {
-        let prefixes = ["百佳超級市場", "惠康超級市場", "taste by parknshop", "market place by jasons", "market place", "parknshop", "wellcome", "taste", "fusion", "fresh", "great"]
-        var result = name.lowercased()
-        for prefix in prefixes {
-            result = result.replacingOccurrences(of: prefix, with: "")
-        }
-        return result.trimmingCharacters(in: CharacterSet(charactersIn: "（）() /-_　"))
     }
 
     private nonisolated static func fetchOverpassHKStores() async -> [SupermarketStore] {
@@ -420,7 +516,7 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
     ]
 
     private nonisolated static func fetchParknShopStores() async -> [SupermarketStore] {
-        guard let url = URL(string: "https://api.pns.hk/api/v2/pnshk/stores?fields=FULL&pageSize=400&lang=zh_HK") else { return [] }
+        guard let url = URL(string: "https://api.pns.hk/api/v2/pnshk/stores?fields=FULL&pageSize=1000&lang=zh_HK") else { return [] }
         do {
             var req = URLRequest(url: url, timeoutInterval: 15.0)
             req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")

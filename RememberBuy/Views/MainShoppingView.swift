@@ -4,7 +4,7 @@ import Combine
 enum ActiveNavDialog: Identifiable {
     case storage, priceCompare, storeMap, priceMonitor, sharedLists
     case presets, managePresets, barcode, aiScan, voice, search, backup, about, newList
-    case editList, deleteList, customCategories, shareText, storeBrowse
+    case editList, deleteList, customCategories, shareText, storeBrowse, cheapestNearby
 
     var id: Self { self }
 }
@@ -30,6 +30,7 @@ struct MainShoppingView: View {
     @State private var newItemStoreName: String? = nil
     @State private var showStoreManager = false
     @State private var storeBrowseInitialStore: String? = nil
+    @State private var cheapestNearbyItem: ShoppingItem? = nil
     @State private var newItemCreatedDate = Date()
     @State private var newItemExpiryDate: Date? = nil
     @State private var newItemIsPurchased = false
@@ -172,6 +173,11 @@ struct MainShoppingView: View {
             }
         }
         .ignoresSafeArea(.keyboard)
+        // v65 「附近邊間最平」：首頁出現／商品名有變就預載 OPW 價錢（首頁唔會彈定位權限）
+        .task { vm.ensureCheapestNearbyData(itemNames: vm.activeItems.map(\.name)) }
+        .onChange(of: vm.activeItems.map(\.name)) { _, names in
+            vm.ensureCheapestNearbyData(itemNames: names)
+        }
         // 協作清單被建立者解散：保留最後內容，由使用者揀係咪儲存為自己嘅單人清單
         .alert(
             l10n.text("協作清單已被解散", "Shared list was dissolved"),
@@ -220,6 +226,19 @@ struct MainShoppingView: View {
             text += " · \(name)"
         }
         return text
+    }
+
+    /// v65 「附近邊間最平」綠色行文字（同 Android 一致：附近最平：百佳 $32 · 0.8km；冇定位就唔顯示距離）
+    private func cheapestNearbyLineText(_ line: CheapestNearbyLine) -> String {
+        let chain = chainTitle(line.chain, english: l10n.language == .en)
+        let price = formatShortPrice(line.price)
+        if let meters = line.distanceMeters {
+            return l10n.text(
+                "附近最平：\(chain) \(price) · \(formatKmDistance(meters))",
+                "Cheapest nearby: \(chain) \(price) · \(formatKmDistance(meters))"
+            )
+        }
+        return l10n.text("附近最平：\(chain) \(price)", "Cheapest nearby: \(chain) \(price)")
     }
 
     private func itemDateText(_ date: Date?) -> String {
@@ -415,6 +434,22 @@ struct MainShoppingView: View {
                         .foregroundStyle(RBColor.warmIvoryText)
                         .lineLimit(1)
                     Spacer()
+                    // v65：未登入時，帳戶列最右邊加珊瑚色「登入」按鈕（同 Android v54.14 一致）；
+                    // 撳落去閂選單，再用現有嘅 Google 登入流程（vm.signInWithGoogle）。
+                    if !vm.isSignedIn {
+                        Button {
+                            showMoreMenu = false
+                            Task { try? await vm.signInWithGoogle() }
+                        } label: {
+                            Text(l10n.text("登入", "Sign in"))
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 7)
+                                .background(RBColor.coralCTA, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
@@ -492,7 +527,7 @@ struct MainShoppingView: View {
                             Text(l10n.text("關於", "About"))
                                 .font(.system(size: 17, weight: .medium))
                                 .foregroundStyle(RBColor.warmIvoryText)
-                            Text("v64.0")
+                            Text("v65.0")
                                 .font(.system(size: 13, weight: .bold))
                                 .foregroundStyle(RBColor.coralCTA)
                                 .padding(.horizontal, 7)
@@ -1151,6 +1186,24 @@ struct MainShoppingView: View {
                                             .lineLimit(1)
                                     }
                                     .foregroundStyle(RBColor.warmMutedHint)
+
+                                    // v65 「附近邊間最平」：綠色最平價錢行（已購唔顯示；撳開比較表）
+                                    if !item.isPurchased, let line = vm.cheapestNearbyLine(for: item.name) {
+                                        Button {
+                                            cheapestNearbyItem = item
+                                            activeDialog = .cheapestNearby
+                                        } label: {
+                                            HStack(spacing: 4) {
+                                                Image(systemName: "mappin.and.ellipse")
+                                                    .font(.system(size: 13))
+                                                Text(cheapestNearbyLineText(line))
+                                                    .font(.system(size: 13.5, weight: .bold))
+                                                    .lineLimit(1)
+                                            }
+                                            .foregroundStyle(RBColor.emeraldSolid)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
                                 }
 
                                 Spacer()
@@ -1348,6 +1401,13 @@ struct MainShoppingView: View {
             ShareListDialog { activeDialog = nil }
         case .about:
             AboutDialog { activeDialog = nil }
+        case .cheapestNearby:
+            if let item = cheapestNearbyItem {
+                CheapestNearbyDialog(item: item) {
+                    activeDialog = nil
+                    cheapestNearbyItem = nil
+                }
+            }
         }
     }
 
