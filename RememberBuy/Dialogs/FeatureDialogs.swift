@@ -2610,7 +2610,7 @@ struct SharedListsDialog: View {
                                 .foregroundStyle(RBColor.warmIvoryText)
 
                             HStack(alignment: .center, spacing: 10) {
-                                TextField(l10n.text("輸入 6-12 位英數字邀請碼", "Enter 6-12 char invite code"), text: $inviteInput, axis: .vertical)
+                                TextField(l10n.text("輸入邀請碼", "Enter invite code"), text: $inviteInput, axis: .vertical)
                                     .textInputAutocapitalization(.characters)
                                     .autocorrectionDisabled()
                                     .font(.system(size: 17))
@@ -4812,7 +4812,7 @@ private let listDialogIcons: [(key: String, label: String)] = [
 ]
 
 /// 建立新清單（版面同 Android AddEditListDialog 一致）：
-/// 標題＋圓形 X、清單名稱、手帳代表色系、清單類型標籤（橫向捲動）、採購預算、底部「取消」「建立清單」。
+/// 標題＋圓形 X、清單名稱、手帳代表色系、清單類型標籤（橫向捲動）、採購預算、底部「建立清單」「關閉」。
 struct CreateNewListDialog: View {
     @Environment(LocalizationManager.self) private var l10n
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -5357,7 +5357,7 @@ struct AboutDialog: View {
     var body: some View {
         StandardNavDialog(title: l10n.text("關於記住買 RememberBuy", "About RememberBuy"), systemImage: "info.circle.fill", accentColor: RBColor.coralCTA, onDismiss: onDismiss) {
             VStack(alignment: .leading, spacing: 12) {
-                Text(l10n.text("RememberBuy 記住買 iOS (v54.0)", "RememberBuy iOS (v54.0)"))
+                Text(l10n.text("RememberBuy 記住買 iOS (v64.0)", "RememberBuy iOS (v64.0)"))
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(RBColor.warmIvoryText)
                 Text(l10n.text(

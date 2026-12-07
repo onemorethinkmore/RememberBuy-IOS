@@ -92,9 +92,12 @@ struct MainShoppingView: View {
                                     VStack(spacing: 12) {
                                         priceMonitorBanner
                                         inlineQuickAddBar
-                                        statusSegmentedPillBar
-                                        categoryFilterStrip
-                                        storeActionsStrip
+                                        // 篩選三行共用 4pt 行距（v64 收窄，原本 12pt）
+                                        VStack(spacing: 4) {
+                                            statusSegmentedPillBar
+                                            categoryFilterStrip
+                                            storeActionsStrip
+                                        }
                                         listActionsStrip
                                     }
                                     .frame(width: min(proxy.size.width * 0.44, 420))
@@ -108,17 +111,20 @@ struct MainShoppingView: View {
                                 .padding(14)
                             } else {
                                 VStack(spacing: 12) {
-                                    priceMonitorBanner
                                     inlineQuickAddBar
-                                    statusSegmentedPillBar
-                                    categoryFilterStrip
-                                    storeActionsStrip
+                                    priceMonitorBanner
+                                    // 篩選三行共用 4pt 行距（v64 收窄，原本 12pt）
+                                    VStack(spacing: 4) {
+                                        statusSegmentedPillBar
+                                        categoryFilterStrip
+                                        storeActionsStrip
+                                    }
                                     listActionsStrip
                                     activeSearchBanner
                                     categoryGroupsStack
                                 }
                                 .padding(.horizontal, 14)
-                                .padding(.top, 10)
+                                .padding(.top, 20)
                                 .padding(.bottom, 92)
                             }
                         }
@@ -358,6 +364,16 @@ struct MainShoppingView: View {
         .background(Color.white)
     }
 
+    /// ⋮ 選單帳戶列顯示名稱：Google 顯示名稱 → email → 訪客模式
+    private var moreMenuAccountName: String {
+        if vm.isSignedIn {
+            if let name = vm.accountDisplayName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty { return name }
+            if let email = vm.accountEmail?.trimmingCharacters(in: .whitespacesAndNewlines), !email.isEmpty { return email }
+            return l10n.text("Google 帳戶", "Google Account")
+        }
+        return l10n.text("訪客模式", "Guest Mode")
+    }
+
     // MARK: - 1:1 3-Dots Floating Dropdown Menu Overlay
     private func moreMenuOverlay(maxHeight: CGFloat) -> some View {
         let menuEntries: [(title: String, symbol: String, color: Color, badge: Int?, action: () -> Void)] = [
@@ -387,6 +403,23 @@ struct MainShoppingView: View {
                 .onTapGesture { showMoreMenu = false }
 
             VStack(spacing: 0) {
+                // 帳戶列（固定置頂，唔會跟住捲走）：已登入顯示 Google 名稱（無名就顯示 email），未登入顯示訪客模式
+                HStack(spacing: 10) {
+                    Image(systemName: "person.2.fill")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 36, height: 36)
+                        .background(RBColor.oceanBlueSolid, in: Circle())
+                    Text(moreMenuAccountName)
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(RBColor.warmIvoryText)
+                        .lineLimit(1)
+                    Spacer()
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                Divider().overlay(RBColor.darkWarmBorder)
+
                 ScrollView {
                     VStack(spacing: 2) {
                         ForEach(Array(menuEntries.enumerated()), id: \.offset) { _, entry in
@@ -459,7 +492,7 @@ struct MainShoppingView: View {
                             Text(l10n.text("關於", "About"))
                                 .font(.system(size: 17, weight: .medium))
                                 .foregroundStyle(RBColor.warmIvoryText)
-                            Text("v63.0")
+                            Text("v64.0")
                                 .font(.system(size: 13, weight: .bold))
                                 .foregroundStyle(RBColor.coralCTA)
                                 .padding(.horizontal, 7)
@@ -981,16 +1014,6 @@ struct MainShoppingView: View {
                         .font(.system(size: 15.5))
                         .foregroundStyle(RBColor.warmSandSubtext)
                         .multilineTextAlignment(.center)
-                    Button {
-                        activeDialog = .newList
-                    } label: {
-                        Text(l10n.text("+ 建立新清單", "+ New List"))
-                            .font(.system(size: 17, weight: .bold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 22)
-                            .frame(minHeight: 48)
-                            .background(RBColor.coralCTA, in: Capsule())
-                    }
                 }
                 .frame(maxWidth: .infinity)
                 .padding(24)

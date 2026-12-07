@@ -99,7 +99,7 @@ struct SharedList: Identifiable, Codable, Hashable {
     var colorHex: String
     var iconName: String
     var budget: Double?
-    var inviteCode: String // Must match ^[A-Z0-9]{6,12}$
+    var inviteCode: String // 4 位數字（新碼）或 6–12 位英數字（舊碼仍有效）；規則兩種都接受
     var memberUids: [String] // 1..20 members（已解除時 = 尚未處理嘅成員）
     var joinCodeAttempt: String?
     var createdAt: Date?

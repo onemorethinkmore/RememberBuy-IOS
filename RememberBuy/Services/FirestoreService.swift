@@ -311,10 +311,19 @@ final class FirestoreService {
         }
     }
 
+    /// 產生 4 位數字邀請碼（0000–9999）；查 listInvites 確保唔同現有碼撞（最多試 20 次，同 Android 一致）
+    private func generateUniqueInviteCode(db: Firestore) async throws -> String {
+        for _ in 0..<20 {
+            let code = String((0..<4).map { _ in "0123456789".randomElement()! })
+            let snap = try await db.collection("listInvites").document(code).getDocument()
+            if !snap.exists { return code }
+        }
+        throw NSError(domain: "SharedList", code: 409, userInfo: [NSLocalizedDescriptionKey: "無法產生不重複的邀請碼，請稍後再試"])
+    }
+
     func createSharedList(name: String, budget: Double?, items: [ShoppingItem] = [], user: User) async throws -> SharedList {
         let db = try requireDB()
-        let chars = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
-        let inviteCode = String((0..<8).map { _ in chars.randomElement()! })
+        let inviteCode = try await generateUniqueInviteCode(db: db)
         let listRef = db.collection("sharedLists").document()
         let ownerName = safeName(user, fallback: "發起人")
         let listName = String(name.prefix(100))
@@ -770,8 +779,7 @@ final class FirestoreService {
         guard let listId = shared.id else {
             throw NSError(domain: "SharedList", code: 400, userInfo: [NSLocalizedDescriptionKey: "協作清單資料異常"])
         }
-        let chars = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
-        let newCode = String((0..<8).map { _ in chars.randomElement()! })
+        let newCode = try await generateUniqueInviteCode(db: db)
         // 先建新碼、更新清單，最後先刪舊碼，避免中途失敗時冇碼可用
         try await db.collection("listInvites").document(newCode).setData([
             "listId": listId,

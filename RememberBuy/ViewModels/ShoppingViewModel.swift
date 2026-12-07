@@ -111,6 +111,10 @@ final class ShoppingViewModel {
     /// 每份協作清單嘅成員（key = 協作清單 ID），建立者排第一，之後按加入時間
     var sharedMembers: [String: [SharedListMember]] = [:]
     var currentUserUid: String? { firestore.currentUser?.uid }
+    /// ⋮ 選單帳戶列用：Google 顯示名稱（無則 nil，由調用方 fallback 去 email）
+    var accountDisplayName: String? { firestore.currentUser?.displayName }
+    /// ⋮ 選單帳戶列用：Google 帳戶 email（無則 nil）
+    var accountEmail: String? { firestore.currentUser?.email }
 
     private let firestore = FirestoreService()
     @ObservationIgnored private var authStateHandle: AuthStateDidChangeListenerHandle?
@@ -1291,6 +1295,15 @@ final class ShoppingViewModel {
         currentUserEmail = "本機離線訪客"
     }
 
+    /// 訪客模式本機協作清單用：產生 4 位數字邀請碼，避開本機已有嘅碼（最多試 20 次）
+    private func generateLocalInviteCode() -> String {
+        for _ in 0..<20 {
+            let code = String((0..<4).map { _ in "0123456789".randomElement()! })
+            if !sharedLists.contains(where: { $0.inviteCode == code }) { return code }
+        }
+        return String((0..<4).map { _ in "0123456789".randomElement()! })
+    }
+
     func upgradeActiveListToShared() async throws -> SharedList {
         guard let current = activeList else {
             throw NSError(domain: "SharedList", code: 400, userInfo: [NSLocalizedDescriptionKey: "請先建立一份清單，再升級為多人協作清單"])
@@ -1336,8 +1349,7 @@ final class ShoppingViewModel {
             saveGuestSnapshot()
             return created
         } else {
-            let chars = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
-            let code = String((0..<8).map { _ in chars.randomElement()! })
+            let code = generateLocalInviteCode()
             let localShared = SharedList(
                 id: UUID().uuidString,
                 ownerId: "guest_user",
@@ -1371,8 +1383,7 @@ final class ShoppingViewModel {
             activeListId = created.id ?? activeListId
             return created
         } else {
-            let chars = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
-            let code = String((0..<8).map { _ in chars.randomElement()! })
+            let code = generateLocalInviteCode()
             let localShared = SharedList(
                 id: UUID().uuidString,
                 ownerId: "guest_user",
@@ -1395,8 +1406,9 @@ final class ShoppingViewModel {
 
     func joinSharedList(inviteCode: String) async throws -> SharedList {
         let normalized = inviteCode.uppercased().trimmingCharacters(in: .whitespacesAndNewlines)
-        guard normalized.count >= 6 && normalized.count <= 12 else {
-            throw NSError(domain: "SharedList", code: 400, userInfo: [NSLocalizedDescriptionKey: "請輸入 6 至 12 位大寫英數邀請碼"])
+        guard (normalized.count == 4 && normalized.allSatisfy(\.isNumber))
+            || ((6...12).contains(normalized.count) && normalized.allSatisfy { $0.isLetter || $0.isNumber }) else {
+            throw NSError(domain: "SharedList", code: 400, userInfo: [NSLocalizedDescriptionKey: "請輸入 4 位數字或 6 至 12 位英數字邀請碼"])
         }
         guard let user = firestore.currentUser else {
             throw NSError(domain: "SharedList", code: 401, userInfo: [NSLocalizedDescriptionKey: "加入他人雲端協作清單前，請先於下方登入 Google 帳戶（並確認已配置 Firebase）"])
@@ -1472,8 +1484,7 @@ final class ShoppingViewModel {
         if let user = firestore.currentUser, shared.ownerId != "guest_user" {
             newCode = try await firestore.regenerateInviteCode(shared: shared, user: user)
         } else {
-            let chars = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
-            newCode = String((0..<8).map { _ in chars.randomElement()! })
+            newCode = generateLocalInviteCode()
         }
         if let idx = sharedLists.firstIndex(where: { $0.id == shared.id }) {
             sharedLists[idx].inviteCode = newCode
