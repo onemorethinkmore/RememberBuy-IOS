@@ -9,6 +9,9 @@ enum ActiveNavDialog: Identifiable {
     var id: Self { self }
 }
 
+/// 價格追蹤輪播方向：.forward = 向左滑去下一張，.backward = 向右滑去上一張
+private enum WatchCarouselDirection { case forward, backward }
+
 struct MainShoppingView: View {
     @Environment(ShoppingViewModel.self) private var vm
     @Environment(LocalizationManager.self) private var l10n
@@ -21,6 +24,8 @@ struct MainShoppingView: View {
     @State private var showMoreMenu = false
     @State private var quickAddText = ""
     @State private var watchCarouselIndex = 0
+    /// 價格追蹤輪播而家向邊滑（配合下面的 moveWatchCarousel 一齊改）
+    @State private var watchCarouselDirection: WatchCarouselDirection = .forward
     @State private var newItemName = ""
     @State private var newItemCategory = "蔬菜"
     @State private var newItemQty = 1
@@ -527,7 +532,7 @@ struct MainShoppingView: View {
                             Text(l10n.text("關於", "About"))
                                 .font(.system(size: 17, weight: .medium))
                                 .foregroundStyle(RBColor.warmIvoryText)
-                            Text("v65.0")
+                            Text("v66.0")
                                 .font(.system(size: 13, weight: .bold))
                                 .foregroundStyle(RBColor.coralCTA)
                                 .padding(.horizontal, 7)
@@ -583,6 +588,16 @@ struct MainShoppingView: View {
         }
     }
 
+    /// 以指定方向移動價格追蹤輪播。方向同 index 喺同一個動畫 transaction 入面一齊改，
+    /// 新卡由指定方向滑入、舊卡向相反方向滑出；wrap-around（最後一張 → 第一張）
+    /// 一樣向左滑，唔會跳返右邊，亦唔會用淡入淡出。
+    private func moveWatchCarousel(to index: Int, direction: WatchCarouselDirection) {
+        withAnimation(.easeInOut(duration: 0.35)) {
+            watchCarouselDirection = direction
+            watchCarouselIndex = index
+        }
+    }
+
     // MARK: - PriceMonitorBanner Carousel
     private var priceMonitorBanner: some View {
         let watches = vm.priceWatches
@@ -625,7 +640,9 @@ struct MainShoppingView: View {
             }
 
             if let watch = watches.indices.contains(safeIndex) ? watches[safeIndex] : nil {
-                HStack(spacing: 10) {
+                // ZStack + clipped：將滑動卡片困喺卡位範圍內，唔會喺滑動期間露出紅色漸變背景外面
+                ZStack {
+                    HStack(spacing: 10) {
                         Image(systemName: "tag.fill")
                             .foregroundStyle(RBColor.stampApricot)
                             .frame(width: 44, height: 44)
@@ -664,21 +681,27 @@ struct MainShoppingView: View {
                     .background(RBColor.darkCardSurface.opacity(0.94), in: RoundedRectangle(cornerRadius: 14))
                     .overlay(RoundedRectangle(cornerRadius: 14).stroke(RBColor.crimsonSolid.opacity(0.45), lineWidth: 1))
                     .id(safeIndex)
-                    .transition(.opacity)
+                    // 向左滑輪播：新卡由右邊滑入、舊卡向左邊滑出；向右滑就相反。
+                    // 因為新舊卡都係同一個卡位，wrap-around（最後一張 → 第一張）
+                    // 一樣係向左滑，唔會跳返去右邊。
+                    .transition(.asymmetric(
+                        insertion: .move(edge: watchCarouselDirection == .forward ? .trailing : .leading),
+                        removal: .move(edge: watchCarouselDirection == .forward ? .leading : .trailing)
+                    ))
                     .onTapGesture { activeDialog = .priceMonitor }
                     .gesture(
                         DragGesture(minimumDistance: 24)
                             .onEnded { value in
                                 guard watches.count > 1 else { return }
-                                withAnimation(.easeInOut(duration: 0.35)) {
-                                    if value.translation.width < -40 {
-                                        watchCarouselIndex = (safeIndex + 1) % watches.count
-                                    } else if value.translation.width > 40 {
-                                        watchCarouselIndex = (safeIndex - 1 + watches.count) % watches.count
-                                    }
+                                if value.translation.width < -40 {
+                                    moveWatchCarousel(to: (safeIndex + 1) % watches.count, direction: .forward)
+                                } else if value.translation.width > 40 {
+                                    moveWatchCarousel(to: (safeIndex - 1 + watches.count) % watches.count, direction: .backward)
                                 }
                             }
                     )
+                }
+                .clipped()
             } else {
                 Button {
                     activeDialog = .priceMonitor
@@ -702,9 +725,7 @@ struct MainShoppingView: View {
             HStack {
                 Button {
                     if !watches.isEmpty {
-                        withAnimation(.easeInOut(duration: 0.35)) {
-                            watchCarouselIndex = (safeIndex - 1 + watches.count) % watches.count
-                        }
+                        moveWatchCarousel(to: (safeIndex - 1 + watches.count) % watches.count, direction: .backward)
                     }
                 } label: {
                     Image(systemName: "chevron.left")
@@ -721,9 +742,8 @@ struct MainShoppingView: View {
                                 .fill(idx == safeIndex % dotCount ? .white : .white.opacity(0.45))
                                 .frame(width: idx == safeIndex % dotCount ? 12 : 4, height: 4)
                                 .onTapGesture {
-                                    withAnimation(.easeInOut(duration: 0.35)) {
-                                        watchCarouselIndex = idx
-                                    }
+                                    guard idx != safeIndex else { return }
+                                    moveWatchCarousel(to: idx, direction: idx > safeIndex ? .forward : .backward)
                                 }
                         }
                     }
@@ -738,9 +758,7 @@ struct MainShoppingView: View {
                 Spacer()
                 Button {
                     if !watches.isEmpty {
-                        withAnimation(.easeInOut(duration: 0.35)) {
-                            watchCarouselIndex = (safeIndex + 1) % watches.count
-                        }
+                        moveWatchCarousel(to: (safeIndex + 1) % watches.count, direction: .forward)
                     }
                 } label: {
                     Image(systemName: "chevron.right")
@@ -763,9 +781,7 @@ struct MainShoppingView: View {
         .shadow(color: .black.opacity(0.12), radius: 10, x: 0, y: 4)
         .onReceive(Timer.publish(every: 3.5, on: .main, in: .common).autoconnect()) { _ in
             guard watches.count > 1 else { return }
-            withAnimation(.easeInOut(duration: 0.35)) {
-                watchCarouselIndex = (safeIndex + 1) % watches.count
-            }
+            moveWatchCarousel(to: (safeIndex + 1) % watches.count, direction: .forward)
         }
     }
 
