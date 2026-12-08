@@ -114,6 +114,17 @@ enum PriceNotificationService {
         w.hasPriceDrop = targetHit || dropped
         w.lastCheckedAtMillis = nowMs
         w.updatedAt = Date()
+        // v68 價錢走勢：成功查到價先記錄本地快照（前景刷新同背景查價共用呢度；
+        // 查唔到價嗰陣 wQuote/pQuote 係 nil，唔會用舊價扮新數據）
+        if let watchId = w.id, wQuote != nil || pQuote != nil {
+            PriceHistoryStore.recordSnapshot(
+                watchId: watchId,
+                wellcomePrice: wQuote?.price,
+                parknshopPrice: pQuote?.price,
+                lowestPrice: lowest,
+                atMillis: nowMs
+            )
+        }
         return (w, alert)
     }
 

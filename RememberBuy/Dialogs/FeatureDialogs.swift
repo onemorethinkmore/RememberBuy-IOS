@@ -109,6 +109,11 @@ struct StorageInventoryDialog: View {
     @State private var draftQty = 1
     @State private var draftUnit = "個"
     @State private var draftNotes = ""
+    /// v68 存貨到期日：新增時嘅到期日（nil = 唔設定）
+    @State private var draftExpiryDate: Date? = nil
+    /// v68 存貨到期日：而家編輯緊到期日嘅存貨
+    @State private var expiryEditingItem: StorageItem? = nil
+    @State private var expiryDraftDate = Date()
 
     private var categories: [String] {
         let base = ["全部", "蔬菜", "生果", "肉品", "海鮮", "飲料", "零食", "乾貨", "調味料", "日常用品", "冷凍", "其他"]
@@ -308,6 +313,17 @@ struct StorageInventoryDialog: View {
                                                     .font(.system(size: 15))
                                                     .foregroundStyle(RBColor.warmSandSubtext)
                                                     .lineLimit(1)
+                                                // v68 存貨到期日標籤（本地 only）
+                                                if let itemId = item.id, let expiryMillis = vm.storageExpiries[itemId] {
+                                                    HStack(spacing: 3) {
+                                                        Image(systemName: "clock")
+                                                            .font(.system(size: 12, weight: .semibold))
+                                                        Text(storageExpiryLabel(expiryMillis: expiryMillis, isEnglish: l10n.language == .en))
+                                                            .font(.system(size: 13.5, weight: .semibold))
+                                                    }
+                                                    .foregroundStyle(storageExpiryColor(expiryMillis: expiryMillis))
+                                                    .lineLimit(1)
+                                                }
                                             }
                                             Spacer()
                                             HStack(spacing: 5) {
@@ -333,6 +349,22 @@ struct StorageInventoryDialog: View {
                                             }
                                             .padding(3)
                                             .background(RBColor.darkCardElevated, in: Capsule())
+
+                                            // v68：設定存貨到期日
+                                            Button {
+                                                expiryEditingItem = item
+                                                if let itemId = item.id, let millis = vm.storageExpiries[itemId] {
+                                                    expiryDraftDate = Date(timeIntervalSince1970: Double(millis) / 1000)
+                                                } else {
+                                                    expiryDraftDate = Calendar.current.date(byAdding: .day, value: 7, to: Date()) ?? Date()
+                                                }
+                                            } label: {
+                                                Image(systemName: "calendar.badge.clock")
+                                                    .font(.system(size: 14, weight: .bold))
+                                                    .foregroundStyle(.white)
+                                                    .frame(width: 28, height: 28)
+                                                    .background(RBColor.amberSolid, in: Circle())
+                                            }
 
                                             Button {
                                                 vm.moveStorageItemToShoppingList(item)
@@ -407,6 +439,33 @@ struct StorageInventoryDialog: View {
                         Stepper(l10n.text("數量：\(draftQty)", "Qty: \(draftQty)"), value: $draftQty, in: 0...999)
                         TextField(l10n.text("單位（個／瓶／盒）", "Unit (pcs / btl / box)"), text: $draftUnit)
                         TextField(l10n.text("存放位置／備註", "Location / Notes"), text: $draftNotes)
+                        // v68 存貨到期日（本地 only，唔同步）
+                        Section(l10n.text("到期日（選填）", "Expiry Date (Optional)")) {
+                            HStack(spacing: 8) {
+                                ForEach([3, 7, 14], id: \.self) { days in
+                                    Button(l10n.text("+\(days)日", "+\(days)d")) {
+                                        draftExpiryDate = Calendar.current.date(byAdding: .day, value: days, to: Date())
+                                    }
+                                    .buttonStyle(.bordered)
+                                }
+                                if draftExpiryDate != nil {
+                                    Button(l10n.text("清除", "Clear")) {
+                                        draftExpiryDate = nil
+                                    }
+                                    .buttonStyle(.bordered)
+                                }
+                            }
+                            if draftExpiryDate != nil {
+                                DatePicker(
+                                    l10n.text("到期日", "Expiry"),
+                                    selection: Binding(
+                                        get: { draftExpiryDate ?? Date() },
+                                        set: { draftExpiryDate = $0 }
+                                    ),
+                                    displayedComponents: .date
+                                )
+                            }
+                        }
                     }
                     .navigationTitle(l10n.text("新增存放物品", "Add Storage Item"))
                     .toolbar {
@@ -417,13 +476,89 @@ struct StorageInventoryDialog: View {
                             Button(l10n.text("儲存", "Save")) {
                                 let name = draftName.trimmingCharacters(in: .whitespacesAndNewlines)
                                 guard !name.isEmpty else { return }
-                                vm.addStorageItem(name: name, category: draftCategory, quantity: draftQty, unit: draftUnit, notes: draftNotes.isEmpty ? nil : draftNotes)
+                                vm.addStorageItem(name: name, category: draftCategory, quantity: draftQty, unit: draftUnit, notes: draftNotes.isEmpty ? nil : draftNotes, expiryDate: draftExpiryDate)
                                 draftName = ""
                                 draftNotes = ""
+                                draftExpiryDate = nil
                                 showAddStorageSheet = false
                             }
                         }
                     }
+                }
+            }
+
+            // v68 存貨到期日編輯（快選 +3/+7/+14 日或揀日期；本地 only）
+            if let editingItem = expiryEditingItem {
+                ZStack {
+                    Color.black.opacity(0.4)
+                        .ignoresSafeArea()
+                        .onTapGesture { expiryEditingItem = nil }
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text(l10n.text("設定到期日", "Set Expiry Date"))
+                            .font(.system(size: 20, weight: .bold))
+                            .foregroundStyle(RBColor.warmIvoryText)
+                        Text(editingItem.name)
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(RBColor.warmSandSubtext)
+                            .lineLimit(1)
+                        HStack(spacing: 8) {
+                            ForEach([3, 7, 14], id: \.self) { days in
+                                Button {
+                                    expiryDraftDate = Calendar.current.date(byAdding: .day, value: days, to: Date()) ?? Date()
+                                } label: {
+                                    Text(l10n.text("+\(days)日", "+\(days)d"))
+                                        .font(.system(size: 16, weight: .bold))
+                                        .foregroundStyle(RBColor.amberSolid)
+                                        .padding(.horizontal, 14)
+                                        .frame(minHeight: 38)
+                                        .background(Color(hex: "#FFF4EB"), in: Capsule())
+                                        .overlay(Capsule().stroke(RBColor.amberSolid, lineWidth: 1))
+                                }
+                            }
+                        }
+                        DatePicker(
+                            l10n.text("到期日", "Expiry"),
+                            selection: $expiryDraftDate,
+                            displayedComponents: .date
+                        )
+                        .font(.system(size: 16))
+                        HStack(spacing: 10) {
+                            if let itemId = editingItem.id, vm.storageExpiries[itemId] != nil {
+                                Button(l10n.text("清除到期日", "Clear")) {
+                                    vm.setStorageExpiry(itemId: itemId, expiryDate: nil)
+                                    expiryEditingItem = nil
+                                }
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundStyle(Color(hex: "#E11D48"))
+                            }
+                            Spacer()
+                            Button(l10n.text("取消", "Cancel")) {
+                                expiryEditingItem = nil
+                            }
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 18)
+                            .frame(minHeight: 42)
+                            .background(RBColor.closeCancelButtonBg, in: Capsule())
+                            Button(l10n.text("儲存", "Save")) {
+                                if let itemId = editingItem.id {
+                                    vm.setStorageExpiry(itemId: itemId, expiryDate: expiryDraftDate)
+                                }
+                                expiryEditingItem = nil
+                            }
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 22)
+                            .frame(minHeight: 42)
+                            .background(RBColor.amberSolid, in: Capsule())
+                        }
+                    }
+                    .padding(20)
+                    .frame(maxWidth: 340)
+                    .background(.white, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(RBColor.darkWarmBorder, lineWidth: 1))
+                    .shadow(radius: 18)
+                    .padding(16)
                 }
             }
         }
@@ -1861,6 +1996,8 @@ struct PriceMonitorDialog: View {
     @State private var isAdding = false
     @State private var showBarcodeSheet = false
     @State private var editingWatch: PriceWatch? = nil
+    /// v68 價錢走勢：撳追蹤卡開走勢圖
+    @State private var trendWatch: PriceWatch? = nil
     @State private var editProductName = ""
     @State private var editKeyword = ""
     @State private var editTargetPrice = ""
@@ -1967,6 +2104,16 @@ struct PriceMonitorDialog: View {
 
             if editingWatch != nil {
                 editWatchModal
+            }
+
+            if let watch = trendWatch {
+                PriceTrendDialog(
+                    watch: watch,
+                    points: vm.priceHistory[watch.id ?? ""] ?? [],
+                    isAlreadyTracked: true,
+                    onViewDetails: { trendWatch = nil },
+                    onDismiss: { trendWatch = nil }
+                )
             }
         }
         .ignoresSafeArea(.keyboard)
@@ -2207,6 +2354,23 @@ struct PriceMonitorDialog: View {
                 )
             }
 
+            // v68 價錢走勢：迷你走勢線＋過去 30 日最低（撳卡開走勢圖）
+            let trend = vm.priceTrendSummary(for: watch)
+            if let lowest30d = trend.lowest30d, trend.sparkPoints.count >= 2 {
+                HStack(spacing: 6) {
+                    PriceSparkline(points: trend.sparkPoints)
+                        .frame(width: 110, height: 18)
+                    Text(l10n.text(
+                        "過去30日最低 \(formatTrendPrice(lowest30d))",
+                        "Lowest in 30 days: \(formatTrendPrice(lowest30d))"
+                    ))
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(RBColor.wellcomeRed)
+                    .lineLimit(1)
+                    Spacer()
+                }
+            }
+
             // Timestamp right-aligned
             HStack {
                 Spacer()
@@ -2284,6 +2448,8 @@ struct PriceMonitorDialog: View {
         .padding(14)
         .background(.white, in: RoundedRectangle(cornerRadius: 20))
         .overlay(RoundedRectangle(cornerRadius: 20).stroke(watch.hasActivePromo ? RBColor.stampApricot : RBColor.darkWarmBorder, lineWidth: 1.5))
+        .contentShape(RoundedRectangle(cornerRadius: 20))
+        .onTapGesture { trendWatch = watch }
     }
 
     private func promoHighlightText(for watch: PriceWatch) -> String? {
@@ -5596,12 +5762,12 @@ struct AboutDialog: View {
     var body: some View {
         StandardNavDialog(title: l10n.text("關於記住買 RememberBuy", "About RememberBuy"), systemImage: "info.circle.fill", accentColor: RBColor.coralCTA, onDismiss: onDismiss) {
             VStack(alignment: .leading, spacing: 12) {
-                Text(l10n.text("RememberBuy 記住買 iOS (v67.0)", "RememberBuy iOS (v67.0)"))
+                Text(l10n.text("RememberBuy 記住買 iOS (v68.0)", "RememberBuy iOS (v68.0)"))
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(RBColor.warmIvoryText)
                 Text(l10n.text(
-                    "專為香港家庭與超市購物打造的智能買餸管家，支援惠康／百佳即時格價、全港分店地圖、價格降價追蹤、語音輸入、條碼掃描、AI 拍照識貨、收據掃描入單及離線／雲端雙備份。",
-                    "Your smart Hong Kong grocery companion featuring live Wellcome & PARKnSHOP price comparison, HK store map, price drop tracker, voice entry, barcode scanner, AI photo recognition, receipt scanning, and local/cloud backup."
+                    "專為香港家庭與超市購物打造的智能買餸管家，支援惠康／百佳即時格價、全港分店地圖、價格降價追蹤、語音輸入、條碼掃描、AI 拍照識貨、收據掃描入單、價錢走勢圖、存貨到期提醒及離線／雲端雙備份。",
+                    "Your smart Hong Kong grocery companion featuring live Wellcome & PARKnSHOP price comparison, HK store map, price drop tracker, voice entry, barcode scanner, AI photo recognition, receipt scanning, price trend charts, storage expiry reminders, and local/cloud backup."
                 ))
                     .font(.system(size: 16.5))
                     .foregroundStyle(RBColor.warmSandSubtext)

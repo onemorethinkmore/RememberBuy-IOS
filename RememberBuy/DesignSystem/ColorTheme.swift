@@ -34,6 +34,8 @@ enum RBColor {
     static let stampIndigo          = Color(hex: "#1F8FEB") // ParknShop / Barcode
     static let stampMatcha          = Color(hex: "#16A35E") // Purchased / Savings
     static let stampApricot         = Color(hex: "#EC7A12") // Promo / Price Monitor
+    static let parknshopBlue        = Color(hex: "#005EB8") // 百佳 (v68 走勢圖藍線)
+    static let wellcomeRed          = Color(hex: "#E31837") // 惠康 (v68 走勢圖紅線)
 }
 
 struct CategoryColorSet: Hashable {

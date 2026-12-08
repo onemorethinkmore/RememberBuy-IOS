@@ -82,6 +82,10 @@ final class ShoppingViewModel {
     var items: [ShoppingItem] = []
     var storageItems: [StorageItem] = []
     var priceWatches: [PriceWatch] = []
+    /// v68 價錢走勢：本地價錢歷史（watchId → 快照點列），只存手機
+    var priceHistory: [String: [PriceHistoryPoint]] = [:]
+    /// v68 存貨到期日：本地到期日（storageItemId → 到期日毫秒），唔同步 Firestore
+    var storageExpiries: [String: Int64] = [:]
     var sharedLists: [SharedList] = []
     /// 待處理嘅「協作清單已解散」提示（會持久化，重開 App 都仲喺度）
     var dissolvedNotices: [DissolvedSharedNotice] = []
@@ -843,7 +847,7 @@ final class ShoppingViewModel {
         addItem(name: storage.name, category: storage.category, quantity: max(1, storage.quantity), unit: storage.unit ?? "個")
     }
 
-    func addStorageItem(name: String, category: String, quantity: Int, unit: String, notes: String? = nil) {
+    func addStorageItem(name: String, category: String, quantity: Int, unit: String, notes: String? = nil, expiryDate: Date? = nil) {
         let item = StorageItem(
             id: UUID().uuidString,
             userId: firestore.currentUser?.uid ?? "guest_user",
@@ -857,6 +861,53 @@ final class ShoppingViewModel {
         )
         storageItems.insert(item, at: 0)
         persistStorageItems()
+        // v68：到期日只存本地（StorageExpiryStore），唔入 StorageItem／Firestore
+        if let expiryDate, let itemId = item.id {
+            setStorageExpiry(itemId: itemId, expiryDate: expiryDate)
+        }
+    }
+
+    /// v68 設定／清除存放商品到期日（本地 only，唔同步）
+    func setStorageExpiry(itemId: String, expiryDate: Date?) {
+        if let expiryDate {
+            let millis = Int64(expiryDate.timeIntervalSince1970 * 1000)
+            StorageExpiryStore.saveExpiry(itemId: itemId, expiryMillis: millis)
+            storageExpiries[itemId] = millis
+        } else {
+            StorageExpiryStore.clearExpiry(itemId: itemId)
+            storageExpiries.removeValue(forKey: itemId)
+        }
+    }
+
+    /// v68 到期清單 entries：未購清單商品（已有到期日）＋存貨（本地到期日），
+    /// 只包括已過期或者 3 日內到期，按到期日由近到遠（同 Android v54.20 一致）
+    func expiryListEntries() -> [ExpiryListEntry] {
+        let shopping: [ExpiryListEntry] = items.compactMap { item in
+            guard !item.isPurchased, let expiry = item.expiryDate else { return nil }
+            let millis = Int64(expiry.timeIntervalSince1970 * 1000)
+            let days = StorageExpiryStore.daysUntilExpiry(expiryMillis: millis)
+            guard days <= 3 else { return nil }
+            return ExpiryListEntry(
+                name: item.name,
+                expiryMillis: millis,
+                daysLeft: days,
+                source: .list,
+                shoppingItem: item
+            )
+        }
+        let storage: [ExpiryListEntry] = storageItems.compactMap { item in
+            guard let itemId = item.id, let millis = storageExpiries[itemId] else { return nil }
+            let days = StorageExpiryStore.daysUntilExpiry(expiryMillis: millis)
+            guard days <= 3 else { return nil }
+            return ExpiryListEntry(
+                name: item.name,
+                expiryMillis: millis,
+                daysLeft: days,
+                source: .storage,
+                storageItem: item
+            )
+        }
+        return (shopping + storage).sorted { $0.daysLeft < $1.daysLeft }
     }
 
     func adjustStorageQuantity(_ storage: StorageItem, delta: Int) {
@@ -870,6 +921,8 @@ final class ShoppingViewModel {
         guard let id else { return }
         storageItems.removeAll { $0.id == id }
         persistStorageItems()
+        // v68：刪存貨一併清走本地到期日
+        setStorageExpiry(itemId: id, expiryDate: nil)
     }
 
     func toggleCategoryCollapse(_ category: String) {
@@ -1058,6 +1111,17 @@ final class ShoppingViewModel {
             latest.insert(watch, at: 0)
         }
         priceWatches = PriceNotificationService.loadWatches()
+        // v68 價錢走勢：加入追蹤嗰次查到價，即刻記錄第一個本地快照
+        if let watchId = watch.id, wQuote != nil || pQuote != nil {
+            PriceHistoryStore.recordSnapshot(
+                watchId: watchId,
+                wellcomePrice: wQuote?.price,
+                parknshopPrice: pQuote?.price,
+                lowestPrice: lowest,
+                atMillis: nowMs
+            )
+            refreshPriceHistory()
+        }
         // 第一次加入價格追蹤時申請本地通知權限（背景查價跌價時出通知）
         PriceNotificationService.requestAuthorization()
         PriceNotificationService.scheduleNextCheck()
@@ -1081,6 +1145,19 @@ final class ShoppingViewModel {
         }
         PriceNotificationService.saveUpdatedWatches(updatedWatches)
         priceWatches = PriceNotificationService.loadWatches()
+        // v68：evaluate 已經記錄咗快照，重新載入走勢數據俾卡片／圖表用
+        refreshPriceHistory()
+    }
+
+    /// v68 重新載入本地價錢歷史（背景查價記錄嘅快照都要反映到 UI）
+    func refreshPriceHistory() {
+        priceHistory = PriceHistoryStore.loadAll()
+    }
+
+    /// v68 某件追蹤商品嘅走勢摘要（過去 30 日最低＋sparkline 點）
+    func priceTrendSummary(for watch: PriceWatch) -> PriceTrendSummary {
+        guard let watchId = watch.id else { return PriceTrendSummary() }
+        return PriceTrendSummary.from(points: priceHistory[watchId] ?? [])
     }
 
     func updatePriceWatch(id: String?, productName: String, searchKeyword: String, targetPrice: Double?) {
@@ -1104,6 +1181,9 @@ final class ShoppingViewModel {
         guard let id else { return }
         PriceNotificationService.deleteWatch(id: id)
         priceWatches = PriceNotificationService.loadWatches()
+        // v68：移除追蹤一併清走本地價錢歷史
+        PriceHistoryStore.removeWatch(watchId: id)
+        refreshPriceHistory()
     }
 
     // MARK: - Shared Lists Live Sync
@@ -1813,6 +1893,9 @@ final class ShoppingViewModel {
         }
         // 價格追蹤同背景查價共用 PriceNotificationService 儲存入口，避免前景／背景互相覆蓋
         self.priceWatches = PriceNotificationService.loadWatches()
+        // v68：本地價錢歷史＋存貨到期日（都只存手機）
+        self.priceHistory = PriceHistoryStore.loadAll()
+        self.storageExpiries = StorageExpiryStore.loadAll()
         if let decoded = decodeStore([CustomCategory].self, fileURL: categoriesFileURL, defaultsKey: categoriesDefaultsKey) {
             self.customCategories = decoded
         }

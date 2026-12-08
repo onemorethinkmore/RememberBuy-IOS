@@ -39,6 +39,10 @@ struct MainShoppingView: View {
     @State private var storeBrowseInitialStore: String? = nil
     @State private var cheapestNearbyItem: ShoppingItem? = nil
     /// v67 「收據掃描入單」：掃描結果底頁（掃描完／由收據記錄撳入都會開）
+    /// v68 價錢走勢：撳價格追蹤卡開走勢圖
+    @State private var trendWatch: PriceWatch? = nil
+    /// v68 到期清單：撳「就快到期」橫幅開
+    @State private var showExpiryList = false
     @State private var receiptResult: ScannedReceipt? = nil
     @State private var receiptResultImage: UIImage? = nil
     @State private var newItemCreatedDate = Date()
@@ -102,6 +106,7 @@ struct MainShoppingView: View {
                                 HStack(alignment: .top, spacing: 14) {
                                     VStack(spacing: 12) {
                                         priceMonitorBanner
+                                        expiryReminderBanner
                                         inlineQuickAddBar
                                         // 篩選三行共用 4pt 行距（v64 收窄，原本 12pt）
                                         VStack(spacing: 4) {
@@ -124,6 +129,7 @@ struct MainShoppingView: View {
                                 VStack(spacing: 12) {
                                     inlineQuickAddBar
                                     priceMonitorBanner
+                                    expiryReminderBanner
                                     // 篩選三行共用 4pt 行距（v64 收窄，原本 12pt）
                                     VStack(spacing: 4) {
                                         statusSegmentedPillBar
@@ -179,6 +185,36 @@ struct MainShoppingView: View {
             .overlay {
                 if showMoreMenu {
                     moreMenuOverlay(maxHeight: proxy.size.height)
+                }
+            }
+            .overlay {
+                if let watch = trendWatch {
+                    PriceTrendDialog(
+                        watch: watch,
+                        points: vm.priceHistory[watch.id ?? ""] ?? [],
+                        isAlreadyTracked: true,
+                        onViewDetails: {
+                            trendWatch = nil
+                            activeDialog = .priceMonitor
+                        },
+                        onDismiss: { trendWatch = nil }
+                    )
+                }
+            }
+            .overlay {
+                if showExpiryList {
+                    ExpiryListDialog(
+                        entries: vm.expiryListEntries(),
+                        onEditShoppingItem: { item in
+                            showExpiryList = false
+                            openEditModal(for: item)
+                        },
+                        onEditStorageItem: { _ in
+                            showExpiryList = false
+                            activeDialog = .storage
+                        },
+                        onDismiss: { showExpiryList = false }
+                    )
                 }
             }
             .overlay {
@@ -550,7 +586,7 @@ struct MainShoppingView: View {
                             Text(l10n.text("關於", "About"))
                                 .font(.system(size: 17, weight: .medium))
                                 .foregroundStyle(RBColor.warmIvoryText)
-                            Text("v67.0")
+                            Text("v68.0")
                                 .font(.system(size: 13, weight: .bold))
                                 .foregroundStyle(RBColor.coralCTA)
                                 .padding(.horizontal, 7)
@@ -613,6 +649,78 @@ struct MainShoppingView: View {
         withAnimation(.easeInOut(duration: 0.35)) {
             watchCarouselDirection = direction
             watchCarouselIndex = index
+        }
+    }
+
+    // MARK: - ExpiryReminderBanner (v68, Android v54.20)
+    /// 就快到期橫幅：直接喺價格追蹤卡下面；冇已過期／3 日內到期就唔出現。
+    @ViewBuilder
+    private var expiryReminderBanner: some View {
+        let entries = vm.expiryListEntries()
+        let expiredCount = entries.filter { $0.daysLeft < 0 }.count
+        let soonCount = entries.filter { $0.daysLeft >= 0 }.count
+        if expiredCount > 0 || soonCount > 0 {
+            let hasExpired = expiredCount > 0
+            let accent = hasExpired ? RBColor.crimsonSolid : RBColor.amberSolid
+            let headline: String = {
+                if hasExpired && soonCount > 0 {
+                    return l10n.text(
+                        "到期提醒：\(expiredCount) 項已過期、\(soonCount) 項即將到期",
+                        "Expiry Alert: \(expiredCount) expired, \(soonCount) expiring soon"
+                    )
+                }
+                if hasExpired {
+                    return l10n.text(
+                        "到期提醒：\(expiredCount) 項商品已過期",
+                        "Expiry Alert: \(expiredCount) item(s) expired"
+                    )
+                }
+                return l10n.text(
+                    "即將到期提醒：\(soonCount) 項商品將於 3 天內到期",
+                    "Expiry Reminder: \(soonCount) item(s) expiring within 3 days"
+                )
+            }()
+            let samples = entries.prefix(3).map { entry in
+                if entry.daysLeft < 0 {
+                    return l10n.text("\(entry.name) 已過期", "\(entry.name) expired")
+                }
+                if entry.daysLeft == 0 {
+                    return l10n.text("\(entry.name) 今日到期", "\(entry.name) due today")
+                }
+                return l10n.text("\(entry.name) \(entry.daysLeft)日後", "\(entry.name) in \(entry.daysLeft)d")
+            }
+            Button {
+                showExpiryList = true
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "clock.fill")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 32, height: 32)
+                        .background(accent, in: Circle())
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(headline)
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(accent)
+                            .lineLimit(1)
+                        if !samples.isEmpty {
+                            Text(samples.joined(separator: " · "))
+                                .font(.system(size: 14))
+                                .foregroundStyle(RBColor.warmIvoryText)
+                                .lineLimit(1)
+                        }
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(accent)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+                .overlay(RoundedRectangle(cornerRadius: 16).stroke(accent, lineWidth: 1.3))
+            }
+            .buttonStyle(.plain)
         }
     }
 
@@ -689,6 +797,21 @@ struct MainShoppingView: View {
                                     .foregroundStyle(RBColor.burntTerracotta)
                                     .lineLimit(1)
                             }
+                            // v68 價錢走勢：有足夠本地歷史先顯示迷你走勢線＋過去 30 日最低
+                            let trend = vm.priceTrendSummary(for: watch)
+                            if let lowest30d = trend.lowest30d, trend.sparkPoints.count >= 2 {
+                                HStack(spacing: 6) {
+                                    PriceSparkline(points: trend.sparkPoints)
+                                        .frame(width: 110, height: 18)
+                                    Text(l10n.text(
+                                        "過去30日最低 \(formatTrendPrice(lowest30d))",
+                                        "Lowest in 30 days: \(formatTrendPrice(lowest30d))"
+                                    ))
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundStyle(RBColor.wellcomeRed)
+                                    .lineLimit(1)
+                                }
+                            }
                         }
                         Spacer()
                         Image(systemName: "chevron.right")
@@ -706,7 +829,8 @@ struct MainShoppingView: View {
                         insertion: .move(edge: watchCarouselDirection == .forward ? .trailing : .leading),
                         removal: .move(edge: watchCarouselDirection == .forward ? .leading : .trailing)
                     ))
-                    .onTapGesture { activeDialog = .priceMonitor }
+                    // v68：撳追蹤商品開價錢走勢（管理掣仍然開價格追蹤管理）
+                    .onTapGesture { trendWatch = watch }
                     .gesture(
                         DragGesture(minimumDistance: 24)
                             .onEnded { value in
