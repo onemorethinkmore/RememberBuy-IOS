@@ -44,3 +44,9 @@ Wong's iOS change: 將 Android v54.19 嘅「收據掃描入單」移植到 iOS�
 
 - GitHub Actions run #69 FAILED：`ReceiptPdfExporter.swift` 漏咗 `import SwiftUI`，`FileDocument`／`ReadConfiguration`／`WriteConfiguration` 唔喺 scope 入面（3 個錯），連帶 `ReceiptScanDialogs.swift` 嘅 `.fileExporter` 冇合適多載（第 4 個錯）。`BackupManager.swift` 嘅 `RememberBuyBackupDocument` 有 `import SwiftUI`，所以冇事。
 - 修正：`Services/ReceiptPdfExporter.swift` 加返 `import SwiftUI` 一行。其餘檔案唔郁。
+
+## Fix 2 (2026-12-08 15:52 HKT, same v67.0 — no version bump)
+
+- GitHub Actions run #70 同 Codemagic build #56 一齊 FAILED，兩個都係同一個錯：`ReceiptScanDialogs.swift:483:10` — `no exact matches in call to instance method 'fileExporter'`。`import SwiftUI` 嗰個 fix 已經生效（`ReceiptPdfExporter.swift` 零錯誤），淨返呢個呼叫位置嘅問題。
+- 原因：`.fileExporter` 呢個多載要直接傳文件值（`document: D?`，D: FileDocument），但寫咗 `document: $pdfDocument`（Binding），編譯器將 D 推斷做 `Binding<ReceiptPDFDocument?>`，唔符合 `FileDocument`。同一個 app 入面 `FeatureDialogs.swift` 備份輸出嗰個 `.fileExporter` 傳 `document: backupDocument`（冇 `$`），所以冇事。
+- 修正：`Dialogs/ReceiptScanDialogs.swift:485`，`document: $pdfDocument` → `document: pdfDocument`（刪走 `$` 一個字符）。其餘檔案唔郁。

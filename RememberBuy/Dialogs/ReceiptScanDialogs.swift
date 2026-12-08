@@ -482,7 +482,7 @@ struct ReceiptScanResultSheet: View {
         .ignoresSafeArea(.keyboard)
         .fileExporter(
             isPresented: $showFileExporter,
-            document: $pdfDocument,
+            document: pdfDocument,
             contentType: .pdf,
             defaultFilename: ReceiptPdfExporter.pdfFileName(receipt: currentReceipt())
         ) { _ in }
