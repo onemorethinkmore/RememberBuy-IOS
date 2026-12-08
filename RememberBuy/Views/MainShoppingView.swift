@@ -43,6 +43,10 @@ struct MainShoppingView: View {
     @State private var trendWatch: PriceWatch? = nil
     /// v68 到期清單：撳「就快到期」橫幅開
     @State private var showExpiryList = false
+    /// v69 存貨低水位：撳淺藍色橫幅開低水位頁
+    @State private var showLowStock = false
+    /// v69 今日特價：撳語音欄旁邊個掣開
+    @State private var showTodaySpecials = false
     @State private var receiptResult: ScannedReceipt? = nil
     @State private var receiptResultImage: UIImage? = nil
     @State private var newItemCreatedDate = Date()
@@ -107,7 +111,8 @@ struct MainShoppingView: View {
                                     VStack(spacing: 12) {
                                         priceMonitorBanner
                                         expiryReminderBanner
-                                        inlineQuickAddBar
+                                        lowStockBanner
+                                        quickAddRow
                                         // 篩選三行共用 4pt 行距（v64 收窄，原本 12pt）
                                         VStack(spacing: 4) {
                                             statusSegmentedPillBar
@@ -127,9 +132,10 @@ struct MainShoppingView: View {
                                 .padding(14)
                             } else {
                                 VStack(spacing: 12) {
-                                    inlineQuickAddBar
+                                    quickAddRow
                                     priceMonitorBanner
                                     expiryReminderBanner
+                                    lowStockBanner
                                     // 篩選三行共用 4pt 行距（v64 收窄，原本 12pt）
                                     VStack(spacing: 4) {
                                         statusSegmentedPillBar
@@ -218,6 +224,34 @@ struct MainShoppingView: View {
                 }
             }
             .overlay {
+                if showLowStock {
+                    LowStockDialog { showLowStock = false }
+                }
+            }
+            .overlay {
+                if showTodaySpecials {
+                    TodaySpecialsDialog(
+                        onAdd: { special, appCategory in
+                            guard !vm.lists.isEmpty else {
+                                showTodaySpecials = false
+                                activeDialog = .newList
+                                return false
+                            }
+                            let storeName = special.chain == .parknshop ? "百佳" : "惠康"
+                            vm.addItem(
+                                name: special.displayName,
+                                category: appCategory,
+                                price: special.price,
+                                notes: "\(storeName)特價：\(special.offerText)",
+                                storeName: storeName
+                            )
+                            return true
+                        },
+                        onDismiss: { showTodaySpecials = false }
+                    )
+                }
+            }
+            .overlay {
                 if let receipt = receiptResult {
                     ReceiptScanResultSheet(receipt: receipt, image: receiptResultImage) {
                         receiptResult = nil
@@ -228,7 +262,10 @@ struct MainShoppingView: View {
         }
         .ignoresSafeArea(.keyboard)
         // v65 「附近邊間最平」：首頁出現／商品名有變就預載 OPW 價錢（首頁唔會彈定位權限）
-        .task { vm.ensureCheapestNearbyData(itemNames: vm.activeItems.map(\.name)) }
+        .task {
+            vm.checkLowStockAutoAdd()
+            vm.ensureCheapestNearbyData(itemNames: vm.activeItems.map(\.name))
+        }
         .onChange(of: vm.activeItems.map(\.name)) { _, names in
             vm.ensureCheapestNearbyData(itemNames: names)
         }
@@ -586,7 +623,7 @@ struct MainShoppingView: View {
                             Text(l10n.text("關於", "About"))
                                 .font(.system(size: 17, weight: .medium))
                                 .foregroundStyle(RBColor.warmIvoryText)
-                            Text("v68.0")
+                            Text("v69.0")
                                 .font(.system(size: 13, weight: .bold))
                                 .foregroundStyle(RBColor.coralCTA)
                                 .padding(.horizontal, 7)
@@ -719,6 +756,54 @@ struct MainShoppingView: View {
                 .padding(.vertical, 10)
                 .background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
                 .overlay(RoundedRectangle(cornerRadius: 16).stroke(accent, lineWidth: 1.3))
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    // MARK: - LowStockBanner (v69, Android v54.22)
+    /// 存貨低水位橫幅：價格追蹤卡／到期橫幅下面；冇存貨去到提醒水平就唔出現。
+    @ViewBuilder
+    private var lowStockBanner: some View {
+        let lowItems = vm.lowStockItems
+        if !lowItems.isEmpty {
+            let samples = lowItems.prefix(3).map { item in
+                l10n.text(
+                    "\(item.name) 剩\(item.quantity)\(item.unit ?? "")",
+                    "\(item.name) \(item.quantity) left"
+                )
+            }
+            Button {
+                showLowStock = true
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "tray.full.fill")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 30, height: 30)
+                        .background(RBColor.oceanBlueSolid, in: Circle())
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(l10n.text(
+                            "存貨低水位：\(lowItems.count) 項就快用完",
+                            "Low stock: \(lowItems.count) item(s) running low"
+                        ))
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(RBColor.oceanBlueSolid)
+                        .lineLimit(1)
+                        Text(samples.joined(separator: " · "))
+                            .font(.system(size: 13))
+                            .foregroundStyle(RBColor.warmIvoryText)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(RBColor.oceanBlueSolid)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(RBColor.oceanBlueSolid.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+                .overlay(RoundedRectangle(cornerRadius: 16).stroke(RBColor.oceanBlueSolid, lineWidth: 1.3))
             }
             .buttonStyle(.plain)
         }
@@ -928,6 +1013,36 @@ struct MainShoppingView: View {
     }
 
     // MARK: - InlineQuickAddBar
+    /// v69：語音／快速加入欄縮短，旁邊加橙紅色「今日特價」掣
+    /// （同 Android v54.21 一致，其他 layout 不變）
+    private var quickAddRow: some View {
+        HStack(spacing: 8) {
+            inlineQuickAddBar
+            Button {
+                showTodaySpecials = true
+            } label: {
+                VStack(spacing: 1) {
+                    Image(systemName: "tag.fill")
+                        .font(.system(size: 15, weight: .bold))
+                    Text(l10n.text("今日特價", "Specials"))
+                        .font(.system(size: 13, weight: .bold))
+                        .lineLimit(1)
+                }
+                .foregroundStyle(.white)
+                .frame(width: 72, height: 52)
+                .background(
+                    LinearGradient(
+                        colors: [RBColor.coralCTA, RBColor.crimsonSolid],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+                )
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
     private var inlineQuickAddBar: some View {
         HStack(spacing: 8) {
             Button { activeDialog = .voice } label: {
@@ -947,14 +1062,18 @@ struct MainShoppingView: View {
                 .foregroundStyle(RBColor.warmIvoryText)
                 .onSubmit { submitQuickAdd() }
 
-            Button(l10n.text("加入", "Add")) {
+            // v69：「加入」掣底轉圓形，同掃碼掣一樣大（36pt 圓底）
+            Button {
                 submitQuickAdd()
+            } label: {
+                Text(l10n.text("加入", "Add"))
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .frame(width: 36, height: 36)
+                    .background(RBColor.coralCTA, in: Circle())
             }
-            .font(.system(size: 16, weight: .bold))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 16)
-            .frame(minHeight: 36)
-            .background(RBColor.coralCTA, in: Capsule())
+            .buttonStyle(.plain)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
@@ -1150,6 +1269,8 @@ struct MainShoppingView: View {
                         .background(RBColor.coralCTA, in: Capsule())
                 }
 
+                // v69：編輯清單只喺有目前清單先出現（次序：建立→編輯→刪除→多人協力最後）
+                if vm.activeList != nil {
                 Button {
                     activeDialog = .editList
                 } label: {
@@ -1159,6 +1280,7 @@ struct MainShoppingView: View {
                         .padding(.horizontal, 14)
                         .frame(minHeight: 36)
                         .background(RBColor.plumSolid, in: Capsule())
+                }
                 }
 
                 // 零份清單時隱藏「刪除清單」及「多人協力」（冇清單可刪／可分享）

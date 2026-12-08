@@ -9,6 +9,28 @@ struct SupermarketProductQuote: Identifiable, Hashable, Codable {
     let imageUrl: String?
 }
 
+/// v69 今日特價一列（由 Android v54.21 移植）：消委會 OPW 目錄入面
+/// 百佳／惠康其中一間嘅優惠。同一商品兩間都有優惠會出兩列方便比較。
+struct TodaySpecial: Identifiable, Hashable {
+    enum Chain: String, Hashable {
+        case parknshop
+        case wellcome
+    }
+    let chain: Chain
+    let itemCode: String
+    let brandName: String
+    let productName: String
+    let category: String
+    let price: Double?
+    let offerText: String
+    let searchText: String
+
+    var id: String { "\(chain.rawValue)-\(itemCode.isEmpty ? productName : itemCode)-\(offerText)" }
+    var displayName: String {
+        brandName.isEmpty ? productName : "\(brandName) \(productName)"
+    }
+}
+
 actor SupermarketPriceService {
     static let shared = SupermarketPriceService()
 
@@ -73,6 +95,8 @@ actor SupermarketPriceService {
         let parknshopPrice: Double?
         let wellcomeOffer: String?
         let parknshopOffer: String?
+        let itemCode: String
+        let categoryTop: String
     }
 
     private var opwIndexedCache: [IndexedOpwRow]?
@@ -105,6 +129,37 @@ actor SupermarketPriceService {
         }
 
         return matched.sorted { $0.score > $1.score }.first?.chainPrices ?? []
+    }
+
+    /// v69 今日特價（Android v54.21）：由已載入嘅 OPW 目錄篩出
+    /// 百佳／惠康所有優惠，唔使額外網絡請求（同查價共用 session 快取）。
+    /// 排序：分類 → 商品名 → 連鎖店（百佳先），同一商品兩列相鄰。
+    func loadTodaySpecials() async -> [TodaySpecial] {
+        let indexed = await fetchOpwIndexed()
+        var specials: [TodaySpecial] = []
+        for row in indexed {
+            if let offer = row.parknshopOffer, !offer.isEmpty {
+                specials.append(TodaySpecial(
+                    chain: .parknshop, itemCode: row.itemCode,
+                    brandName: row.brandName, productName: row.productName,
+                    category: row.categoryTop, price: row.parknshopPrice,
+                    offerText: offer, searchText: row.fullText
+                ))
+            }
+            if let offer = row.wellcomeOffer, !offer.isEmpty {
+                specials.append(TodaySpecial(
+                    chain: .wellcome, itemCode: row.itemCode,
+                    brandName: row.brandName, productName: row.productName,
+                    category: row.categoryTop, price: row.wellcomePrice,
+                    offerText: offer, searchText: row.fullText
+                ))
+            }
+        }
+        return specials.sorted {
+            if $0.category != $1.category { return $0.category < $1.category }
+            if $0.displayName != $1.displayName { return $0.displayName < $1.displayName }
+            return $0.chain == .parknshop && $1.chain != .parknshop
+        }
     }
 
     private func evaluateOpwMatches(
@@ -270,6 +325,7 @@ actor SupermarketPriceService {
         let brand = row["brand"] as? [String: Any]
         let name = row["name"] as? [String: Any]
         let cat3 = row["cat3Name"] as? [String: Any]
+        let cat1 = row["cat1Name"] as? [String: Any]
         let brandZhHant = normalizeText(langText(brand, "zh-Hant"))
         let brandZhHans = normalizeText(langText(brand, "zh-Hans"))
         let brandEn = normalizeText(langText(brand, "en"))
@@ -311,7 +367,9 @@ actor SupermarketPriceService {
             wellcomePrice: wellcomePrice,
             parknshopPrice: parknshopPrice,
             wellcomeOffer: wellcomeOffer,
-            parknshopOffer: parknshopOffer
+            parknshopOffer: parknshopOffer,
+            itemCode: (row["code"] as? String) ?? "",
+            categoryTop: bestText(cat1)
         )
     }
 

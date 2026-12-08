@@ -86,6 +86,8 @@ final class ShoppingViewModel {
     var priceHistory: [String: [PriceHistoryPoint]] = [:]
     /// v68 存貨到期日：本地到期日（storageItemId → 到期日毫秒），唔同步 Firestore
     var storageExpiries: [String: Int64] = [:]
+    /// v69 存貨低水位提醒設定（提醒水平／自動加入開關／episode 記錄），只存手機
+    var lowStockSettings = LowStockSettings()
     var sharedLists: [SharedList] = []
     /// 待處理嘅「協作清單已解散」提示（會持久化，重開 App 都仲喺度）
     var dissolvedNotices: [DissolvedSharedNotice] = []
@@ -861,6 +863,7 @@ final class ShoppingViewModel {
         )
         storageItems.insert(item, at: 0)
         persistStorageItems()
+        checkLowStockAutoAdd()
         // v68：到期日只存本地（StorageExpiryStore），唔入 StorageItem／Firestore
         if let expiryDate, let itemId = item.id {
             setStorageExpiry(itemId: itemId, expiryDate: expiryDate)
@@ -910,11 +913,80 @@ final class ShoppingViewModel {
         return (shopping + storage).sorted { $0.daysLeft < $1.daysLeft }
     }
 
+    // MARK: - 存貨低水位提醒 (v69, Android v54.22)
+    func lowStockLevel(for storage: StorageItem) -> Int {
+        lowStockSettings.level(for: storage.id)
+    }
+
+    func isLowStock(_ storage: StorageItem) -> Bool {
+        storage.quantity <= lowStockLevel(for: storage)
+    }
+
+    /// 低水位存貨（數量最少排先，首頁橫幅同低水位頁共用）
+    var lowStockItems: [StorageItem] {
+        storageItems.filter { isLowStock($0) }
+            .sorted { $0.quantity < $1.quantity }
+    }
+
+    func setLowStockLevel(itemId: String?, level: Int) {
+        guard let itemId, !itemId.isEmpty else { return }
+        lowStockSettings.levels[itemId] = min(99, max(0, level))
+        LowStockStore.save(lowStockSettings)
+        checkLowStockAutoAdd()
+    }
+
+    func setLowStockAutoAdd(_ enabled: Bool) {
+        lowStockSettings.autoAdd = enabled
+        LowStockStore.save(lowStockSettings)
+        if enabled { checkLowStockAutoAdd() }
+    }
+
+    /// 手動由低水位頁加入清單（同 Android 一致：附「存貨低水位（剩 X）」備註）
+    func addLowStockItemToList(_ storage: StorageItem) {
+        addItem(
+            name: storage.name,
+            category: storage.category,
+            quantity: 1,
+            unit: storage.unit ?? "個",
+            notes: "存貨低水位（剩 \(storage.quantity)）"
+        )
+    }
+
+    /// 自動加入檢查：開關開咗先做；每件低水位存貨每個 episode 只自動
+    /// 加入一次，清單已有同名未購商品就跳過（但一樣標記 episode，
+    /// 唔會之後重複試）；數量升返高過提醒水平就重置 episode。
+    func checkLowStockAutoAdd() {
+        var changed = false
+        // 重置已升返高過水平（或者已刪除）嘅 episode
+        let stillLowIds = Set(storageItems.filter { isLowStock($0) }.compactMap(\.id))
+        let pruned = lowStockSettings.autoAddedIds.filter { stillLowIds.contains($0) }
+        if pruned.count != lowStockSettings.autoAddedIds.count {
+            lowStockSettings.autoAddedIds = pruned
+            changed = true
+        }
+        if lowStockSettings.autoAdd, activeList != nil {
+            for storage in storageItems where isLowStock(storage) {
+                guard let itemId = storage.id,
+                      !lowStockSettings.autoAddedIds.contains(itemId) else { continue }
+                let alreadyListed = items.contains {
+                    $0.listId == activeList?.id && !$0.isPurchased && $0.name == storage.name
+                }
+                if !alreadyListed {
+                    addLowStockItemToList(storage)
+                }
+                lowStockSettings.autoAddedIds.append(itemId)
+                changed = true
+            }
+        }
+        if changed { LowStockStore.save(lowStockSettings) }
+    }
+
     func adjustStorageQuantity(_ storage: StorageItem, delta: Int) {
         guard let idx = storageItems.firstIndex(where: { $0.id == storage.id }) else { return }
         storageItems[idx].quantity = max(0, storageItems[idx].quantity + delta)
         storageItems[idx].updatedAt = Date()
         persistStorageItems()
+        checkLowStockAutoAdd()
     }
 
     func deleteStorageItem(_ id: String?) {
@@ -923,6 +995,12 @@ final class ShoppingViewModel {
         persistStorageItems()
         // v68：刪存貨一併清走本地到期日
         setStorageExpiry(itemId: id, expiryDate: nil)
+        // v69：刪存貨一併清走低水位設定
+        if let id {
+            lowStockSettings.levels.removeValue(forKey: id)
+            lowStockSettings.autoAddedIds.removeAll { $0 == id }
+            LowStockStore.save(lowStockSettings)
+        }
     }
 
     func toggleCategoryCollapse(_ category: String) {
@@ -1896,6 +1974,8 @@ final class ShoppingViewModel {
         // v68：本地價錢歷史＋存貨到期日（都只存手機）
         self.priceHistory = PriceHistoryStore.loadAll()
         self.storageExpiries = StorageExpiryStore.loadAll()
+        // v69：存貨低水位提醒設定（只存手機）
+        self.lowStockSettings = LowStockStore.load()
         if let decoded = decodeStore([CustomCategory].self, fileURL: categoriesFileURL, defaultsKey: categoriesDefaultsKey) {
             self.customCategories = decoded
         }
