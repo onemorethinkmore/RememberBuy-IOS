@@ -39,3 +39,8 @@ Wong's iOS change: 將 Android v54.19 嘅「收據掃描入單」移植到 iOS�
 - 殘留檢查：`v66.0` 喺全部 Swift 檔已經搵唔到；`Receipt`／`receiptResult`／`addReceiptItemsToCurrentList` 等新符號全部有定義有引用；`CameraImagePicker`／`BarcodeAndAIService.downscaleForUI`／`BackupManager.uploadReceiptFile`／`ReceiptStore.loadImage`／`ReceiptPdfExporter`／`ReceiptPDFDocument` 全部喺現有／新加檔案入面有定義。
 - `performGoogleSignIn`、`uploadBackup`／`downloadBackup` 等現有符號冇改動；冇改 Firebase 規則／設定；冇改 Android；冇改 Codemagic。
 - 已知同 Android 嘅差異：iOS「儲存到手機」會將相片存入系統相簿（Android 係存入 Downloads）；iOS「輸出 PDF」用系統檔案選擇器（Android 用 SAF picker）；其餘行為一致。
+
+## Fix (2026-12-08 13:53 HKT, same v67.0 — no version bump)
+
+- GitHub Actions run #69 FAILED：`ReceiptPdfExporter.swift` 漏咗 `import SwiftUI`，`FileDocument`／`ReadConfiguration`／`WriteConfiguration` 唔喺 scope 入面（3 個錯），連帶 `ReceiptScanDialogs.swift` 嘅 `.fileExporter` 冇合適多載（第 4 個錯）。`BackupManager.swift` 嘅 `RememberBuyBackupDocument` 有 `import SwiftUI`，所以冇事。
+- 修正：`Services/ReceiptPdfExporter.swift` 加返 `import SwiftUI` 一行。其餘檔案唔郁。
