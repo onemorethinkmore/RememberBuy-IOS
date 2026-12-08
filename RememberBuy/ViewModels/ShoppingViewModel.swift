@@ -1,5 +1,7 @@
 import Foundation
 import Observation
+import Photos
+import UIKit
 import FirebaseAuth
 import FirebaseFirestore
 
@@ -1986,6 +1988,152 @@ final class ShoppingViewModel {
         let payload = makeBackupPayload()
         if let data = try? JSONEncoder().encode(payload) {
             try? data.write(to: guestFileURL, options: .atomic)
+        }
+    }
+
+    // MARK: - v67 收據掃描入單（同 Android v54.19 一致；收據只存手機＋Drive，唔經 Firestore）
+
+    var receiptHistory: [ScannedReceipt] = []
+
+    func refreshReceiptHistory() {
+        receiptHistory = ReceiptStore.loadRecords()
+    }
+
+    /// 將收據行加入而家嘅清單：同名行先合併（數量相加，價錢用第一個有價錢嘅）；
+    /// 清單上已有嘅未購同名物品唔會重複——有價錢就更新價錢，冇價錢就唔郁。
+    /// 回傳 (added, updated, error)：冇清單時 error 有值，其餘情況 nil。
+    @discardableResult
+    func addReceiptItemsToCurrentList(lines: [ReceiptLineItem], storeName: String) -> (added: Int, updated: Int, error: String?) {
+        guard let listId = activeList?.id else {
+            return (0, 0, "請先建立至少一個清單，才能新增物品項目")
+        }
+        let merged = Dictionary(
+            grouping: lines.filter { !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty },
+            by: { $0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+        ).values.map { group -> ReceiptLineItem in
+            let first = group[0]
+            let totalQty = group.reduce(0) { $0 + max(1, $1.quantity) }
+            let unit = group.compactMap(\.unitPrice).first
+                ?? group.compactMap(\.lineTotal).first.map { $0 / Double(totalQty) }
+            let total = group.compactMap { $0.effectiveTotal() }.reduce(0, +)
+            let hasPrice = group.contains { $0.effectiveTotal() != nil }
+            return ReceiptLineItem(
+                name: first.name,
+                quantity: totalQty,
+                unitPrice: unit,
+                lineTotal: hasPrice ? total : nil,
+                rawText: first.rawText,
+                needsReview: first.needsReview
+            )
+        }
+        guard !merged.isEmpty else { return (0, 0, nil) }
+
+        var added = 0
+        var updated = 0
+        for line in merged {
+            let unitPrice = line.unitPrice ?? line.lineTotal.map { $0 / Double(max(1, line.quantity)) }
+            let normalized = line.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if let idx = items.firstIndex(where: {
+                $0.listId == listId && !$0.isPurchased
+                    && $0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == normalized
+            }) {
+                if let price = unitPrice, let itemId = items[idx].id {
+                    updateItem(
+                        id: itemId,
+                        name: items[idx].name,
+                        category: items[idx].category,
+                        quantity: items[idx].quantity,
+                        unit: items[idx].unit ?? "個",
+                        price: price,
+                        notes: items[idx].notes,
+                        storeName: items[idx].storeName,
+                        isPurchased: false,
+                        createdAt: items[idx].createdAt ?? Date(),
+                        expiryDate: items[idx].expiryDate
+                    )
+                    updated += 1
+                }
+            } else {
+                addItem(
+                    name: line.name,
+                    category: "其他",
+                    quantity: line.quantity,
+                    unit: "個",
+                    price: unitPrice,
+                    storeName: storeName.isEmpty ? nil : storeName,
+                    targetListIds: [listId]
+                )
+                added += 1
+            }
+        }
+        return (added, updated, nil)
+    }
+
+    /// 儲存收據記錄（JSON）＋相片到手機；已儲存過就覆寫同一份。
+    /// 成功回傳已儲存嘅記錄（已補上相片檔名），失敗回傳 nil。
+    @discardableResult
+    func saveReceiptRecord(_ receipt: ScannedReceipt, image: UIImage?) -> ScannedReceipt? {
+        var record = receipt
+        if let image {
+            if let fileName = ReceiptStore.saveImage(image, receiptId: receipt.id) {
+                record.imageFileName = fileName
+            }
+        }
+        let ok = ReceiptStore.saveRecord(record)
+        refreshReceiptHistory()
+        return ok ? record : nil
+    }
+
+    func deleteReceiptRecord(_ receipt: ScannedReceipt) {
+        ReceiptStore.deleteRecord(id: receipt.id)
+        refreshReceiptHistory()
+    }
+
+    /// 將收據相存入系統相簿（需要 NSPhotoLibraryAddUsageDescription，project.yml 已有）。
+    func saveReceiptImageToPhotos(_ image: UIImage) async -> Bool {
+        let status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+        if status == .notDetermined {
+            let newStatus = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+            guard newStatus == .authorized || newStatus == .limited else { return false }
+        } else if status != .authorized && status != .limited {
+            return false
+        }
+        do {
+            try await PHPhotoLibrary.shared().performChanges {
+                PHAssetChangeRequest.creationRequestForAsset(from: image)
+            }
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// 將收據 JSON＋相片上傳去 Google Drive（每次新建檔案，唔覆蓋舊檔；主備份檔唔郁）。
+    /// 需要 Google 登入（同手動 Drive 備份一樣）；失敗時拋錯，由呼叫方顯示「收據仍已儲存喺手機」。
+    func uploadReceiptToDrive(_ receipt: ScannedReceipt) async throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let jsonData = try encoder.encode(receipt)
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMdd_HHmmss"
+        let stamp = formatter.string(from: receipt.createdAt)
+        let sanitizedStore = receipt.storeName
+            .unicodeScalars
+            .filter { (0x4E00...0x9FFF).contains($0.value) || (0x41...0x5A).contains($0.value) || (0x61...0x7A).contains($0.value) || (0x30...0x39).contains($0.value) || $0.value == 0x5F || $0.value == 0x2D }
+            .map { String($0) }
+            .joined()
+        let safeStore = String(sanitizedStore.prefix(20)).isEmpty ? "receipt" : String(sanitizedStore.prefix(20))
+        try await BackupManager.uploadReceiptFile(
+            fileName: "Receipt_\(safeStore)_\(stamp).json",
+            data: jsonData,
+            mimeType: "application/json"
+        )
+        if let imageData = ReceiptStore.imageData(for: receipt) {
+            try await BackupManager.uploadReceiptFile(
+                fileName: "Receipt_\(safeStore)_\(stamp).jpg",
+                data: imageData,
+                mimeType: "image/jpeg"
+            )
         }
     }
 }

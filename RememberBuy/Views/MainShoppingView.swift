@@ -1,10 +1,12 @@
 import SwiftUI
 import Combine
+import UIKit
 
 enum ActiveNavDialog: Identifiable {
     case storage, priceCompare, storeMap, priceMonitor, sharedLists
     case presets, managePresets, barcode, aiScan, voice, search, backup, about, newList
     case editList, deleteList, customCategories, shareText, storeBrowse, cheapestNearby
+    case receiptScan, receiptHistory
 
     var id: Self { self }
 }
@@ -36,6 +38,9 @@ struct MainShoppingView: View {
     @State private var showStoreManager = false
     @State private var storeBrowseInitialStore: String? = nil
     @State private var cheapestNearbyItem: ShoppingItem? = nil
+    /// v67 「收據掃描入單」：掃描結果底頁（掃描完／由收據記錄撳入都會開）
+    @State private var receiptResult: ScannedReceipt? = nil
+    @State private var receiptResultImage: UIImage? = nil
     @State private var newItemCreatedDate = Date()
     @State private var newItemExpiryDate: Date? = nil
     @State private var newItemIsPurchased = false
@@ -174,6 +179,14 @@ struct MainShoppingView: View {
             .overlay {
                 if showMoreMenu {
                     moreMenuOverlay(maxHeight: proxy.size.height)
+                }
+            }
+            .overlay {
+                if let receipt = receiptResult {
+                    ReceiptScanResultSheet(receipt: receipt, image: receiptResultImage) {
+                        receiptResult = nil
+                        receiptResultImage = nil
+                    }
                 }
             }
         }
@@ -331,9 +344,11 @@ struct MainShoppingView: View {
         }
     }
 
-    // MARK: - Top Row: 13 Circular Action Icons (1:1 Android ShoppingHomeScreen.kt)
+    // MARK: - Top Row: 14 Circular Action Icons (1:1 Android ShoppingHomeScreen.kt)
     private var topIconActionRow: some View {
         let icons: [(ActiveNavDialog?, String, Color)] = [
+            // v67 「收據掃描入單」：掃描收據掣放喺圖示行最前（同 Android v54.19 一致）
+            (.receiptScan, "receipt", Color(hex: "#E84C8E")),
             (.storage, "shippingbox.fill", Color(hex: "#12B5BC")),
             (.priceCompare, "storefront.fill", RBColor.oceanBlueSolid),
             (.storeMap, "mappin.circle.fill", RBColor.emeraldSolid),
@@ -409,6 +424,9 @@ struct MainShoppingView: View {
             (l10n.text("百佳惠康分店地圖", "Store Map (HK)"), "mappin.circle.fill", RBColor.emeraldSolid, nil, { activeDialog = .storeMap }),
             (l10n.text("各店舖的物品", "Items by Store"), "tag.fill", Color(hex: "#E31837"), nil, { storeBrowseInitialStore = nil; activeDialog = .storeBrowse }),
             (l10n.text("拍照或上載圖片搜尋", "Photo / Image Search"), "camera.viewfinder", RBColor.stampRose, nil, { activeDialog = .aiScan }),
+            // v67 「收據掃描入單」（同 Android v54.19 一致）
+            (l10n.text("掃描收據", "Scan Receipt"), "receipt", Color(hex: "#E84C8E"), nil, { activeDialog = .receiptScan }),
+            (l10n.text("收據記錄", "Receipt History"), "doc.text.fill", RBColor.plumSolid, nil, { activeDialog = .receiptHistory }),
             (l10n.text("掃描商品條碼", "Scan Product Barcode"), "barcode.viewfinder", RBColor.oceanBlueSolid, nil, { activeDialog = .barcode }),
             (l10n.text("商品價格追蹤（百佳・惠康特價）", "Price Watch (Deals & Drops)"), "bell.fill", RBColor.stampApricot, vm.priceWatches.count, { activeDialog = .priceMonitor }),
             (l10n.text("資料備份與還原（手機本機 / 雲端）", "Backup & Restore"), "cloud.fill", RBColor.emeraldSolid, nil, { activeDialog = .backup }),
@@ -532,7 +550,7 @@ struct MainShoppingView: View {
                             Text(l10n.text("關於", "About"))
                                 .font(.system(size: 17, weight: .medium))
                                 .foregroundStyle(RBColor.warmIvoryText)
-                            Text("v66.0")
+                            Text("v67.0")
                                 .font(.system(size: 13, weight: .bold))
                                 .foregroundStyle(RBColor.coralCTA)
                                 .padding(.horizontal, 7)
@@ -1424,6 +1442,24 @@ struct MainShoppingView: View {
                     cheapestNearbyItem = nil
                 }
             }
+        case .receiptScan:
+            ReceiptScanSourceDialog(
+                onScanned: { receipt, image in
+                    receiptResult = receipt
+                    receiptResultImage = image
+                    activeDialog = nil
+                },
+                onDismiss: { activeDialog = nil }
+            )
+        case .receiptHistory:
+            ReceiptHistoryDialog(
+                onOpenReceipt: { receipt in
+                    receiptResult = receipt
+                    receiptResultImage = ReceiptStore.loadImage(for: receipt)
+                    activeDialog = nil
+                },
+                onDismiss: { activeDialog = nil }
+            )
         }
     }
 

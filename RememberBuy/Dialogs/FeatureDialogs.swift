@@ -5596,12 +5596,12 @@ struct AboutDialog: View {
     var body: some View {
         StandardNavDialog(title: l10n.text("關於記住買 RememberBuy", "About RememberBuy"), systemImage: "info.circle.fill", accentColor: RBColor.coralCTA, onDismiss: onDismiss) {
             VStack(alignment: .leading, spacing: 12) {
-                Text(l10n.text("RememberBuy 記住買 iOS (v66.0)", "RememberBuy iOS (v66.0)"))
+                Text(l10n.text("RememberBuy 記住買 iOS (v67.0)", "RememberBuy iOS (v67.0)"))
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(RBColor.warmIvoryText)
                 Text(l10n.text(
-                    "專為香港家庭與超市購物打造的智能買餸管家，支援惠康／百佳即時格價、全港分店地圖、價格降價追蹤、語音輸入、條碼掃描、AI 拍照識貨及離線／雲端雙備份。",
-                    "Your smart Hong Kong grocery companion featuring live Wellcome & PARKnSHOP price comparison, HK store map, price drop tracker, voice entry, barcode scanner, AI photo recognition, and local/cloud backup."
+                    "專為香港家庭與超市購物打造的智能買餸管家，支援惠康／百佳即時格價、全港分店地圖、價格降價追蹤、語音輸入、條碼掃描、AI 拍照識貨、收據掃描入單及離線／雲端雙備份。",
+                    "Your smart Hong Kong grocery companion featuring live Wellcome & PARKnSHOP price comparison, HK store map, price drop tracker, voice entry, barcode scanner, AI photo recognition, receipt scanning, and local/cloud backup."
                 ))
                     .font(.system(size: 16.5))
                     .foregroundStyle(RBColor.warmSandSubtext)

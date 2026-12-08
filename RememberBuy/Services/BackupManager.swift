@@ -316,6 +316,30 @@ enum BackupManager {
         }
     }
 
+    // MARK: - v67 收據掃描入單：上傳單一收據檔案去 Drive（每次新建檔案，唔覆蓋舊檔）
+    static func uploadReceiptFile(fileName: String, data: Data, mimeType: String) async throws {
+        let token = try await driveAccessToken()
+        let boundary = "RememberBuyBoundary\(UUID().uuidString)"
+        var body = Data()
+        let metadata = #"{"name":"\#(fileName)","mimeType":"\#(mimeType)"}"#
+        body.append("--\(boundary)\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n\(metadata)\r\n".data(using: .utf8)!)
+        body.append("--\(boundary)\r\nContent-Type: \(mimeType)\r\n\r\n".data(using: .utf8)!)
+        body.append(data)
+        body.append("\r\n--\(boundary)--".data(using: .utf8)!)
+
+        var req = URLRequest(url: URL(string: "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart")!)
+        req.timeoutInterval = 30
+        req.httpMethod = "POST"
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue("multipart/related; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        req.httpBody = body
+
+        let (_, response) = try await URLSession.shared.data(for: req)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw NSError(domain: "RememberBuyBackup", code: (response as? HTTPURLResponse)?.statusCode ?? -1, userInfo: [NSLocalizedDescriptionKey: "上傳至 Google Drive 失敗（HTTP \((response as? HTTPURLResponse)?.statusCode ?? -1)）"])
+        }
+    }
+
     static func downloadFromGoogleDrive() async throws -> ShoppingBackupPayload {
         let token = try await driveAccessToken()
         guard let fileId = try await findBackupFileId(token: token) else {
