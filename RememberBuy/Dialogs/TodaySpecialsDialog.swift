@@ -111,7 +111,6 @@ struct TodaySpecialsDialog: View {
                         chain: .wellcome,
                         color: RBColor.wellcomeRed
                     )
-                    Spacer()
                 }
 
                 // v70 關注貨品今日有特價橫幅（冇配對就唔顯示）
@@ -219,8 +218,9 @@ struct TodaySpecialsDialog: View {
                 .font(.system(size: 15, weight: .bold))
                 .foregroundStyle(.white)
                 .lineLimit(1)
-                .padding(.horizontal, 14)
-                .frame(minHeight: 34)
+                .minimumScaleFactor(0.75)
+                .padding(.horizontal, 8)
+                .frame(maxWidth: .infinity, minHeight: 34)
                 .background(color.opacity(isSelected ? 1 : 0.55), in: Capsule())
         }
         .buttonStyle(.plain)
@@ -251,19 +251,27 @@ struct TodaySpecialsDialog: View {
         let chainColor = isParknshop ? RBColor.parknshopBlue : RBColor.wellcomeRed
         let alreadyAdded = addedIds.contains(special.id)
         let isWatched = allWatchedIds.contains(special.id)
-        let subscribedKeyword = isWatched ? nil : keywordBySpecialId[special.id]
-        return HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 4) {
+        // v79 關注同訂閱同時配對就兩個徽章都顯示
+        let subscribedKeyword = keywordBySpecialId[special.id]
+        let subline = [special.brandName, special.category]
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
+        return VStack(alignment: .leading, spacing: 6) {
+            // v79 商品名全闊置頂（最多兩行），唔再俾標籤／價錢夾窄
+            Text(special.brandName.isEmpty ? special.displayName : special.productName)
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(RBColor.warmIvoryText)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if !subline.isEmpty {
+                Text(subline)
+                    .font(.system(size: 13))
+                    .foregroundStyle(RBColor.warmSandSubtext)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if isWatched || subscribedKeyword != nil {
                 HStack(spacing: 6) {
-                    // v70 店舖價格牌徽章（左尖右直，字體大細所有店舖一樣）
-                    StoreTagBadge(
-                        name: isParknshop
-                            ? l10n.text("百佳", "PARKnSHOP")
-                            : l10n.text("惠康", "Wellcome"),
-                        color: chainColor,
-                        height: 24,
-                        fontSize: 12
-                    )
                     if isWatched {
                         HStack(spacing: 3) {
                             Image(systemName: "bell.fill")
@@ -290,48 +298,50 @@ struct TodaySpecialsDialog: View {
                         .padding(.vertical, 2)
                         .background(RBColor.oceanBlueSolid, in: Capsule())
                     }
-                    if !special.category.isEmpty {
-                        Text(special.category)
-                            .font(.system(size: 12))
-                            .foregroundStyle(RBColor.warmSandSubtext)
-                            .lineLimit(1)
-                    }
                 }
-                Text(special.displayName)
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(RBColor.warmIvoryText)
-                    .lineLimit(2)
-                HStack(spacing: 8) {
-                    if let price = special.price {
-                        Text(String(format: "$%.2f", price))
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(chainColor)
-                            .monospacedDigit()
-                    }
+            }
+            HStack(spacing: 8) {
+                StoreTagBadge(
+                    name: isParknshop
+                        ? l10n.text("百佳", "PARKnSHOP")
+                        : l10n.text("惠康", "Wellcome"),
+                    color: chainColor,
+                    height: 22,
+                    fontSize: 11
+                )
+                if let price = special.price {
+                    Text(String(format: "$%.2f", price))
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(RBColor.wellcomeRed)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                }
+                if !special.offerText.isEmpty {
                     Text(special.offerText)
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 2)
                         .background(RBColor.coralCTA, in: Capsule())
                 }
-            }
-            Spacer()
-            Button {
-                if onAdd(special, Self.appCategory(forOpwCategory: special.category)) {
-                    addedIds.insert(special.id)
+                Spacer()
+                Button {
+                    if onAdd(special, Self.appCategory(forOpwCategory: special.category)) {
+                        addedIds.insert(special.id)
+                    }
+                } label: {
+                    Image(systemName: alreadyAdded ? "checkmark" : "plus")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 36, height: 36)
+                        .background(alreadyAdded ? RBColor.warmSandSubtext : Color.green, in: Circle())
                 }
-            } label: {
-                Image(systemName: alreadyAdded ? "checkmark" : "plus")
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 36, height: 36)
-                    .background(alreadyAdded ? RBColor.warmSandSubtext : Color.green, in: Circle())
+                .buttonStyle(.plain)
+                .disabled(alreadyAdded)
+                .accessibilityLabel(l10n.text("加入清單", "Add to List"))
             }
-            .buttonStyle(.plain)
-            .disabled(alreadyAdded)
-            .accessibilityLabel(l10n.text("加入清單", "Add to List"))
         }
         .padding(12)
         .background(
