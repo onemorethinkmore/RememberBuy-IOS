@@ -84,6 +84,9 @@ final class ShoppingViewModel {
     var priceWatches: [PriceWatch] = []
     /// v68 價錢走勢：本地價錢歷史（watchId → 快照點列），只存手機
     var priceHistory: [String: [PriceHistoryPoint]] = [:]
+    /// v71 消委會歷史價回填 UI 狀態
+    var opwBackfillState: OpwBackfillUiState = .idle
+    @ObservationIgnored private var opwBackfillRunning = false
     /// v68 存貨到期日：本地到期日（storageItemId → 到期日毫秒），唔同步 Firestore
     var storageExpiries: [String: Int64] = [:]
     /// v69 存貨低水位提醒設定（提醒水平／自動加入開關／episode 記錄），只存手機
@@ -1228,6 +1231,56 @@ final class ShoppingViewModel {
     /// v68 重新載入本地價錢歷史（背景查價記錄嘅快照都要反映到 UI）
     func refreshPriceHistory() {
         priceHistory = PriceHistoryStore.loadAll()
+    }
+
+    /// v71 開價錢走勢圖時檢查使唔使回填：OPW 商品＋本地點數少過 14 先做。
+    /// 未同意過就先問（約 10MB 下載，唔靜靜雞下載）；拒絕過就顯示
+    /// 一個細掣畀用戶之後自己撳，唔次次彈。同意咗就背景下載。
+    func onPriceTrendOpened(watch: PriceWatch) {
+        guard let watchId = watch.id else { return }
+        let localCount = PriceHistoryStore.localPointCount(watchId: watchId)
+        guard OpwHistoryBackfill.isEligible(watch: watch, localPointCount: localCount) else {
+            if opwBackfillState != .loading {
+                opwBackfillState = .idle
+            }
+            return
+        }
+        let state = OpwHistoryBackfill.loadState()
+        if state.consentGranted {
+            startOpwBackfill()
+        } else if state.consentDeclined {
+            opwBackfillState = .declined
+        } else {
+            opwBackfillState = .needsConsent
+        }
+    }
+
+    /// 用戶同意下載回填（首次同意或之後撳載入掣）。
+    func acceptOpwBackfill() {
+        OpwHistoryBackfill.grantConsent()
+        startOpwBackfill()
+    }
+
+    /// 用戶暫時唔下載：記低，之後唔再彈，只留一個細掣。
+    func declineOpwBackfill() {
+        OpwHistoryBackfill.declineConsent()
+        opwBackfillState = .declined
+    }
+
+    private func startOpwBackfill() {
+        if opwBackfillRunning { return }
+        opwBackfillRunning = true
+        opwBackfillState = .loading
+        let watches = priceWatches
+        Task.detached(priority: .utility) {
+            let ok = await OpwHistoryBackfill.run(watches: watches)
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.refreshPriceHistory()
+                self.opwBackfillState = ok ? .done : .unavailable
+                self.opwBackfillRunning = false
+            }
+        }
     }
 
     /// v68 某件追蹤商品嘅走勢摘要（過去 30 日最低＋sparkline 點）

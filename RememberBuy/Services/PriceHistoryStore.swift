@@ -15,6 +15,8 @@ enum PriceHistoryStore {
     static let maxPointsPerWatch = 150
     private static let dayMillis: Int64 = 24 * 60 * 60 * 1000
     private static let defaultsKey = "rb_price_history_v1"
+    /// v71：消委會 OPW 回填點獨立檔案＋鏡像，唔同本地快照撈亂
+    private static let opwDefaultsKey = "rb_price_history_opw_v1"
     /// 前景 ViewModel 同背景查價共用同一份儲存，用 lock 串行化讀寫
     private static let storeLock = NSRecursiveLock()
 
@@ -25,10 +27,80 @@ enum PriceHistoryStore {
         return dir.appendingPathComponent("history.json")
     }
 
+    private static var opwFileURL: URL {
+        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("price_history", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("history_opw.json")
+    }
+
+    /// v71：合併本地快照＋消委會 OPW 回填。同一日有本地點就用本地
+    /// （真實查價、優惠均價），回填只補冇本地點嘅日子；120 日／150 點上限不變。
     static func loadAll() -> [String: [PriceHistoryPoint]] {
         storeLock.lock()
         defer { storeLock.unlock() }
-        return loadUnlocked()
+        let local = loadUnlocked()
+        let opw = loadOpwUnlocked()
+        if opw.isEmpty { return local }
+        let cutoff = Int64(Date().timeIntervalSince1970 * 1000) - maxDays * dayMillis
+        var merged: [String: [PriceHistoryPoint]] = [:]
+        for watchId in Set(local.keys).union(opw.keys) {
+            var byDay: [String: PriceHistoryPoint] = [:]
+            for point in opw[watchId] ?? [] { byDay[dayKey(point.atMillis)] = point }
+            for point in local[watchId] ?? [] { byDay[dayKey(point.atMillis)] = point }
+            merged[watchId] = Array(byDay.values
+                .filter { $0.atMillis >= cutoff }
+                .sorted { $0.atMillis < $1.atMillis }
+                .suffix(maxPointsPerWatch))
+        }
+        return merged
+    }
+
+    /// v71：本地快照點數（唔計回填），回填觸發判斷用。
+    static func localPointCount(watchId: String) -> Int {
+        storeLock.lock()
+        defer { storeLock.unlock() }
+        return loadUnlocked()[watchId]?.count ?? 0
+    }
+
+    /// v71：儲存／更新消委會回填點（獨立檔案，唔郁本地 history.json）。
+    static func saveOpwPoints(_ pointsByWatch: [String: [PriceHistoryPoint]]) {
+        storeLock.lock()
+        defer { storeLock.unlock() }
+        var all = loadOpwUnlocked()
+        let cutoff = Int64(Date().timeIntervalSince1970 * 1000) - maxDays * dayMillis
+        for (watchId, points) in pointsByWatch {
+            if points.isEmpty {
+                all.removeValue(forKey: watchId)
+            } else {
+                all[watchId] = Array(points
+                    .filter { $0.atMillis >= cutoff }
+                    .sorted { $0.atMillis < $1.atMillis }
+                    .suffix(maxPointsPerWatch))
+            }
+        }
+        if let data = try? JSONEncoder().encode(all) {
+            UserDefaults.standard.set(data, forKey: opwDefaultsKey)
+            try? data.write(to: opwFileURL, options: .atomic)
+        }
+    }
+
+    private static func loadOpwUnlocked() -> [String: [PriceHistoryPoint]] {
+        if let data = try? Data(contentsOf: opwFileURL),
+           let decoded = try? JSONDecoder().decode([String: [PriceHistoryPoint]].self, from: data) {
+            return decoded.mapValues { $0.sorted { $0.atMillis < $1.atMillis } }
+        }
+        if let data = UserDefaults.standard.data(forKey: opwDefaultsKey),
+           let decoded = try? JSONDecoder().decode([String: [PriceHistoryPoint]].self, from: data) {
+            return decoded.mapValues { $0.sorted { $0.atMillis < $1.atMillis } }
+        }
+        return [:]
+    }
+
+    private static func dayKey(_ millis: Int64) -> String {
+        let cal = Calendar.current
+        let date = Date(timeIntervalSince1970: Double(millis) / 1000)
+        return "\(cal.component(.year, from: date))-\(cal.ordinality(of: .day, in: .year, for: date) ?? 0)"
     }
 
     private static func loadUnlocked() -> [String: [PriceHistoryPoint]] {
@@ -102,6 +174,13 @@ enum PriceHistoryStore {
         var all = loadUnlocked()
         if all.removeValue(forKey: watchId) != nil {
             saveUnlocked(all)
+        }
+        // v71：回填點一併清走
+        var opw = loadOpwUnlocked()
+        if opw.removeValue(forKey: watchId) != nil,
+           let data = try? JSONEncoder().encode(opw) {
+            UserDefaults.standard.set(data, forKey: opwDefaultsKey)
+            try? data.write(to: opwFileURL, options: .atomic)
         }
     }
 

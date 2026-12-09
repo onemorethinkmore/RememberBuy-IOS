@@ -2110,6 +2110,10 @@ struct PriceMonitorDialog: View {
                     points: vm.priceHistory[watch.id ?? ""] ?? [],
                     isAlreadyTracked: true,
                     onViewDetails: { trendWatch = nil },
+                    backfillState: vm.opwBackfillState,
+                    onAcceptBackfill: { vm.acceptOpwBackfill() },
+                    onDeclineBackfill: { vm.declineOpwBackfill() },
+                    onOpened: { vm.onPriceTrendOpened(watch: watch) },
                     onDismiss: { trendWatch = nil }
                 )
             }
@@ -5760,7 +5764,7 @@ struct AboutDialog: View {
     var body: some View {
         StandardNavDialog(title: l10n.text("關於記住買 RememberBuy", "About RememberBuy"), systemImage: "info.circle.fill", accentColor: RBColor.coralCTA, onDismiss: onDismiss) {
             VStack(alignment: .leading, spacing: 12) {
-                Text(l10n.text("RememberBuy 記住買 iOS (v70.0)", "RememberBuy iOS (v70.0)"))
+                Text(l10n.text("RememberBuy 記住買 iOS (v71.0)", "RememberBuy iOS (v71.0)"))
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(RBColor.warmIvoryText)
                 Text(l10n.text(

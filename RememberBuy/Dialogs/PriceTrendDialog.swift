@@ -11,6 +11,11 @@ struct PriceTrendDialog: View {
     let isAlreadyTracked: Bool
     var onAddWatch: () -> Void = {}
     var onViewDetails: () -> Void = {}
+    /// v71 消委會歷史價回填狀態同操作
+    var backfillState: OpwBackfillUiState = .idle
+    var onAcceptBackfill: () -> Void = {}
+    var onDeclineBackfill: () -> Void = {}
+    var onOpened: () -> Void = {}
     let onDismiss: () -> Void
 
     private var sortedPoints: [PriceHistoryPoint] {
@@ -42,6 +47,7 @@ struct PriceTrendDialog: View {
                         .frame(maxWidth: .infinity)
                 }
             }
+            .onAppear { onOpened() }
         }
     }
 
@@ -116,9 +122,76 @@ struct PriceTrendDialog: View {
                 .font(.system(size: 14))
                 .foregroundStyle(RBColor.warmSandSubtext)
             }
+            backfillSection
+            Text(l10n.text(
+                "歷史價錢來源：消費者委員會格價資訊通（經 DATA.GOV.HK）；本地記錄由查價當日起累積",
+                "Historical prices: Consumer Council Online Price Watch (via DATA.GOV.HK); local records accumulate from your price checks."
+            ))
+            .font(.system(size: 11))
+            .foregroundStyle(RBColor.warmSandSubtext)
         }
         .padding(14)
         .background(RBColor.darkCardElevated, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    /// v71 消委會歷史價回填：同意／載入中／之後再載入
+    @ViewBuilder
+    private var backfillSection: some View {
+        switch backfillState {
+        case .needsConsent:
+            VStack(alignment: .leading, spacing: 8) {
+                Text(l10n.text(
+                    "下載消委會過去 90 日價錢（約 10 MB，一次性）嚟補齊走勢圖？",
+                    "Download the past 90 days of Consumer Council prices (about 10 MB, one time) to fill in this chart?"
+                ))
+                .font(.system(size: 13))
+                .foregroundStyle(RBColor.warmSandSubtext)
+                HStack(spacing: 8) {
+                    Button {
+                        onDeclineBackfill()
+                    } label: {
+                        Text(l10n.text("唔使住", "Not now"))
+                            .font(.system(size: 14))
+                            .foregroundStyle(RBColor.warmSandSubtext)
+                    }
+                    Button {
+                        onAcceptBackfill()
+                    } label: {
+                        Text(l10n.text("下載回填", "Download"))
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
+                            .background(RBColor.coralCTA, in: RoundedRectangle(cornerRadius: 10))
+                    }
+                }
+            }
+        case .loading:
+            HStack(spacing: 8) {
+                ProgressView()
+                    .controlSize(.small)
+                Text(l10n.text("正在載入消委會歷史價錢…", "Loading Consumer Council price history…"))
+                    .font(.system(size: 13))
+                    .foregroundStyle(RBColor.warmSandSubtext)
+            }
+        case .declined:
+            Button {
+                onAcceptBackfill()
+            } label: {
+                Text(l10n.text("載入消委會歷史價錢（約 10 MB）", "Load Consumer Council history (about 10 MB)"))
+                    .font(.system(size: 13))
+                    .foregroundStyle(RBColor.coralCTA)
+            }
+        case .unavailable:
+            Text(l10n.text(
+                "暫時載入唔到歷史價錢，下次開圖再試。",
+                "Couldn't load price history right now; will retry next time."
+            ))
+            .font(.system(size: 13))
+            .foregroundStyle(RBColor.warmSandSubtext)
+        case .idle, .done:
+            EmptyView()
+        }
     }
 
     private var currentPricesCard: some View {

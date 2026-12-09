@@ -203,6 +203,10 @@ struct MainShoppingView: View {
                             trendWatch = nil
                             activeDialog = .priceMonitor
                         },
+                        backfillState: vm.opwBackfillState,
+                        onAcceptBackfill: { vm.acceptOpwBackfill() },
+                        onDeclineBackfill: { vm.declineOpwBackfill() },
+                        onOpened: { vm.onPriceTrendOpened(watch: watch) },
                         onDismiss: { trendWatch = nil }
                     )
                 }
@@ -624,7 +628,7 @@ struct MainShoppingView: View {
                             Text(l10n.text("關於", "About"))
                                 .font(.system(size: 17, weight: .medium))
                                 .foregroundStyle(RBColor.warmIvoryText)
-                            Text("v70.0")
+                            Text("v71.0")
                                 .font(.system(size: 13, weight: .bold))
                                 .foregroundStyle(RBColor.coralCTA)
                                 .padding(.horizontal, 7)
