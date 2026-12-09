@@ -5810,7 +5810,7 @@ struct AboutDialog: View {
     var body: some View {
         StandardNavDialog(title: l10n.text("關於記住買 RememberBuy", "About RememberBuy"), systemImage: "info.circle.fill", accentColor: RBColor.coralCTA, onDismiss: onDismiss) {
             VStack(alignment: .leading, spacing: 12) {
-                Text(l10n.text("RememberBuy 記住買 iOS (v77.0)", "RememberBuy iOS (v77.0)"))
+                Text(l10n.text("RememberBuy 記住買 iOS (v78.0)", "RememberBuy iOS (v78.0)"))
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(RBColor.warmIvoryText)
                 Text(l10n.text(
@@ -5883,14 +5883,13 @@ struct StoreBrowseDialog: View {
                         selectedStore = ""
                     } label: {
                         HStack(spacing: 10) {
-                            Image(systemName: "tag")
-                                .font(.system(size: 16))
-                                .foregroundStyle(.white)
-                                .frame(width: 30, height: 30)
-                                .background(RBColor.warmMutedHint, in: Circle())
-                            Text(l10n.text("未指定店舖", "No Store"))
-                                .font(.system(size: 18, weight: .semibold))
-                                .foregroundStyle(RBColor.warmIvoryText)
+                            // v78 未指定店舖都用價格牌標籤做底（灰色），同其他店舖一致
+                            StoreTagBadge(
+                                name: l10n.text("未指定店舖", "No Store"),
+                                color: RBColor.warmMutedHint,
+                                height: 32,
+                                fontSize: 16
+                            )
                             Spacer()
                             Text(l10n.text("\(unassigned) 件", "\(unassigned) items"))
                                 .font(.system(size: 15, weight: .bold))

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// v74 每月開支統計（由 Android v54.29 移植）：數據嚟自本地收據記錄
+/// v74 每月開支統計（v78 改全屏頁面，唔再係彈窗）（由 Android v54.29 移植）：數據嚟自本地收據記錄
 /// （ReceiptStore，Documents/receipts/，唔入 Firestore）。
 /// 今個月總額（紅）＋同上月比較、近 6 個月柱圖（今月紅、之前百佳藍）、
 /// 今個月超市比例（惠康紅／百佳藍／其他灰）。誠實數據：收據月份用
@@ -16,13 +16,60 @@ struct ExpenseStatsDialog: View {
 
     private var summary: ExpenseSummary { ExpenseStats.summarize(receipts: receipts) }
 
+    // v78 全屏頁面：自己頂欄（返回＋紅色圖表 icon＋標題＋關閉 X），內容不變
     var body: some View {
-        StandardNavDialog(
-            title: l10n.text("每月開支統計", "Monthly Spending"),
-            systemImage: "chart.bar.fill",
-            accentColor: RBColor.wellcomeRed,
-            onDismiss: onDismiss
-        ) {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Button(action: onDismiss) {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(RBColor.warmIvoryText)
+                        .frame(width: 36, height: 36)
+                }
+                .frame(minWidth: 44, minHeight: 44)
+                .accessibilityLabel(l10n.text("返回", "Back"))
+
+                Image(systemName: "chart.bar.fill")
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 38, height: 38)
+                    .background(RBColor.wellcomeRed, in: Circle())
+
+                Text(l10n.text("每月開支統計", "Monthly Spending"))
+                    .font(.system(size: 21, weight: .bold))
+                    .foregroundStyle(RBColor.warmIvoryText)
+                    .lineLimit(1)
+
+                Spacer()
+
+                Button(action: onDismiss) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(RBColor.onCloseCancelButton)
+                        .frame(width: 34, height: 34)
+                        .background(RBColor.closeCancelButtonBg, in: Circle())
+                }
+                .frame(minWidth: 48, minHeight: 48)
+                .accessibilityLabel(l10n.text("關閉", "Close"))
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+
+            Divider().overlay(RBColor.darkWarmBorder)
+
+            ScrollView {
+                content
+                    .padding(18)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(RBColor.darkEspressoBg.ignoresSafeArea())
+        .task { receipts = ReceiptStore.loadRecords() }
+    }
+
+    @ViewBuilder
+    private var content: some View {
             let s = summary
             VStack(alignment: .leading, spacing: 16) {
                 if s.countedReceipts == 0 {
@@ -132,8 +179,6 @@ struct ExpenseStatsDialog: View {
                         .foregroundStyle(RBColor.warmSandSubtext)
                 }
             }
-        }
-        .task { receipts = ReceiptStore.loadRecords() }
     }
 
     private func sourceNote(_ s: ExpenseSummary) -> String {

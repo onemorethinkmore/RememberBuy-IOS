@@ -448,41 +448,47 @@ struct MainShoppingView: View {
             (nil, "globe", RBColor.burntTerracotta)
         ]
 
-        return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(Array(icons.enumerated()), id: \.offset) { _, entry in
-                    Button {
-                        if let target = entry.0 {
-                            if target == .priceCompare { priceCompareInitialKeyword = "" }
-                            activeDialog = target
-                        } else {
-                            l10n.language = (l10n.language == .zhHantHK) ? .en : .zhHantHK
+        // v78 頂欄 icon 放大約 25%（圓底 28→35pt、圖示 16→20pt）；
+        // icon 行照舊可橫掃，⋮ 固定喺右邊唔跟住掃
+        return HStack(spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 7) {
+                    ForEach(Array(icons.enumerated()), id: \.offset) { _, entry in
+                        Button {
+                            if let target = entry.0 {
+                                if target == .priceCompare { priceCompareInitialKeyword = "" }
+                                activeDialog = target
+                            } else {
+                                l10n.language = (l10n.language == .zhHantHK) ? .en : .zhHantHK
+                            }
+                        } label: {
+                            Image(systemName: entry.1)
+                                .font(.system(size: 20, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .frame(width: 35, height: 35)
+                                .background(entry.2, in: Circle())
                         }
-                    } label: {
-                        Image(systemName: entry.1)
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(width: 28, height: 28)
-                            .background(entry.2, in: Circle())
+                        .frame(minWidth: 38, minHeight: 48)
                     }
-                    .frame(minWidth: 30, minHeight: 44)
                 }
-
-                Button {
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
-                        showMoreMenu.toggle()
-                    }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 28, height: 28)
-                        .background(Color(hex: "#868E96"), in: Circle())
-                }
-                .frame(minWidth: 30, minHeight: 44)
+                .padding(.leading, 12)
+                .padding(.trailing, 4)
+                .padding(.vertical, 4)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 4)
+
+            Button {
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
+                    showMoreMenu.toggle()
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 35, height: 35)
+                    .background(Color(hex: "#868E96"), in: Circle())
+            }
+            .frame(minWidth: 38, minHeight: 48)
+            .padding(.trailing, 10)
         }
         .background(RBColor.lightPinkTopBar)
     }
@@ -638,7 +644,7 @@ struct MainShoppingView: View {
                             Text(l10n.text("關於", "About"))
                                 .font(.system(size: 17, weight: .medium))
                                 .foregroundStyle(RBColor.warmIvoryText)
-                            Text("v77.0")
+                            Text("v78.0")
                                 .font(.system(size: 13, weight: .bold))
                                 .foregroundStyle(RBColor.coralCTA)
                                 .padding(.horizontal, 7)
