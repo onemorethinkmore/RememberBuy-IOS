@@ -28,12 +28,15 @@ workflows:
       - name: Resolve Swift Package dependencies
         script: |
           xcodebuild -resolvePackageDependencies -project "$XCODE_PROJECT" -scheme "$XCODE_SCHEME"
-      # v76：改 ad-hoc 簽名（identity "-"），唔再完全唔簽。
-      # 原因：主頁小工具要 App Group，SideStore／AltStore 要由 IPA 內嵌嘅
+      # v76：archive 照舊完全唔簽名（同 v75 一樣）。
+      # 試過 CODE_SIGN_IDENTITY="-" ad-hoc archive，Xcode／iOS 27.2 SDK 直接拒絕
+      # （"Ad Hoc code signing is not allowed with SDK 'iOS 27.2'"，Codemagic #68）。
+      # 改為 package 前用 codesign 直接 ad-hoc 簽 .app 同 widget extension 並嵌入
+      # entitlements：主頁小工具要 App Group，SideStore／AltStore 要由 IPA 內嵌嘅
       # entitlements 先知要 provision App Group；完全無簽名嘅 IPA 冇 entitlements，
       # 小工具永遠攞唔到數據。Ad-hoc 簽名仍然係俾 sideload 工具重簽嘅，
       # Sideloadly／SideStore／AltStore 都照常重簽安裝，唔影響原本流程。
-      - name: Build ad-hoc signed Release archive
+      - name: Build unsigned Release archive
         script: |
           xcodebuild archive \
             -project "$XCODE_PROJECT" \
@@ -41,15 +44,39 @@ workflows:
             -configuration Release \
             -destination "generic/platform=iOS" \
             -archivePath build/RememberBuy.xcarchive \
-            CODE_SIGN_STYLE=Manual \
-            CODE_SIGN_IDENTITY="-" \
+            CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=YES
-      - name: Package Unsigned IPA
+            CODE_SIGNING_ALLOWED=NO
+      - name: Package IPA (ad-hoc sign app + widget with entitlements)
         script: |
+          set -e
           mkdir -p build/Payload
           cp -R build/RememberBuy.xcarchive/Products/Applications/RememberBuy.app build/Payload/
+          APP="build/Payload/RememberBuy.app"
+          # 先簽 nested code（archive 完全無簽名），唔係簽 .app 會因 subcomponent 未簽失敗。
+          if [ -d "$APP/Frameworks" ]; then
+            for fw in "$APP"/Frameworks/*.framework "$APP"/Frameworks/*.dylib; do
+              [ -e "$fw" ] || continue
+              echo "Ad-hoc signing nested code: $fw"
+              codesign --force --sign - "$fw"
+            done
+          fi
+          # Extension 先、App 後，兩個都嵌入 App Group entitlements。
+          echo "Ad-hoc signing widget extension with entitlements"
+          codesign --force --sign - \
+            --entitlements RememberBuyWidget/RememberBuyWidget.entitlements \
+            "$APP/PlugIns/RememberBuyWidget.appex"
+          echo "Ad-hoc signing app with entitlements"
+          codesign --force --sign - \
+            --entitlements RememberBuy/App/RememberBuy.entitlements \
+            "$APP"
+          echo "Verifying signatures"
+          codesign --verify --verbose "$APP/PlugIns/RememberBuyWidget.appex"
+          codesign --verify --verbose "$APP"
+          echo "Embedded app entitlements:"
+          codesign -d --entitlements :- "$APP" || true
           cd build
           zip -qry RememberBuy-Unsigned.ipa Payload
+          echo "Packaged RememberBuy-Unsigned.ipa"
     artifacts:
       - build/RememberBuy-Unsigned.ipa

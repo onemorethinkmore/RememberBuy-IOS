@@ -17,8 +17,11 @@
 
 ## 簽名改動（重要）
 
-- `codemagic.yaml` 由完全唔簽名改為 **ad-hoc 簽名**
-  （`CODE_SIGN_IDENTITY="-"`、`CODE_SIGN_STYLE=Manual`）。
+- `codemagic.yaml` archive 照舊完全唔簽名，但 package 前用 `codesign`
+  直接 **ad-hoc 簽名** `.app` 同 widget extension 並嵌入 entitlements
+  （先簽 Frameworks 入面嘅 nested code，再簽 extension，最後簽 App）。
+  試過喺 archive 階段用 `CODE_SIGN_IDENTITY="-"`，iOS 27.2 SDK 直接拒絕
+  （Codemagic #68），所以改 package 階段簽。
   原因：SideStore／AltStore 要由 IPA 內嵌嘅 entitlements 先知要
   provision App Group；無簽名 IPA 冇 entitlements，小工具永遠冇數據。
   Ad-hoc 簽名嘅 IPA 一樣係俾 sideload 工具重簽安裝，原本流程不變。
