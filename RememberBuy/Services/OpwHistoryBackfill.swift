@@ -334,20 +334,21 @@ enum OpwHistoryBackfill {
         identityOk: inout [String: Bool]
     ) {
         let text = String(decoding: csvData, as: UTF8.self)
-        text.enumerateLines { line, _ in
+        for rawLine in text.split(separator: "\n", omittingEmptySubsequences: true) {
+            let line = String(rawLine)
             // 快速篩走：冇目標編號嘅行唔使 parse
-            guard line.contains(",P0") else { return }
+            guard line.contains(",P0") else { continue }
             let fields = parseCsvLine(line)
             guard fields.count >= 8,
                   let watches = byCode[fields[3].trimmingCharacters(in: .whitespaces)] else {
-                return
+                continue
             }
             let brand = fields[4].trimmingCharacters(in: .whitespaces)
             let productName = fields[5].trimmingCharacters(in: .whitespaces)
             let chain = fields[6].trimmingCharacters(in: .whitespaces).uppercased()
             guard let price = Double(fields[7].trimmingCharacters(in: .whitespaces)),
                   price > 0, chain == "WELLCOME" || chain == "PARKNSHOP" else {
-                return
+                continue
             }
             for watch in watches {
                 guard let watchId = watch.id else { continue }
