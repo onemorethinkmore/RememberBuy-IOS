@@ -135,6 +135,12 @@ enum RBColor {
     static let stampApricot         = Color(hex: "#EC7A12") // Promo / Price Monitor
     static let parknshopBlue        = Color(hex: "#005EB8") // 百佳 (v68 走勢圖藍線)
     static let wellcomeRed          = Color(hex: "#E31837") // 惠康 (v68 走勢圖紅線)
+    // v73 地圖五間商店（同 Android v54.27 一致，兩種模式都係實色）
+    static let bestMartGreen        = Color(hex: "#00A651") // 優品360
+    static let store759Blue         = Color(hex: "#005BAC") // 759阿信屋
+    static let jhcSky               = Color(hex: "#1F8FEB") // 真好城
+    static let dsPurple             = Color(hex: "#8B5CF6") // 大生
+    static let kaiBoPink            = Color(hex: "#E84C8E") // 佳宝
 }
 
 struct CategoryColorSet: Hashable {

@@ -7,6 +7,37 @@ import Observation
 enum StoreBrand: String, Codable, CaseIterable {
     case parknshop = "百佳"
     case wellcome = "惠康"
+    // v73 地圖五間商店（同 Android v54.27 一致；格價／最平／特價仍然只計百佳惠康）
+    case bestmart360 = "優品360"
+    case store759 = "759阿信屋"
+    case jhc = "真好城"
+    case dsGroceries = "大生"
+    case kaiBo = "佳宝"
+
+    /// 地圖標記單字（同 Android 一致）
+    var pinGlyph: String {
+        switch self {
+        case .parknshop: return "百"
+        case .wellcome: return "惠"
+        case .bestmart360: return "優"
+        case .store759: return "7"
+        case .jhc: return "真"
+        case .dsGroceries: return "大"
+        case .kaiBo: return "佳"
+        }
+    }
+
+    var pinGlyphEnglish: String {
+        switch self {
+        case .parknshop: return "P"
+        case .wellcome: return "W"
+        case .bestmart360: return "B"
+        case .store759: return "7"
+        case .jhc: return "J"
+        case .dsGroceries: return "D"
+        case .kaiBo: return "K"
+        }
+    }
 }
 
 struct SupermarketStore: Identifiable, Hashable {
@@ -23,7 +54,7 @@ struct SupermarketStore: Identifiable, Hashable {
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }
 
-/// v65：分店表磁碟快取（`hk_supermarket_stores_v3.json`，同 Android 一致）用。
+/// v65：分店表磁碟快取（v73 起 `hk_supermarket_stores_v4.json`，同 Android v54.27 一致）用。
 /// 用 extension 加 Codable，等 memberwise init 唔受影響；經緯度分開存（CLLocationCoordinate2D 本身唔係 Codable）。
 extension SupermarketStore: Codable {
     enum CodingKeys: String, CodingKey {
@@ -162,8 +193,8 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
         return userLocation.distance(from: CLLocation(latitude: store.coordinate.latitude, longitude: store.coordinate.longitude))
     }
 
-    // MARK: - 分店表磁碟快取 (v65, 同 Android `hk_supermarket_stores_v3.json` 一致：7 日有效)
-    private static let storeCacheFileName = "hk_supermarket_stores_v3.json"
+    // MARK: - 分店表磁碟快取 (v65; v73 bump v4 加五間商店，同 Android 一致：7 日有效)
+    private static let storeCacheFileName = "hk_supermarket_stores_v4.json"
     private static let storeCacheTTL: TimeInterval = 7 * 24 * 3600
 
     private nonisolated static func storeCacheURL() -> URL? {
@@ -205,14 +236,19 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
         isLoading = true
         defer { isLoading = false }
 
-        let loaded = await withTaskGroup(of: [SupermarketStore].self) { group in
-            group.addTask { await Self.fetchParknShopStores() }
-            group.addTask { await Self.fetchWellcomeGroupStores(isMarketPlace: false) }
-            group.addTask { await Self.fetchWellcomeGroupStores(isMarketPlace: true) }
-            group.addTask { await Self.fetchOverpassHKStores() }
+        // v73：官方來源先合併、OSM 最後補充（同 Android 一致），所以按次序等齊再合併
+        async let pnsBatch = Self.fetchParknShopStores()
+        async let wellcomeBatch = Self.fetchWellcomeGroupStores(isMarketPlace: false)
+        async let marketPlaceBatch = Self.fetchWellcomeGroupStores(isMarketPlace: true)
+        async let jhcBatch = Self.fetchJhcStores()
+        async let bestMartBatch = Self.fetchBestMartStores()
+        async let dsBatch = Self.fetchDsGroceriesStores()
+        async let overpassBatch = Self.fetchOverpassHKStores()
+        let batches = await [pnsBatch, wellcomeBatch, marketPlaceBatch, jhcBatch, bestMartBatch, dsBatch, overpassBatch]
 
+        let loaded: [SupermarketStore] = {
             var combined = Self.baselineHKStores
-            for await batch in group {
+            for batch in batches {
                 for item in batch {
                     if let existingIndex = combined.firstIndex(where: { Self.isSameBranch($0, item) }) {
                         if combined[existingIndex].phone == nil, let phone = item.phone, !phone.isEmpty {
@@ -227,7 +263,7 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
                 }
             }
             return combined
-        }
+        }()
 
         if loaded.count > Self.baselineHKStores.count {
             self.stores = loaded
@@ -258,6 +294,14 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
             .replacingOccurrences(of: "parknshop", with: "")
             .replacingOccurrences(of: "wellcome", with: "")
             .replacingOccurrences(of: "market place", with: "")
+            .replacingOccurrences(of: "優品360", with: "")
+            .replacingOccurrences(of: "best mart 360", with: "")
+            .replacingOccurrences(of: "759阿信屋", with: "")
+            .replacingOccurrences(of: "759", with: "")
+            .replacingOccurrences(of: "真好城", with: "")
+            .replacingOccurrences(of: "大生生活超市", with: "")
+            .replacingOccurrences(of: "佳宝食品", with: "")
+            .replacingOccurrences(of: "佳寶食品", with: "")
             .trimmingCharacters(in: .whitespaces)
         return clean.isEmpty
     }
@@ -292,7 +336,8 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
             "https://overpass-api.de/api/interpreter",
             "https://overpass.kumi.systems/api/interpreter"
         ]
-        let ql = #"[out:json][timeout:25];(nwr[shop~"supermarket|convenience|department_store|greengrocer"][name~"Wellcome|惠康|Market Place|PARKnSHOP|百佳|TASTE|FUSION|International|food le parc|3hreesixty",i](22.15,113.82,22.58,114.45);nwr[shop~"supermarket|convenience|department_store|greengrocer"][brand~"Wellcome|惠康|Market Place|PARKnSHOP|百佳|TASTE|FUSION|International|food le parc|3hreesixty",i](22.15,113.82,22.58,114.45););out center tags;"#
+        // v73：五間新商店 shop tag 不一（例如真好城唔係 supermarket），新條款接受任何 shop=*，再由 classifyBrand 精確篩
+        let ql = #"[out:json][timeout:25];(nwr[shop~"supermarket|convenience|department_store|greengrocer"][name~"Wellcome|惠康|Market Place|PARKnSHOP|百佳|TASTE|FUSION|International|food le parc|3hreesixty",i](22.15,113.82,22.58,114.45);nwr[shop~"supermarket|convenience|department_store|greengrocer"][brand~"Wellcome|惠康|Market Place|PARKnSHOP|百佳|TASTE|FUSION|International|food le parc|3hreesixty",i](22.15,113.82,22.58,114.45);nwr[shop][name~"優品360|Best Mart 360|759|阿信屋|真好城|大生生活超市|DS Groceries|佳宝食品|佳寶食品|Kai Bo",i](22.15,113.82,22.58,114.45);nwr[shop][brand~"優品360|Best Mart 360|759|阿信屋|真好城|大生生活超市|DS Groceries|佳宝食品|佳寶食品|Kai Bo",i](22.15,113.82,22.58,114.45););out center tags;"#
 
         for endpoint in mirrors {
             guard let url = URL(string: endpoint) else { continue }
@@ -360,6 +405,15 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
 
     private nonisolated static func classifyBrand(name: String) -> StoreBrand? {
         let lower = name.lowercased()
+        // v73 false positives：佳寶美容治療中心唔係佳宝超市，永遠唔分類
+        if lower.contains("美容") || lower.contains("beauty") { return nil }
+        // v73 五間新商店名冇歧義，要贏過下面通用 substring
+        if lower.contains("優品360") || lower.contains("優品 360") || lower.contains("best mart 360") { return .bestmart360 }
+        if lower.contains("759") || lower.contains("阿信屋") { return .store759 }
+        if lower.contains("真好城") || lower.contains("jhc") { return .jhc }
+        // 齋「大生」唔夠（例如大生肉食公司係另一門生意），要全名
+        if lower.contains("大生生活超市") || lower.contains("大生超市") || lower.contains("ds groceries") { return .dsGroceries }
+        if lower.contains("佳宝食品") || lower.contains("佳寶食品") || lower.contains("kai bo") { return .kaiBo }
         let pnsKeywords = ["百佳", "parknshop", "taste", "fusion", "food le parc", "great food hall", "international by parknshop", "international", "新鮮生活"]
         if pnsKeywords.contains(where: { lower.contains($0) }) || lower == "great" || lower.hasPrefix("great ") {
             return .parknshop
@@ -514,6 +568,200 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
         .init(id: "hk-103", brand: .wellcome, name: "Market Place（愉景灣廣場）", district: "離島區 愉景灣", address: "大嶼山愉景灣愉景廣場C座地下", coordinate: .init(latitude: 22.2974, longitude: 114.0173), openingHours: "08:00-22:00", phone: nil),
         .init(id: "hk-104", brand: .parknshop, name: "百佳超級市場（馬灣珀麗灣）", district: "荃灣區 馬灣", address: "新界馬灣珀麗路8號珀麗灣商場", coordinate: .init(latitude: 22.3502, longitude: 114.0609), openingHours: "08:00-22:00", phone: nil)
     ]
+
+    // MARK: - v73 五間商店官方數據（同 Android v54.27 一致）
+
+    private nonisolated static func anyDouble(_ value: Any?) -> Double? {
+        if let number = value as? NSNumber { return number.doubleValue }
+        if let text = value as? String { return Double(text.trimmingCharacters(in: .whitespaces)) }
+        return nil
+    }
+
+    private nonisolated static func anyString(_ value: Any?) -> String {
+        if let text = value as? String { return text.trimmingCharacters(in: .whitespacesAndNewlines) }
+        if let number = value as? NSNumber { return number.stringValue }
+        return ""
+    }
+
+    private nonisolated static func buildBranchTitle(baseName: String, branch: String) -> String {
+        if branch.isEmpty { return baseName }
+        if baseName.lowercased().contains(branch.lowercased()) { return baseName }
+        return "\(baseName) (\(branch))"
+    }
+
+    private nonisolated static func browserRequest(url: URL, referer: String) -> URLRequest {
+        var req = URLRequest(url: url, timeoutInterval: 18.0)
+        req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
+        req.setValue(referer, forHTTPHeaderField: "Referer")
+        return req
+    }
+
+    /// 真好城 JHC 官方 JSON API：Data.shopLists，coordinatex=lat、coordinatey=lng。
+    /// shoptype 仍然用舊名「日本城」；姊妹格式（日記士多／生活提案／多來買）唔係真好城。
+    private nonisolated static func fetchJhcStores() async -> [SupermarketStore] {
+        guard let url = URL(string: "https://www.jhceshop.com/homeApi/Others/GetShopList") else { return [] }
+        do {
+            var req = browserRequest(url: url, referer: "https://www.jhceshop.com/hk_tc/stores")
+            req.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
+            let (data, response) = try await URLSession.shared.data(for: req)
+            if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) { return [] }
+            guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let dataDict = root["Data"] as? [String: Any],
+                  let shopLists = dataDict["shopLists"] as? [[String: Any]] else { return [] }
+            return shopLists.compactMap { item in
+                guard anyString(item["shoptype"]) == "日本城",
+                      let lat = anyDouble(item["coordinatex"]),
+                      let lng = anyDouble(item["coordinatey"]),
+                      isInHKBounds(lat: lat, lng: lng) else { return nil }
+                let branch = anyString(item["shopname"])
+                guard !branch.isEmpty else { return nil }
+                let address = anyString(item["shopaddress"])
+                let districtRaw = anyString(item["district"])
+                let shopCode = anyString(item["shop"])
+                let hours = anyString(item["opening_hours1"])
+                let phone = anyString(item["shoptel"])
+                return SupermarketStore(
+                    id: "jhc-\(shopCode.isEmpty ? branch : shopCode)",
+                    brand: .jhc,
+                    name: buildBranchTitle(baseName: "真好城", branch: branch),
+                    district: districtRaw.isEmpty ? inferHKDistrict(lat: lat, lng: lng) : districtRaw,
+                    address: address.isEmpty ? branch : address,
+                    coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lng),
+                    openingHours: hours.isEmpty ? nil : hours,
+                    phone: phone.isEmpty ? nil : phone
+                )
+            }
+        } catch {
+            return []
+        }
+    }
+
+    /// 優品360 官方分店 JSON（locator 頁自己用嘅 endpoint）；回應格式未喺真機驗證，
+    /// 防禦性 parse（lat/lng 可字串可數字），失敗就靠 OSM 補。
+    private nonisolated static func fetchBestMartStores() async -> [SupermarketStore] {
+        guard let url = URL(string: "https://www.bestmart360.com/index.php?route=information/sale_address/getList") else { return [] }
+        do {
+            var req = browserRequest(url: url, referer: "https://www.bestmart360.com/storenetwork")
+            req.httpMethod = "POST"
+            req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+            req.setValue("application/json, text/javascript, */*; q=0.01", forHTTPHeaderField: "Accept")
+            req.setValue("XMLHttpRequest", forHTTPHeaderField: "X-Requested-With")
+            req.setValue("https://www.bestmart360.com", forHTTPHeaderField: "Origin")
+            req.httpBody = "region_id=all&sale_address_category=all&frozen=&brand=Best%20Mart%20360&search_sale_address=".data(using: .utf8)
+            let (data, response) = try await URLSession.shared.data(for: req)
+            if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) { return [] }
+            guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let lists = root["sale_address_lists"] as? [[String: Any]] else { return [] }
+            return lists.enumerated().compactMap { index, item in
+                guard let lat = anyDouble(item["lat"]),
+                      let lng = anyDouble(item["lng"]),
+                      isInHKBounds(lat: lat, lng: lng) else { return nil }
+                let title = anyString(item["title"])
+                guard !title.isEmpty else { return nil }
+                let address = anyString(item["content"])
+                let hours = anyString(item["business_hours"])
+                let phone = anyString(item["telephone"])
+                return SupermarketStore(
+                    id: "bm360-\(index)-\(title)",
+                    brand: .bestmart360,
+                    name: buildBranchTitle(baseName: "優品360", branch: title),
+                    district: inferHKDistrict(lat: lat, lng: lng),
+                    address: address.isEmpty ? title : address,
+                    coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lng),
+                    openingHours: hours.isEmpty ? nil : hours,
+                    phone: phone.isEmpty ? nil : phone
+                )
+            }
+        } catch {
+            return []
+        }
+    }
+
+    /// 大生官方 locator HTML：data-post-id 卡片（名／地址 headings）join data-markers JSON（id -> lat/lng）。
+    /// 頁面形狀變到認唔出就返空，靠 OSM。
+    private nonisolated static func fetchDsGroceriesStores() async -> [SupermarketStore] {
+        guard let url = URL(string: "https://www.dsgroceries.com/location/") else { return [] }
+        do {
+            var req = browserRequest(url: url, referer: "https://www.dsgroceries.com/")
+            req.setValue("text/html,application/xhtml+xml", forHTTPHeaderField: "Accept")
+            req.setValue("zh-HK,zh-Hant;q=0.9,en;q=0.8", forHTTPHeaderField: "Accept-Language")
+            let (data, response) = try await URLSession.shared.data(for: req)
+            if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) { return [] }
+            let html = String(decoding: data, as: UTF8.self)
+            return parseDsGroceriesHtml(html)
+        } catch {
+            return []
+        }
+    }
+
+    private nonisolated static func regexGroups(_ pattern: String, in text: String) -> [[String]] {
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        let nsText = text as NSString
+        return regex.matches(in: text, range: NSRange(location: 0, length: nsText.length)).map { match in
+            (0..<match.numberOfRanges).map { i in
+                let range = match.range(at: i)
+                return range.location == NSNotFound ? "" : nsText.substring(with: range)
+            }
+        }
+    }
+
+    private nonisolated static func parseDsGroceriesHtml(_ html: String) -> [SupermarketStore] {
+        guard !html.isEmpty,
+              let markersRaw = regexGroups(#"data-markers="([^"]+)""#, in: html).first?[1] else { return [] }
+        let markersJson = markersRaw
+            .replacingOccurrences(of: "&quot;", with: "\"")
+            .replacingOccurrences(of: "&amp;", with: "&")
+        guard let markersData = markersJson.data(using: .utf8),
+              let markers = (try? JSONSerialization.jsonObject(with: markersData)) as? [[String: Any]] else { return [] }
+        var coordsById: [Int64: (lat: Double, lng: Double)] = [:]
+        for marker in markers {
+            guard let idDouble = anyDouble(marker["id"]),
+                  let latLang = marker["latLang"] as? [String: Any],
+                  let lat = anyDouble(latLang["lat"]),
+                  let lng = anyDouble(latLang["lng"]) else { continue }
+            coordsById[Int64(idDouble)] = (lat, lng)
+        }
+        guard coordsById.count >= 40 else { return [] }
+
+        // 卡片起點位置（用 NSString range 切 chunk，同 regex 位置一致）
+        let nsHtml = html as NSString
+        guard let cardRegex = try? NSRegularExpression(pattern: #"data-post-id="(\d+)""#) else { return [] }
+        let cardMatches = cardRegex.matches(in: html, range: NSRange(location: 0, length: nsHtml.length))
+        var parsed: [SupermarketStore] = []
+        for (index, match) in cardMatches.enumerated() {
+            let idRange = match.range(at: 1)
+            guard idRange.location != NSNotFound,
+                  let postId = Int64(nsHtml.substring(with: idRange)),
+                  let coord = coordsById[postId],
+                  isInHKBounds(lat: coord.lat, lng: coord.lng) else { continue }
+            let start = match.range.location
+            let nextStart = index + 1 < cardMatches.count ? cardMatches[index + 1].range.location : nsHtml.length
+            let end = min(nextStart, start + 12000, nsHtml.length)
+            guard end > start else { continue }
+            let chunk = nsHtml.substring(with: NSRange(location: start, length: end - start))
+            let headings = regexGroups(#"elementor-heading-title[^>]*>([^<]+)</h2>"#, in: chunk)
+                .map { $0[1].trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            guard let name = headings.first else { continue }
+            let address = headings.count > 1 ? headings[1] : ""
+            let plainText = chunk.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
+            let hours = regexGroups(#"\d{1,2}:\d{2}\s*-\s*\d{1,2}:\d{2}"#, in: plainText).first?[0]
+                .replacingOccurrences(of: " ", with: "") ?? ""
+            let phone = regexGroups(#"\d{4}\s?\d{4}"#, in: plainText).first?[0]
+                .trimmingCharacters(in: .whitespaces) ?? ""
+            parsed.append(SupermarketStore(
+                id: "ds-\(postId)",
+                brand: .dsGroceries,
+                name: buildBranchTitle(baseName: "大生生活超市", branch: name),
+                district: inferHKDistrict(lat: coord.lat, lng: coord.lng),
+                address: address.isEmpty ? name : address,
+                coordinate: CLLocationCoordinate2D(latitude: coord.lat, longitude: coord.lng),
+                openingHours: hours.isEmpty ? nil : hours,
+                phone: phone.isEmpty ? nil : phone
+            ))
+        }
+        return parsed.count >= 40 ? parsed : []
+    }
 
     private nonisolated static func fetchParknShopStores() async -> [SupermarketStore] {
         guard let url = URL(string: "https://api.pns.hk/api/v2/pnshk/stores?fields=FULL&pageSize=1000&lang=zh_HK") else { return [] }

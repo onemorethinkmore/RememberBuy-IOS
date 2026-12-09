@@ -1086,7 +1086,33 @@ struct SupermarketPriceDialog: View {
 
 // MARK: - 3. SupermarketMapDialog (1:1 Android SupermarketMapDialog.kt + Native MapKit)
 enum MapChainFilter: String {
-    case all, parknshop, wellcome
+    case all, parknshop, wellcome, bestmart360, store759, jhc, dsGroceries, kaiBo
+
+    var brand: StoreBrand? {
+        switch self {
+        case .all: return nil
+        case .parknshop: return .parknshop
+        case .wellcome: return .wellcome
+        case .bestmart360: return .bestmart360
+        case .store759: return .store759
+        case .jhc: return .jhc
+        case .dsGroceries: return .dsGroceries
+        case .kaiBo: return .kaiBo
+        }
+    }
+}
+
+/// v73 地圖連鎖店顏色（同 Android v54.27 一致；百佳藍／惠康紅用品牌色，唔再同真好城撞色）
+func mapChainColor(_ brand: StoreBrand) -> Color {
+    switch brand {
+    case .parknshop: return RBColor.parknshopBlue
+    case .wellcome: return RBColor.wellcomeRed
+    case .bestmart360: return RBColor.bestMartGreen
+    case .store759: return RBColor.store759Blue
+    case .jhc: return RBColor.jhcSky
+    case .dsGroceries: return RBColor.dsPurple
+    case .kaiBo: return RBColor.kaiBoPink
+    }
 }
 
 struct SupermarketMapDialog: View {
@@ -1157,19 +1183,18 @@ struct SupermarketMapDialog: View {
         "tsim sha tsui": CLLocationCoordinate2D(latitude: 22.2966, longitude: 114.1720)
     ]
 
-    private var pnsCount: Int { locator.stores.filter { $0.brand == .parknshop }.count }
-    private var wellcomeCount: Int { locator.stores.filter { $0.brand == .wellcome }.count }
+    private func brandCount(_ brand: StoreBrand) -> Int { locator.stores.filter { $0.brand == brand }.count }
 
     private var filteredStores: [SupermarketStore] {
         let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let mappedZh = quickAreas.first { $0.en.lowercased() == q }?.zh
         let base = locator.stores.filter { store in
-            switch chainFilter {
-            case .all: break
-            case .parknshop: if store.brand != .parknshop { return false }
-            case .wellcome: if store.brand != .wellcome { return false }
-            }
+            if let filterBrand = chainFilter.brand, store.brand != filterBrand { return false }
             if q.isEmpty { return true }
+            // v73 連鎖店名搜尋（例如打「優品360」／「759」搵到嗰間分店）
+            let chainMatch = chainTitle(store.brand, english: false).lowercased().contains(q)
+                || chainTitle(store.brand, english: true).lowercased().contains(q)
+            if chainMatch { return true }
             let textMatch = store.name.lowercased().contains(q)
                 || store.address.lowercased().contains(q)
                 || store.district.lowercased().contains(q)
@@ -1186,19 +1211,21 @@ struct SupermarketMapDialog: View {
         }
     }
 
-    /// v65：每間連鎖店最近分店（同 Android `findNearestByChain` 一致）；冇定位就係 nil。
-    private var nearestByChain: (parknshop: (store: SupermarketStore, distance: Double)?, wellcome: (store: SupermarketStore, distance: Double)?)? {
+    /// v65／v73：每間連鎖店最近分店（同 Android `findNearestByChain` 一致）；冇定位就係 nil。
+    private var nearestByChain: [(brand: StoreBrand, store: SupermarketStore, distance: Double)]? {
         guard locator.userLocation != nil else { return nil }
-        func nearest(for brand: StoreBrand) -> (store: SupermarketStore, distance: Double)? {
-            locator.stores
+        let result = StoreBrand.allCases.compactMap { brand -> (brand: StoreBrand, store: SupermarketStore, distance: Double)? in
+            let nearest = locator.stores
                 .filter { $0.brand == brand }
                 .compactMap { store -> (store: SupermarketStore, distance: Double)? in
                     guard let d = locator.distanceMeters(to: store) else { return nil }
                     return (store, d)
                 }
                 .min(by: { $0.distance < $1.distance })
+            guard let nearest else { return nil }
+            return (brand, nearest.store, nearest.distance)
         }
-        return (nearest(for: .parknshop), nearest(for: .wellcome))
+        return result.isEmpty ? nil : result.sorted { $0.distance < $1.distance }
     }
 
     var body: some View {
@@ -1221,13 +1248,13 @@ struct SupermarketMapDialog: View {
                             .background(RBColor.emeraldSolid, in: Circle())
 
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(l10n.text("全港百佳・惠康分店地圖", "HK PARKnSHOP & Wellcome Map"))
+                            Text(l10n.text("全港超市分店地圖", "HK Supermarket Map"))
                                 .font(.system(size: isLandscape ? 15 : 16, weight: .bold))
                                 .foregroundStyle(RBColor.warmIvoryText)
                                 .lineLimit(1)
                             Text(l10n.text(
-                                "全港百佳 \(pnsCount) 間 · 惠康 \(wellcomeCount) 間（目前顯示 \(filteredStores.count) 間）",
-                                "PARKnSHOP \(pnsCount) · Wellcome \(wellcomeCount) (Showing \(filteredStores.count))"
+                                "全港 \(locator.stores.count) 間分店（目前顯示 \(filteredStores.count) 間）",
+                                "\(locator.stores.count) HK branches (Showing \(filteredStores.count))"
                             ))
                             .font(.system(size: 14.5))
                             .foregroundStyle(RBColor.warmSandSubtext)
@@ -1329,7 +1356,7 @@ struct SupermarketMapDialog: View {
             }
             // v65：定位一到就自動揀最近分店（同 Android 一致），除非用戶已經手動揀過／正在搜尋
             if loc != nil, searchQuery.isEmpty, !didManuallySelectStore, let nearest = nearestByChain {
-                let closest = [nearest.parknshop, nearest.wellcome].compactMap { $0 }.min(by: { $0.distance < $1.distance })
+                let closest = nearest.min(by: { $0.distance < $1.distance })
                 if let closest {
                     selectedStore = closest.store
                 }
@@ -1379,15 +1406,32 @@ struct SupermarketMapDialog: View {
     }
 
     private var chainFilterRow: some View {
-        HStack(spacing: 6) {
-            filterChip(l10n.text("全部 (\(locator.stores.count))", "All (\(locator.stores.count))"), active: chainFilter == .all, color: RBColor.emeraldSolid) {
-                chainFilter = .all
-            }
-            filterChip(l10n.text("百佳 (\(pnsCount))", "PARKnSHOP (\(pnsCount))"), active: chainFilter == .parknshop, color: RBColor.stampIndigo) {
-                chainFilter = .parknshop
-            }
-            filterChip(l10n.text("惠康 (\(wellcomeCount))", "Wellcome (\(wellcomeCount))"), active: chainFilter == .wellcome, color: RBColor.stampRose) {
-                chainFilter = .wellcome
+        // v73 七間連鎖店，橫向捲動；數字係實際載入到嘅分店數
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                filterChip(l10n.text("全部 (\(locator.stores.count))", "All (\(locator.stores.count))"), active: chainFilter == .all, color: RBColor.emeraldSolid) {
+                    chainFilter = .all
+                }
+                ForEach(StoreBrand.allCases, id: \.self) { brand in
+                    let filter: MapChainFilter = {
+                        switch brand {
+                        case .parknshop: return .parknshop
+                        case .wellcome: return .wellcome
+                        case .bestmart360: return .bestmart360
+                        case .store759: return .store759
+                        case .jhc: return .jhc
+                        case .dsGroceries: return .dsGroceries
+                        case .kaiBo: return .kaiBo
+                        }
+                    }()
+                    filterChip(
+                        "\(chainTitle(brand, english: l10n.language == .en)) (\(brandCount(brand)))",
+                        active: chainFilter == filter,
+                        color: mapChainColor(brand)
+                    ) {
+                        chainFilter = filter
+                    }
+                }
             }
         }
     }
@@ -1398,7 +1442,8 @@ struct SupermarketMapDialog: View {
                 .font(.system(size: 14.5, weight: .bold))
                 .foregroundStyle(active ? .white : RBColor.warmIvoryText)
                 .lineLimit(1)
-                .frame(maxWidth: .infinity)
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.horizontal, 12)
                 .padding(.vertical, 7)
                 .background(active ? color : RBColor.darkCardElevated, in: Capsule())
                 .overlay(Capsule().stroke(active ? color : RBColor.darkWarmBorder, lineWidth: 1))
@@ -1465,11 +1510,11 @@ struct SupermarketMapDialog: View {
                                 position = .region(MKCoordinateRegion(center: store.coordinate, span: MKCoordinateSpan(latitudeDelta: 0.015, longitudeDelta: 0.015)))
                             }
                         } label: {
-                            Text(store.brand == .parknshop ? l10n.text("百", "P") : l10n.text("惠", "W"))
+                            Text(l10n.language == .en ? store.brand.pinGlyphEnglish : store.brand.pinGlyph)
                                 .font(.system(size: 14, weight: .heavy))
                                 .foregroundStyle(.white)
                                 .frame(width: selectedStore?.id == store.id ? 30 : 24, height: selectedStore?.id == store.id ? 30 : 24)
-                                .background(store.brand == .parknshop ? RBColor.stampIndigo : RBColor.stampRose, in: Circle())
+                                .background(mapChainColor(store.brand), in: Circle())
                                 .overlay(Circle().stroke(.white, lineWidth: 2))
                                 .shadow(radius: 3)
                         }
@@ -1480,10 +1525,13 @@ struct SupermarketMapDialog: View {
 
             VStack(spacing: 6) {
                 HStack {
-                    HStack(spacing: 8) {
-                        legendDot(color: RBColor.stampIndigo, label: l10n.text("百佳", "PARKnSHOP"))
-                        legendDot(color: RBColor.stampRose, label: l10n.text("惠康", "Wellcome"))
-                        legendDot(color: RBColor.emeraldSolid, label: l10n.text("我", "Me"))
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(StoreBrand.allCases, id: \.self) { brand in
+                                legendDot(color: mapChainColor(brand), label: chainTitle(brand, english: l10n.language == .en))
+                            }
+                            legendDot(color: RBColor.emeraldSolid, label: l10n.text("我", "Me"))
+                        }
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
@@ -1603,22 +1651,27 @@ struct SupermarketMapDialog: View {
     private var detailsAndNearestSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(searchQuery.isEmpty
-                ? l10n.text("已載入全港 18 區 \(locator.stores.count) 間百佳／惠康分店（點擊標記或列表切換）", "Loaded \(locator.stores.count) HK branches across 18 districts")
+                ? l10n.text("已載入全港 18 區 \(locator.stores.count) 間超市分店（點擊標記或列表切換）", "Loaded \(locator.stores.count) HK supermarket branches across 18 districts")
                 : l10n.text("搜尋「\(searchQuery)」共找到 \(filteredStores.count) 間分店", "Found \(filteredStores.count) branches for '\(searchQuery)'"))
                 .font(.system(size: 14.5, weight: .bold))
                 .foregroundStyle(RBColor.warmSandSubtext)
 
-            // v65：根據位置推薦最近分店（同 Android 一致）：最近百佳＋最近惠康各一張卡
+            // v65／v73：根據位置推薦最近分店（同 Android 一致）：每間連鎖店一張卡，橫向捲動、按距離排
             if let nearest = nearestByChain {
                 Text(l10n.text("根據你的位置推薦最近分店", "Nearest Branches to You"))
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(RBColor.warmSandSubtext)
-                HStack(spacing: 8) {
-                    if let pns = nearest.parknshop {
-                        nearestStoreCard(store: pns.store, distanceMeters: pns.distance, accent: RBColor.stampIndigo, chainName: l10n.text("百佳", "PARKnSHOP"))
-                    }
-                    if let wel = nearest.wellcome {
-                        nearestStoreCard(store: wel.store, distanceMeters: wel.distance, accent: RBColor.stampRose, chainName: l10n.text("惠康", "Wellcome"))
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(Array(nearest.enumerated()), id: \.offset) { _, entry in
+                            nearestStoreCard(
+                                store: entry.store,
+                                distanceMeters: entry.distance,
+                                accent: mapChainColor(entry.brand),
+                                chainName: chainTitle(entry.brand, english: l10n.language == .en)
+                            )
+                            .frame(width: 200)
+                        }
                     }
                 }
             } else if locator.userLocation == nil,
@@ -1629,7 +1682,7 @@ struct SupermarketMapDialog: View {
                     Image(systemName: "location.fill")
                         .font(.system(size: 16))
                         .foregroundStyle(RBColor.oceanBlueSolid)
-                    Text(l10n.text("開啟定位即可顯示你的位置及推薦最近百佳、惠康分店", "Enable location to show your pin & nearest PARKnSHOP / Wellcome"))
+                    Text(l10n.text("開啟定位即可顯示你的位置及推薦最近分店", "Enable location to show your pin & nearest branches"))
                         .font(.system(size: 13.5, weight: .semibold))
                         .foregroundStyle(RBColor.warmIvoryText)
                     Spacer(minLength: 4)
@@ -1649,15 +1702,10 @@ struct SupermarketMapDialog: View {
             }
 
             if let store = selectedStore ?? filteredStores.first {
-                let chainColor = store.brand == .parknshop ? RBColor.stampIndigo : RBColor.stampRose
+                let chainColor = mapChainColor(store.brand)
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Text(store.brand == .parknshop ? l10n.text("百佳", "PARKnSHOP") : l10n.text("惠康", "Wellcome"))
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 3)
-                            .background(chainColor, in: Capsule())
+                        StoreTagBadge(name: chainTitle(store.brand, english: l10n.language == .en), color: chainColor, height: 26, fontSize: 13)
                         Text(store.district)
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(RBColor.warmIvoryText)
@@ -1743,9 +1791,7 @@ struct SupermarketMapDialog: View {
                         }
                     } label: {
                         HStack(spacing: 10) {
-                            Circle()
-                                .fill(branch.brand == .parknshop ? RBColor.stampIndigo : RBColor.stampRose)
-                                .frame(width: 10, height: 10)
+                            StoreTagBadge(name: chainTitle(branch.brand, english: l10n.language == .en), color: mapChainColor(branch.brand), height: 24, fontSize: 12)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(branch.name)
                                     .font(.system(size: 16, weight: .bold))
@@ -5764,7 +5810,7 @@ struct AboutDialog: View {
     var body: some View {
         StandardNavDialog(title: l10n.text("關於記住買 RememberBuy", "About RememberBuy"), systemImage: "info.circle.fill", accentColor: RBColor.coralCTA, onDismiss: onDismiss) {
             VStack(alignment: .leading, spacing: 12) {
-                Text(l10n.text("RememberBuy 記住買 iOS (v72.0)", "RememberBuy iOS (v72.0)"))
+                Text(l10n.text("RememberBuy 記住買 iOS (v73.0)", "RememberBuy iOS (v73.0)"))
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(RBColor.warmIvoryText)
                 Text(l10n.text(
