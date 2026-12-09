@@ -54,7 +54,7 @@ struct SupermarketStore: Identifiable, Hashable {
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }
 
-/// v65：分店表磁碟快取（v73 起 `hk_supermarket_stores_v4.json`，同 Android v54.27 一致）用。
+/// v65：分店表磁碟快取（v74 起 `hk_supermarket_stores_v5.json`，同 Android v54.30 一致）用。
 /// 用 extension 加 Codable，等 memberwise init 唔受影響；經緯度分開存（CLLocationCoordinate2D 本身唔係 Codable）。
 extension SupermarketStore: Codable {
     enum CodingKeys: String, CodingKey {
@@ -97,6 +97,8 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
     var authorizationStatus: CLAuthorizationStatus = .notDetermined
     var locationError: String?
     var isLoading = false
+    /// v74：即時數據齊七間先算完整；唔齊下次開地圖再拉（快照補底顯示）
+    private var storeDataComplete = false
     var isLocating = false
 
     private let locationManager = CLLocationManager()
@@ -193,8 +195,9 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
         return userLocation.distance(from: CLLocation(latitude: store.coordinate.latitude, longitude: store.coordinate.longitude))
     }
 
-    // MARK: - 分店表磁碟快取 (v65; v73 bump v4 加五間商店，同 Android 一致：7 日有效)
-    private static let storeCacheFileName = "hk_supermarket_stores_v4.json"
+    // MARK: - 分店表磁碟快取 (v65; v74 bump v5 棄用俾唔齊數據污染嘅 v4，同 Android v54.30 一致)
+    // 只有齊七間嘅完整數據先有 7 日快取；唔齊只留記憶體，下次開地圖再試。
+    private static let storeCacheFileName = "hk_supermarket_stores_v5.json"
     private static let storeCacheTTL: TimeInterval = 7 * 24 * 3600
 
     private nonisolated static func storeCacheURL() -> URL? {
@@ -223,13 +226,16 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
         if stores.isEmpty {
             self.stores = Self.baselineHKStores
         }
-        guard forceRefresh || stores.count <= Self.baselineHKStores.count else { return }
+        guard forceRefresh || !storeDataComplete else { return }
         // 另一邊已經喺度載入緊（例如 VM 同地圖對話框同時叫）：唔好重覆拉網絡
         guard !isLoading else { return }
 
-        // 先用 7 日內嘅磁碟快取（唔使每次冷啟動都拉網絡；同 Android 一致）
-        if !forceRefresh, let cached = Self.readCachedStores(ignoreExpiry: false), !cached.isEmpty {
-            self.stores = cached
+        // 先用 7 日內嘅磁碟快取（唔使每次冷啟動都拉網絡；同 Android 一致）。
+        // v74：快取唔齊七間就唔用，照拉網絡（唔好俾唔齊數據鎖死 7 日）。
+        if !forceRefresh, let cached = Self.readCachedStores(ignoreExpiry: false),
+           Self.isCompleteStoreSet(cached) {
+            self.stores = Self.withFallbackTopUp(cached)
+            storeDataComplete = true
             return
         }
 
@@ -244,7 +250,9 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
         async let bestMartBatch = Self.fetchBestMartStores()
         async let dsBatch = Self.fetchDsGroceriesStores()
         async let overpassBatch = Self.fetchOverpassHKStores()
-        let batches = await [pnsBatch, wellcomeBatch, marketPlaceBatch, jhcBatch, bestMartBatch, dsBatch, overpassBatch]
+        // v74：759/佳宝細查詢同主查詢並行（主查詢太大經常超時，細查詢先有機會答到）
+        async let overpass759KaiBoBatch = Self.fetchOverpass759KaiBoStores()
+        let batches = await [pnsBatch, wellcomeBatch, marketPlaceBatch, jhcBatch, bestMartBatch, dsBatch, overpassBatch, overpass759KaiBoBatch]
 
         let loaded: [SupermarketStore] = {
             var combined = Self.baselineHKStores
@@ -265,15 +273,54 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
             return combined
         }()
 
+        // v74 快取誠實：完整程度用補快照之前嘅即時數據判斷；
+        // 齊七間先寫 7 日快取，唔齊只留記憶體，下次開地圖再試。
+        let isComplete = Self.isCompleteStoreSet(loaded)
+        storeDataComplete = isComplete
         if loaded.count > Self.baselineHKStores.count {
-            self.stores = loaded
-            Self.writeCachedStores(loaded)
+            self.stores = Self.withFallbackTopUp(loaded)
+            if isComplete {
+                Self.writeCachedStores(loaded)
+            }
         } else if let stale = Self.readCachedStores(ignoreExpiry: true), !stale.isEmpty {
             // 拉唔到新資料：用過期快取頂住（好過得返 100 間 baseline）
-            self.stores = stale
+            self.stores = Self.withFallbackTopUp(stale)
         } else {
-            self.stores = loaded
+            self.stores = Self.withFallbackTopUp(loaded)
         }
+    }
+
+    /// v74：七間齊唔齊（每間最少一間分店）。
+    private nonisolated static func isCompleteStoreSet(_ stores: [SupermarketStore]) -> Bool {
+        let brands = Set(stores.map(\.brand))
+        return StoreBrand.allCases.allSatisfy { brands.contains($0) }
+    }
+
+    /// v74：759/佳宝即時數據唔夠（<10 / <5 間）就用打包快照補齊
+    /// （即時優先、isSameBranch 去重）；即時數據健康就原樣用。
+    private nonisolated static func withFallbackTopUp(_ stores: [SupermarketStore]) -> [SupermarketStore] {
+        let count759 = stores.filter { $0.brand == .store759 }.count
+        let countKaiBo = stores.filter { $0.brand == .kaiBo }.count
+        guard count759 < 10 || countKaiBo < 5 else { return stores }
+        var result = stores
+        for snapshot in OsmFallback759KaiBo.stores {
+            if snapshot.brand == .store759 && count759 >= 10 { continue }
+            if snapshot.brand == .kaiBo && countKaiBo >= 5 { continue }
+            if result.contains(where: { isSameBranch($0, snapshot) }) { continue }
+            result.append(SupermarketStore(
+                id: snapshot.id,
+                brand: snapshot.brand,
+                name: snapshot.name,
+                district: snapshot.district.isEmpty
+                    ? inferHKDistrict(lat: snapshot.coordinate.latitude, lng: snapshot.coordinate.longitude)
+                    : snapshot.district,
+                address: snapshot.address,
+                coordinate: snapshot.coordinate,
+                openingHours: snapshot.openingHours,
+                phone: snapshot.phone
+            ))
+        }
+        return result
     }
 
     private nonisolated static func haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double) -> Double {
@@ -331,17 +378,29 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
     }
 
     private nonisolated static func fetchOverpassHKStores() async -> [SupermarketStore] {
-        let mirrors = [
-            "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
-            "https://overpass-api.de/api/interpreter",
-            "https://overpass.kumi.systems/api/interpreter"
-        ]
-        // v73：五間新商店 shop tag 不一（例如真好城唔係 supermarket），新條款接受任何 shop=*，再由 classifyBrand 精確篩
-        let ql = #"[out:json][timeout:25];(nwr[shop~"supermarket|convenience|department_store|greengrocer"][name~"Wellcome|惠康|Market Place|PARKnSHOP|百佳|TASTE|FUSION|International|food le parc|3hreesixty",i](22.15,113.82,22.58,114.45);nwr[shop~"supermarket|convenience|department_store|greengrocer"][brand~"Wellcome|惠康|Market Place|PARKnSHOP|百佳|TASTE|FUSION|International|food le parc|3hreesixty",i](22.15,113.82,22.58,114.45);nwr[shop][name~"優品360|Best Mart 360|759|阿信屋|真好城|大生生活超市|DS Groceries|佳宝食品|佳寶食品|Kai Bo",i](22.15,113.82,22.58,114.45);nwr[shop][brand~"優品360|Best Mart 360|759|阿信屋|真好城|大生生活超市|DS Groceries|佳宝食品|佳寶食品|Kai Bo",i](22.15,113.82,22.58,114.45););out center tags;"#
+        await fetchOverpassStores(ql: overpassMainQuery)
+    }
 
+    /// v74：759/佳宝專用細查詢，同主查詢並行，成功機會高好多。
+    private nonisolated static func fetchOverpass759KaiBoStores() async -> [SupermarketStore] {
+        await fetchOverpassStores(ql: #"[out:json][timeout:60];(nwr[shop][name~"759|阿信屋|佳宝食品|佳寶食品|Kai Bo",i](22.15,113.82,22.58,114.45);nwr[shop][brand~"759|阿信屋|佳宝食品|佳寶食品|Kai Bo",i](22.15,113.82,22.58,114.45););out center tags;"#)
+    }
+
+    // v73：五間新商店 shop tag 不一（例如真好城唔係 supermarket），新條款接受任何 shop=*，再由 classifyBrand 精確篩
+    private nonisolated static var overpassMainQuery: String {
+        #"[out:json][timeout:60];(nwr[shop~"supermarket|convenience|department_store|greengrocer"][name~"Wellcome|惠康|Market Place|PARKnSHOP|百佳|TASTE|FUSION|International|food le parc|3hreesixty",i](22.15,113.82,22.58,114.45);nwr[shop~"supermarket|convenience|department_store|greengrocer"][brand~"Wellcome|惠康|Market Place|PARKnSHOP|百佳|TASTE|FUSION|International|food le parc|3hreesixty",i](22.15,113.82,22.58,114.45);nwr[shop][name~"優品360|Best Mart 360|759|阿信屋|真好城|大生生活超市|DS Groceries|佳宝食品|佳寶食品|Kai Bo",i](22.15,113.82,22.58,114.45);nwr[shop][brand~"優品360|Best Mart 360|759|阿信屋|真好城|大生生活超市|DS Groceries|佳宝食品|佳寶食品|Kai Bo",i](22.15,113.82,22.58,114.45););out center tags;"#
+    }
+
+    private nonisolated static func fetchOverpassStores(ql: String) async -> [SupermarketStore] {
+        let mirrors = [
+            "https://overpass-api.de/api/interpreter",
+            "https://overpass.kumi.systems/api/interpreter",
+            "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
+        ]
         for endpoint in mirrors {
             guard let url = URL(string: endpoint) else { continue }
-            var req = URLRequest(url: url, timeoutInterval: 30.0)
+            // v74：Overpass 經常排隊，俾足 60 秒（快照補底，唔會冇顯示）
+            var req = URLRequest(url: url, timeoutInterval: 60.0)
             req.httpMethod = "POST"
             req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
             req.setValue("application/json", forHTTPHeaderField: "Accept")

@@ -22,6 +22,8 @@ struct TodaySpecialsDialog: View {
     @State private var addedIds: Set<String> = []
     /// v70 全部特價入面配對到關注貨嘅 id（載入後計一次，唔好每行重算）
     @State private var allWatchedIds: Set<String> = []
+    /// v74 關鍵字訂閱配對：特價 id → 關鍵字（載入後計一次）
+    @State private var keywordBySpecialId: [String: String] = [:]
 
     private var parknshopCount: Int { specials.filter { $0.chain == .parknshop }.count }
     private var wellcomeCount: Int { specials.filter { $0.chain == .wellcome }.count }
@@ -39,11 +41,18 @@ struct TodaySpecialsDialog: View {
         baseFiltered.filter { allWatchedIds.contains($0.id) }.count
     }
 
+    /// v74 篩選後有幾多件訂閱關鍵字配對（藍色橫幅數字；關注中嗰啲唔重複計）
+    private var keywordFilteredCount: Int {
+        baseFiltered.filter { keywordBySpecialId[$0.id] != nil && !allWatchedIds.contains($0.id) }.count
+    }
+
     private var filtered: [TodaySpecial] {
         let base = baseFiltered
-        guard !allWatchedIds.isEmpty else { return base }
-        // 關注中置頂，其餘保持原有次序（stable）
-        return base.filter { allWatchedIds.contains($0.id) } + base.filter { !allWatchedIds.contains($0.id) }
+        // 關注中置頂，其次訂閱關鍵字配對，其餘保持原有次序（stable）
+        let watched = base.filter { allWatchedIds.contains($0.id) }
+        let keyword = base.filter { !allWatchedIds.contains($0.id) && keywordBySpecialId[$0.id] != nil }
+        let rest = base.filter { !allWatchedIds.contains($0.id) && keywordBySpecialId[$0.id] == nil }
+        return watched + keyword + rest
     }
 
     private var baseFiltered: [TodaySpecial] {
@@ -125,6 +134,26 @@ struct TodaySpecialsDialog: View {
                     .overlay(RoundedRectangle(cornerRadius: 12).stroke(RBColor.amberSolid, lineWidth: 1))
                 }
 
+                // v74 訂閱關鍵字今日有特價橫幅（藍色，同關注中琥珀色分開）
+                if keywordFilteredCount > 0 {
+                    HStack(spacing: 8) {
+                        Image(systemName: "bell.fill")
+                            .font(.system(size: 15, weight: .bold))
+                        Text(l10n.text(
+                            "你訂閱嘅關鍵字有 \(keywordFilteredCount) 件今日特價，已置頂",
+                            "\(keywordFilteredCount) special(s) match your subscribed keywords, pinned to top"
+                        ))
+                        .font(.system(size: 15, weight: .bold))
+                        .lineLimit(2)
+                        Spacer()
+                    }
+                    .foregroundStyle(RBColor.oceanBlueSolid)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(RBColor.blueWash, in: RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(RBColor.oceanBlueSolid, lineWidth: 1))
+                }
+
                 if !categories.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
@@ -162,6 +191,13 @@ struct TodaySpecialsDialog: View {
         .task {
             specials = await SupermarketPriceService.shared.loadTodaySpecials()
             allWatchedIds = Set(WatchSpecialsMatcher.matchAll(watches: watches, specials: specials).map(\.special.id))
+            keywordBySpecialId = Dictionary(
+                KeywordSpecialsMatcher.matchAll(
+                    keywords: KeywordSubscriptionStore.loadKeywords(),
+                    specials: specials
+                ).map { ($0.special.id, $0.keyword) },
+                uniquingKeysWith: { first, _ in first }
+            )
             isLoading = false
         }
     }
@@ -207,6 +243,7 @@ struct TodaySpecialsDialog: View {
         let chainColor = isParknshop ? RBColor.parknshopBlue : RBColor.wellcomeRed
         let alreadyAdded = addedIds.contains(special.id)
         let isWatched = allWatchedIds.contains(special.id)
+        let subscribedKeyword = isWatched ? nil : keywordBySpecialId[special.id]
         return HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
@@ -231,6 +268,19 @@ struct TodaySpecialsDialog: View {
                         .padding(.horizontal, 8)
                         .padding(.vertical, 2)
                         .background(RBColor.amberSolid, in: Capsule())
+                    }
+                    if let subscribedKeyword {
+                        HStack(spacing: 3) {
+                            Image(systemName: "bell.fill")
+                                .font(.system(size: 10, weight: .bold))
+                            Text(l10n.text("訂閱：\(subscribedKeyword)", "Subscribed: \(subscribedKeyword)"))
+                                .font(.system(size: 12, weight: .bold))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2)
+                        .background(RBColor.oceanBlueSolid, in: Capsule())
                     }
                     if !special.category.isEmpty {
                         Text(special.category)
@@ -277,12 +327,17 @@ struct TodaySpecialsDialog: View {
         }
         .padding(12)
         .background(
-            isWatched ? RBColor.watchedRowWash : RBColor.darkCardElevated.opacity(0.5),
+            isWatched ? RBColor.watchedRowWash
+                : (subscribedKeyword != nil ? RBColor.blueWash : RBColor.darkCardElevated.opacity(0.5)),
             in: RoundedRectangle(cornerRadius: 14)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 14)
-                .stroke(isWatched ? RBColor.amberSolid : RBColor.darkWarmBorder, lineWidth: isWatched ? 1.5 : 1)
+                .stroke(
+                    isWatched ? RBColor.amberSolid
+                        : (subscribedKeyword != nil ? RBColor.oceanBlueSolid : RBColor.darkWarmBorder),
+                    lineWidth: (isWatched || subscribedKeyword != nil) ? 1.5 : 1
+                )
         )
     }
 
