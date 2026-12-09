@@ -181,10 +181,23 @@ private struct CardPreset {
     let nameZh: String
     let nameEn: String
     let colorHex: String
+    /// 預設條碼格式（nil = 唔改現有格式，唔好覆蓋已掃描嘅條碼）
+    var format: LoyaltyBarcodeFormat? = nil
+}
+
+/// 易賞錢卡（按卡名認，俾專屬提示用；同 Android v54.34 一致）
+private func isMoneyBackCard(_ card: LoyaltyCard) -> Bool {
+    card.name.contains("易賞錢") || card.name.range(of: "MoneyBack", options: .caseInsensitive) != nil
+}
+
+/// yuu 卡（按卡名認，俾專屬提示用）
+private func isYuuCard(_ card: LoyaltyCard) -> Bool {
+    card.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "yuu"
 }
 
 private let cardPresets: [CardPreset] = [
-    CardPreset(nameZh: "易賞錢", nameEn: "MoneyBack", colorHex: "#005EB8"),
+    CardPreset(nameZh: "易賞錢", nameEn: "MoneyBack", colorHex: "#005EB8", format: .qr),
+    CardPreset(nameZh: "yuu", nameEn: "yuu", colorHex: "#5B2D8E", format: .qr),
     CardPreset(nameZh: "屈臣氏", nameEn: "Watsons", colorHex: "#00B2A9"),
     CardPreset(nameZh: "萬寧", nameEn: "Mannings", colorHex: "#E31837"),
     CardPreset(nameZh: "百佳", nameEn: "PARKnSHOP", colorHex: "#005EB8"),
@@ -229,6 +242,9 @@ private struct LoyaltyCardEditSection: View {
                         var updated = card
                         updated.name = label
                         updated.colorHex = preset.colorHex
+                        if let format = preset.format {
+                            updated.format = format.rawValue
+                        }
                         onChange(updated)
                     } label: {
                         Text(label)
@@ -329,6 +345,32 @@ private struct LoyaltyCardEditSection: View {
                     }
                     .buttonStyle(.plain)
                 }
+            }
+
+            // QR／易賞錢／yuu 誠實提示（同 Android v54.34 一致）
+            if card.barcodeFormat == .qr {
+                Text(l10n.text(
+                    "會按上面內容生成 QR 碼。可以掃描會員 app 入面嘅 QR，或者輸入會員編號，再俾收銀掃生成嘅 QR。",
+                    "A QR code is generated from the content above. Scan the QR in the membership app, or enter the member ID, then show the generated QR to the cashier."
+                ))
+                .font(.system(size: 12))
+                .foregroundStyle(RBColor.warmSandSubtext)
+            }
+            if isMoneyBackCard(card) {
+                Text(l10n.text(
+                    "易賞錢：掃描易賞錢 app 入面嘅 QR，或者輸入 11 位會員編號。如果 app 嘅 QR 係動態，可能會過期——儲分亦可以俾會員編號／電話收銀輸入；兌換積分要用返易賞錢 app 嘅 QR。",
+                    "MoneyBack: scan the QR in the MoneyBack app or enter your 11-digit member ID. If the app QR is dynamic it may expire — for earning points you can also give the cashier your member number/phone; redeeming points needs the MoneyBack app QR."
+                ))
+                .font(.system(size: 12))
+                .foregroundStyle(RBColor.warmSandSubtext)
+            }
+            if isYuuCard(card) {
+                Text(l10n.text(
+                    "yuu：掃描 yuu app 入面嘅二維碼，或者輸入會員號碼／手機號碼。yuu 二維碼可能動態更新，掃唔到就俾號碼收銀儲分；兌換要用返 yuu app。",
+                    "yuu: scan the QR in the yuu app or enter your member/mobile number. The yuu QR may refresh dynamically — if it doesn't scan, give the cashier your number to earn points; redeeming needs the yuu app."
+                ))
+                .font(.system(size: 12))
+                .foregroundStyle(RBColor.warmSandSubtext)
             }
 
             // 顏色選擇
@@ -467,9 +509,31 @@ private struct LoyaltyCardShowView: View {
                     .foregroundStyle(.black)
                     .multilineTextAlignment(.center)
 
-                Text(l10n.text("俾收銀掃呢個條碼", "Show this to the cashier to scan"))
+                Text(card.barcodeFormat == .qr
+                    ? l10n.text("俾收銀掃呢個 QR；掃唔到就俾上面個號碼佢輸入。", "Show this QR to the cashier to scan. If it doesn't scan, give them the number above.")
+                    : l10n.text("俾收銀掃呢個條碼", "Show this to the cashier to scan"))
                     .font(.system(size: 14))
                     .foregroundStyle(.gray)
+                    .multilineTextAlignment(.center)
+
+                if isMoneyBackCard(card) {
+                    Text(l10n.text(
+                        "易賞錢：掃描易賞錢 app 入面嘅 QR，或者輸入 11 位會員編號。如果 app 嘅 QR 係動態，可能會過期——儲分亦可以俾會員編號／電話收銀輸入；兌換積分要用返易賞錢 app 嘅 QR。",
+                        "MoneyBack: scan the QR in the MoneyBack app or enter your 11-digit member ID. If the app QR is dynamic it may expire — for earning points you can also give the cashier your member number/phone; redeeming points needs the MoneyBack app QR."
+                    ))
+                    .font(.system(size: 12))
+                    .foregroundStyle(.gray)
+                    .multilineTextAlignment(.center)
+                }
+                if isYuuCard(card) {
+                    Text(l10n.text(
+                        "yuu：掃描 yuu app 入面嘅二維碼，或者輸入會員號碼／手機號碼。yuu 二維碼可能動態更新，掃唔到就俾號碼收銀儲分；兌換要用返 yuu app。",
+                        "yuu: scan the QR in the yuu app or enter your member/mobile number. The yuu QR may refresh dynamically — if it doesn't scan, give the cashier your number to earn points; redeeming needs the yuu app."
+                    ))
+                    .font(.system(size: 12))
+                    .foregroundStyle(.gray)
+                    .multilineTextAlignment(.center)
+                }
 
                 Spacer()
 
