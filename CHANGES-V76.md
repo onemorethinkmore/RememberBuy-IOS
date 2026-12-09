@@ -12,8 +12,12 @@
   App 同 extension 共用），extension 只讀快照，唔上網、唔登入。
   更新時機：加／買／改／刪商品、切換清單、返前景、開今日特價頁、
   背景查價完；寫入即 reload timeline，另有 30 分鐘後備刷新。
-- **App Group ID 由 signed entitlements 讀返**（唔寫死）：
-  SideStore／AltStore provision 時可能改名加 team 後綴，讀真 ID 先對得上。
+- **App Group ID 寫死** `group.com.rememberbuy.ios`（同兩個 entitlements
+  檔案一致）：iOS 冇 API 俾 App 讀返自己嘅 entitlements（試過 SecTask
+  系列，係 macOS-only，Codemagic #69 compile 失敗），所以要由
+  SideStore／AltStore／付費開發者帳戶原封不動 provision 呢個 exact ID，
+  小工具先有數據；provision 嗰陣如果改咗名，小工具會顯示空狀態
+  （App 照常運作，containerURL nil 檢查會靜默跳過寫入）。
 
 ## 簽名改動（重要）
 

@@ -1,5 +1,4 @@
 import Foundation
-import Security
 import WidgetKit
 
 // v76 主頁小工具（Android v54.33 移植）：App 將數字寫入 App Group 快照，
@@ -7,11 +6,12 @@ import WidgetKit
 // 呢個檔案同時編入 App 同 RememberBuyWidget 兩個 target（見 project.yml）。
 //
 // 簽名現實（sideload）：
-// - SideStore／AltStore 會自動 provision App Group，但可能改名（加 team 後綴），
-//   所以唔可以寫死 group ID，要由自己嘅 signed entitlements 讀返出嚟。
-// - Sideloadly 會剝走 App Group entitlement：resolvedGroupID() 會係 nil，
+// - Group ID 寫死做 entitlements 檔案宣告嘅 group.com.rememberbuy.ios，
+//   要由 SideStore／AltStore／付費開發者帳戶原封不動 provision 呢個
+//   exact ID，小工具先有數據（iOS 冇 API 俾 App 讀返自己嘅
+//   entitlements，SecTask 系列係 macOS-only，Codemagic #69 已證實）。
+// - Sideloadly 會剝走 App Group entitlement：containerURL 會係 nil，
 //   所有寫入靜默跳過，App 照常運作，小工具只顯示空狀態，唔會整爛安裝。
-// - 付費開發者帳戶／TestFlight：用 entitlements 檔案入面嘅 group.com.rememberbuy.ios。
 
 /// 小工具快照：未寫過嘅數字係 nil，小工具嗰行會隱藏，唔顯示假零。
 struct WidgetSnapshot: Codable {
@@ -26,25 +26,16 @@ struct WidgetSnapshot: Codable {
 }
 
 enum WidgetSnapshotStore {
-    /// entitlements 檔案宣告嘅 App Group（付費簽名時用呢個）
-    static let declaredGroupID = "group.com.rememberbuy.ios"
+    /// entitlements 檔案宣告嘅 App Group，要原封不動 provision 先有效
+    static let groupID = "group.com.rememberbuy.ios"
     private static let snapshotKey = "rb_widget_snapshot_v1"
     static let widgetKind = "RememberBuyWidget"
 
-    /// 由自己嘅 signed entitlements 讀 App Group ID。
-    /// SideStore／AltStore 改名後仍然讀到啱嗰個；冇 App Group（例如 Sideloadly
-    /// 剝走咗）就回 nil，呼叫方靜默跳過。
-    static func resolvedGroupID() -> String? {
-        guard let task = SecTaskCreateFromSelf(nil) else { return nil }
-        let entitlement = "com.apple.security.application-groups" as CFString
-        guard let value = SecTaskCopyValueForEntitlement(task, entitlement, nil) else { return nil }
-        let groups = value as? [String] ?? []
-        if groups.contains(declaredGroupID) { return declaredGroupID }
-        return groups.first
-    }
-
+    /// 冇 App Group entitlement（例如 Sideloadly 剝走咗、或者 provision
+    /// 嗰陣改咗名）containerURL 就係 nil，呼叫方靜默跳過，唔會 crash。
     private static var sharedDefaults: UserDefaults? {
-        guard let groupID = resolvedGroupID() else { return nil }
+        guard FileManager.default.containerURL(
+            forSecurityApplicationGroupIdentifier: groupID) != nil else { return nil }
         return UserDefaults(suiteName: groupID)
     }
 
