@@ -996,11 +996,9 @@ final class ShoppingViewModel {
         // v68：刪存貨一併清走本地到期日
         setStorageExpiry(itemId: id, expiryDate: nil)
         // v69：刪存貨一併清走低水位設定
-        if let id {
-            lowStockSettings.levels.removeValue(forKey: id)
-            lowStockSettings.autoAddedIds.removeAll { $0 == id }
-            LowStockStore.save(lowStockSettings)
-        }
+        lowStockSettings.levels.removeValue(forKey: id)
+        lowStockSettings.autoAddedIds.removeAll { $0 == id }
+        LowStockStore.save(lowStockSettings)
     }
 
     func toggleCategoryCollapse(_ category: String) {
