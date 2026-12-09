@@ -198,6 +198,14 @@ struct TodaySpecialsDialog: View {
                 ).map { ($0.special.id, $0.keyword) },
                 uniquingKeysWith: { first, _ in first }
             )
+            // v76 主頁小工具：特價總數／關注配對／訂閱配對寫入快照
+            if !specials.isEmpty {
+                WidgetSnapshotStore.updateSpecials(
+                    total: specials.count,
+                    watchMatchCount: allWatchedIds.count,
+                    keywordMatchCount: keywordBySpecialId.count
+                )
+            }
             isLoading = false
         }
     }

@@ -73,6 +73,22 @@ enum PriceNotificationService {
             if !Task.isCancelled {
                 await notifyKeywordSpecials(excludingSpecialIds: watchNotifiedSpecialIds)
             }
+            // v76 主頁小工具：背景查價完更新特價快照（配對數唔經通知去重過濾）
+            if !Task.isCancelled {
+                let specials = await SupermarketPriceService.shared.loadTodaySpecials()
+                if !specials.isEmpty {
+                    let watchMatches = WatchSpecialsMatcher.matchAll(watches: updatedWatches, specials: specials)
+                    let keywordMatches = KeywordSpecialsMatcher.matchAll(
+                        keywords: KeywordSubscriptionStore.loadKeywords(),
+                        specials: specials
+                    )
+                    WidgetSnapshotStore.updateSpecials(
+                        total: specials.count,
+                        watchMatchCount: Set(watchMatches.map(\.special.id)).count,
+                        keywordMatchCount: Set(keywordMatches.map(\.special.id)).count
+                    )
+                }
+            }
         }
     }
 

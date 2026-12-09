@@ -66,6 +66,7 @@ struct RememberBuyApp: App {
                 .onChange(of: scenePhase) { _, phase in
                     // 返回前景時重新同步私人／協作清單，令多部裝置保持一致
                     if phase == .active {
+                        viewModel.updateWidgetSnapshot() // v76 小工具數字跟前景刷新
                         Task { await viewModel.refreshOnForeground() }
                     }
                 }

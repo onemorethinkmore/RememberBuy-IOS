@@ -32,7 +32,10 @@ targets:
       - path: RememberBuy
         excludes:
           - "**/*.md"
+          - "**/*.entitlements"
           - "Resources/**"
+      # v76 小工具快照：App 同 widget extension 共用同一份
+      - path: Shared/WidgetSnapshot.swift
       # XcodeGen target 冇 resources: key，資源要放喺 sources 用 buildPhase: resources 指定
       - path: RememberBuy/Resources/Assets.xcassets
         buildPhase: resources
@@ -90,7 +93,17 @@ targets:
         INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "用於顯示「最近百佳／惠康分店推薦」與計算分店距離"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SUPPORTS_MACCATALYST: NO
+        # v76 App Group（小工具快照共享）；簽名工具可能改名，runtime 會讀返真 ID
+        CODE_SIGN_ENTITLEMENTS: RememberBuy/App/RememberBuy.entitlements
+    entitlements:
+      path: RememberBuy/App/RememberBuy.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.rememberbuy.ios
     dependencies:
+      # v76 主頁小工具 extension（embed 入 PlugIns）
+      - target: RememberBuyWidget
+        embed: true
       - package: Firebase
         product: FirebaseAuth
       - package: Firebase
@@ -103,3 +116,36 @@ targets:
         product: GoogleSignIn
       - package: GoogleSignIn
         product: GoogleSignInSwift
+
+  # v76 主頁小工具（WidgetKit extension；Android v54.33 移植）
+  RememberBuyWidget:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: RememberBuyWidget
+        excludes:
+          - "**/*.md"
+          - "**/*.entitlements"
+          - "Info.plist"
+      - path: Shared/WidgetSnapshot.swift
+    info:
+      path: RememberBuyWidget/Info.plist
+      properties:
+        CFBundleDisplayName: "記住買"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: RememberBuyWidget/RememberBuyWidget.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.rememberbuy.ios
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.rememberbuy.ios.widget
+        PRODUCT_NAME: RememberBuyWidget
+        INFOPLIST_FILE: RememberBuyWidget/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: RememberBuyWidget/RememberBuyWidget.entitlements
+        SKIP_INSTALL: YES
+        SUPPORTS_MACCATALYST: NO

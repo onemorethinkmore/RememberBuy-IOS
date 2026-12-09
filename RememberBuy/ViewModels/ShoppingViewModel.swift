@@ -2209,6 +2209,15 @@ final class ShoppingViewModel {
         if let data = try? JSONEncoder().encode(payload) {
             try? data.write(to: guestFileURL, options: .atomic)
         }
+        updateWidgetSnapshot()
+    }
+
+    /// v76 主頁小工具：將目前清單未購數量寫入 App Group 快照。
+    /// saveGuestSnapshot 已經覆蓋加／買／改／刪商品；切換清單同返前景另外叫呢度。
+    /// 冇 App Group（例如 Sideloadly 簽名）時靜默跳過，唔影響 App。
+    func updateWidgetSnapshot() {
+        let unpurchased = items.filter { $0.listId == activeList?.id && !$0.isPurchased }.count
+        WidgetSnapshotStore.updateList(name: activeList?.name, unpurchasedCount: unpurchased)
     }
 
     // MARK: - v67 收據掃描入單（同 Android v54.19 一致；收據只存手機＋Drive，唔經 Firestore）

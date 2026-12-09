@@ -638,7 +638,7 @@ struct MainShoppingView: View {
                             Text(l10n.text("關於", "About"))
                                 .font(.system(size: 17, weight: .medium))
                                 .foregroundStyle(RBColor.warmIvoryText)
-                            Text("v75.0")
+                            Text("v76.0")
                                 .font(.system(size: 13, weight: .bold))
                                 .foregroundStyle(RBColor.coralCTA)
                                 .padding(.horizontal, 7)
@@ -1251,6 +1251,7 @@ struct MainShoppingView: View {
                     Button {
                         vm.selectedStoreFilter = nil
                         vm.activeListId = list.id ?? ""
+                        vm.updateWidgetSnapshot() // v76 小工具跟目前清單
                     } label: {
                         HStack(spacing: 6) {
                             if isSelected {

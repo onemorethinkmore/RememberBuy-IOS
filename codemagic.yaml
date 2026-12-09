@@ -28,7 +28,12 @@ workflows:
       - name: Resolve Swift Package dependencies
         script: |
           xcodebuild -resolvePackageDependencies -project "$XCODE_PROJECT" -scheme "$XCODE_SCHEME"
-      - name: Build unsigned Release archive
+      # v76：改 ad-hoc 簽名（identity "-"），唔再完全唔簽。
+      # 原因：主頁小工具要 App Group，SideStore／AltStore 要由 IPA 內嵌嘅
+      # entitlements 先知要 provision App Group；完全無簽名嘅 IPA 冇 entitlements，
+      # 小工具永遠攞唔到數據。Ad-hoc 簽名仍然係俾 sideload 工具重簽嘅，
+      # Sideloadly／SideStore／AltStore 都照常重簽安裝，唔影響原本流程。
+      - name: Build ad-hoc signed Release archive
         script: |
           xcodebuild archive \
             -project "$XCODE_PROJECT" \
@@ -36,9 +41,10 @@ workflows:
             -configuration Release \
             -destination "generic/platform=iOS" \
             -archivePath build/RememberBuy.xcarchive \
-            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="-" \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=NO
+            CODE_SIGNING_ALLOWED=YES
       - name: Package Unsigned IPA
         script: |
           mkdir -p build/Payload
