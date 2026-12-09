@@ -258,9 +258,9 @@ struct StorageInventoryDialog: View {
                     VStack(spacing: 10) {
                         Image(systemName: isFilteredEmpty ? "magnifyingglass" : "shippingbox.fill")
                             .font(.system(size: 31))
-                            .foregroundStyle(isFilteredEmpty ? Color(hex: "#6B7280") : .white)
+                            .foregroundStyle(isFilteredEmpty ? RBColor.neutralWashText : .white)
                             .frame(width: 64, height: 64)
-                            .background(isFilteredEmpty ? Color(hex: "#E5E7EB") : Color(hex: "#12B5BC"), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                            .background(isFilteredEmpty ? RBColor.neutralWash : Color(hex: "#12B5BC"), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
 
                         Text(isFilteredEmpty ? l10n.text("找不到相符項目", "No matching items") : l10n.text("尚未記錄任何存放商品", "No storage items recorded yet"))
                             .font(.system(size: 20, weight: .bold))
@@ -390,7 +390,7 @@ struct StorageInventoryDialog: View {
                                         .padding(.vertical, 10)
                                     }
                                 }
-                                .background(.white, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                                .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                                 .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(RBColor.darkWarmBorder, lineWidth: 1))
                             }
                         }
@@ -423,7 +423,7 @@ struct StorageInventoryDialog: View {
             }
             .padding(16)
             .frame(maxWidth: 420, maxHeight: 720)
-            .background(.white, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(RBColor.darkWarmBorder, lineWidth: 1))
             .shadow(color: .black.opacity(0.22), radius: 22, x: 0, y: 10)
             .padding(16)
@@ -553,7 +553,7 @@ struct StorageInventoryDialog: View {
                     }
                     .padding(20)
                     .frame(maxWidth: 340)
-                    .background(.white, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(RBColor.darkWarmBorder, lineWidth: 1))
                     .shadow(radius: 18)
                     .padding(16)
@@ -739,7 +739,7 @@ struct SupermarketPriceDialog: View {
                     .padding(.vertical, 8)
                 }
                 .frame(width: dialogWidth, height: dialogHeight)
-                .background(.white, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(RBColor.darkWarmBorder, lineWidth: 1))
                 .shadow(color: .black.opacity(0.22), radius: 22, x: 0, y: 10)
             }
@@ -1028,7 +1028,7 @@ struct SupermarketPriceDialog: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .background(.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(RBColor.darkWarmBorder, lineWidth: 1))
     }
 
@@ -1304,7 +1304,7 @@ struct SupermarketMapDialog: View {
                     }
                 }
                 .frame(width: dialogWidth, height: dialogHeight)
-                .background(.white, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(RBColor.darkWarmBorder, lineWidth: 1))
                 .shadow(color: .black.opacity(0.22), radius: 22, x: 0, y: 10)
             }
@@ -1663,7 +1663,7 @@ struct SupermarketMapDialog: View {
                             .foregroundStyle(RBColor.warmIvoryText)
                             .padding(.horizontal, 9)
                             .padding(.vertical, 3)
-                            .background(.white, in: Capsule())
+                            .background(RBColor.darkCardSurface, in: Capsule())
                             .overlay(Capsule().stroke(RBColor.darkWarmBorder, lineWidth: 1))
                         Spacer()
                         if let meters = locator.distanceMeters(to: store) {
@@ -1703,7 +1703,7 @@ struct SupermarketMapDialog: View {
                                 .foregroundStyle(chainColor)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 8)
-                                .background(.white, in: Capsule())
+                                .background(RBColor.darkCardSurface, in: Capsule())
                                 .overlay(Capsule().stroke(chainColor.opacity(0.6), lineWidth: 1))
                         }
 
@@ -1765,7 +1765,7 @@ struct SupermarketMapDialog: View {
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 9)
-                        .background(isSelected ? RBColor.oceanBlueSolid.opacity(0.08) : Color.white, in: RoundedRectangle(cornerRadius: 12))
+                        .background(isSelected ? RBColor.oceanBlueSolid.opacity(0.08) : RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 12))
                         .overlay(RoundedRectangle(cornerRadius: 12).stroke(isSelected ? RBColor.oceanBlueSolid : RBColor.darkWarmBorder, lineWidth: 1))
                     }
                 }
@@ -1972,7 +1972,7 @@ struct RoseDatePickerModal: View {
                 .padding(.bottom, 16)
             }
             .frame(maxWidth: 344)
-            .background(.white, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
             .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
             .shadow(radius: 20)
         }
@@ -2085,7 +2085,7 @@ struct PriceMonitorDialog: View {
                 .padding(.vertical, 12)
             }
             .frame(maxWidth: isLandscape ? 700 : 376, maxHeight: 700)
-            .background(.white, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(RBColor.darkWarmBorder, lineWidth: 1))
             .padding(14)
 
@@ -2197,7 +2197,7 @@ struct PriceMonitorDialog: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(.white, in: RoundedRectangle(cornerRadius: 18))
+                .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 18))
                 .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color(hex: 0xFF6B57), lineWidth: 1.5))
 
                 TextField(l10n.text("目標價 HK$", "Target HK$"), text: $targetPriceInput)
@@ -2235,7 +2235,7 @@ struct PriceMonitorDialog: View {
                     .foregroundStyle(RBColor.emeraldSolid)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(10)
-                    .background(Color(hex: 0xF4FBF7), in: RoundedRectangle(cornerRadius: 12))
+                    .background(RBColor.greenWash, in: RoundedRectangle(cornerRadius: 12))
             }
         }
     }
@@ -2336,8 +2336,8 @@ struct PriceMonitorDialog: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)
-                .background(Color(hex: 0xFFF4EB), in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(hex: 0xF2B880), lineWidth: 1))
+                .background(RBColor.orangeWash, in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(RBColor.orangeWashBorder, lineWidth: 1))
             }
 
             // Side-by-side Wellcome & PARKnSHOP Price Boxes
@@ -2430,8 +2430,8 @@ struct PriceMonitorDialog: View {
                         .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(RBColor.oceanBlueSolid)
                         .frame(maxWidth: .infinity, minHeight: 40)
-                        .background(Color(hex: 0xEEF6FF), in: Capsule())
-                        .overlay(Capsule().stroke(Color(hex: 0x93C5FD), lineWidth: 1))
+                        .background(RBColor.blueWash, in: Capsule())
+                        .overlay(Capsule().stroke(RBColor.blueWashBorder, lineWidth: 1))
                 }
 
                 Button {
@@ -2442,13 +2442,13 @@ struct PriceMonitorDialog: View {
                         .foregroundStyle(Color(hex: 0xE11D48))
                         .padding(.horizontal, 18)
                         .frame(minHeight: 40)
-                        .background(Color(hex: 0xFFF1F2), in: Capsule())
-                        .overlay(Capsule().stroke(Color(hex: 0xFECDD3), lineWidth: 1))
+                        .background(RBColor.roseWash, in: Capsule())
+                        .overlay(Capsule().stroke(RBColor.roseWashBorder, lineWidth: 1))
                 }
             }
         }
         .padding(14)
-        .background(.white, in: RoundedRectangle(cornerRadius: 20))
+        .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 20))
         .overlay(RoundedRectangle(cornerRadius: 20).stroke(watch.hasActivePromo ? RBColor.stampApricot : RBColor.darkWarmBorder, lineWidth: 1.5))
         .contentShape(RoundedRectangle(cornerRadius: 20))
         .onTapGesture { trendWatch = watch }
@@ -2486,7 +2486,7 @@ struct PriceMonitorDialog: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
-        .background(.white, in: RoundedRectangle(cornerRadius: 14))
+        .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(RBColor.darkWarmBorder, lineWidth: 1))
     }
 
@@ -2515,7 +2515,7 @@ struct PriceMonitorDialog: View {
                     TextField(l10n.text("商品名稱", "Product name"), text: $editProductName)
                         .font(.system(size: 17))
                         .padding(10)
-                        .background(.white, in: RoundedRectangle(cornerRadius: 12))
+                        .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 12))
                         .overlay(RoundedRectangle(cornerRadius: 12).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
                 }
 
@@ -2526,7 +2526,7 @@ struct PriceMonitorDialog: View {
                     TextField(l10n.text("關鍵字", "Keyword"), text: $editKeyword)
                         .font(.system(size: 17))
                         .padding(10)
-                        .background(.white, in: RoundedRectangle(cornerRadius: 12))
+                        .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 12))
                         .overlay(RoundedRectangle(cornerRadius: 12).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
                 }
 
@@ -2538,7 +2538,7 @@ struct PriceMonitorDialog: View {
                         .keyboardType(.decimalPad)
                         .font(.system(size: 17))
                         .padding(10)
-                        .background(.white, in: RoundedRectangle(cornerRadius: 12))
+                        .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 12))
                         .overlay(RoundedRectangle(cornerRadius: 12).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
                 }
 
@@ -2573,7 +2573,7 @@ struct PriceMonitorDialog: View {
             }
             .padding(20)
             .frame(maxWidth: 332)
-            .background(.white, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(RBColor.darkWarmBorder, lineWidth: 1))
             .shadow(radius: 18)
         }
@@ -2681,7 +2681,7 @@ struct SharedListsDialog: View {
                                 .padding(.vertical, 12)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .background(
-                                    isError ? Color(hex: 0xFFF5F5) : Color(hex: 0xDCFCE7),
+                                    isError ? RBColor.redWash : RBColor.greenWashStrong,
                                     in: RoundedRectangle(cornerRadius: 14)
                                 )
                                 .overlay(
@@ -2808,8 +2808,8 @@ struct SharedListsDialog: View {
                                     .opacity((isWorking || !isSharedOwner) ? 0.55 : 1.0)
                                 }
                                 .padding(14)
-                                .background(.white, in: RoundedRectangle(cornerRadius: 18))
-                                .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color(hex: 0xCBD5E1), lineWidth: 1.1))
+                                .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 18))
+                                .overlay(RoundedRectangle(cornerRadius: 18).stroke(RBColor.inputLightGrayBorder, lineWidth: 1.1))
 
                                 // Members List
                                 VStack(alignment: .leading, spacing: 8) {
@@ -2840,7 +2840,7 @@ struct SharedListsDialog: View {
                                         }
                                         .padding(.horizontal, 12)
                                         .padding(.vertical, 10)
-                                        .background(.white, in: RoundedRectangle(cornerRadius: 16))
+                                        .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 16))
                                         .overlay(RoundedRectangle(cornerRadius: 16).stroke(RBColor.darkWarmBorder, lineWidth: 1))
                                     }
                                 }
@@ -3025,7 +3025,7 @@ struct SharedListsDialog: View {
                                     .padding(.horizontal, 14)
                                     .padding(.vertical, 14)
                                     .frame(minHeight: 58, alignment: .leading)
-                                    .background(.white, in: RoundedRectangle(cornerRadius: 16))
+                                    .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 16))
                                     .overlay(RoundedRectangle(cornerRadius: 16).stroke(RBColor.darkWarmBorder, lineWidth: 1.2))
                                     .onChange(of: inviteInput) { _, newValue in
                                         let stripped = newValue.replacingOccurrences(of: "\n", with: "")
@@ -3052,7 +3052,7 @@ struct SharedListsDialog: View {
                                 .foregroundStyle(canJoin ? .white : Color(hex: 0x8B94A1))
                                 .padding(.horizontal, 18)
                                 .frame(minHeight: 50)
-                                .background(canJoin ? Color(hex: 0x8347F2) : Color(hex: 0xDFDFDF), in: Capsule())
+                                .background(canJoin ? Color(hex: 0x8347F2) : RBColor.disabledWash, in: Capsule())
                                 .fixedSize(horizontal: true, vertical: false)
                                 .disabled(!canJoin)
                             }
@@ -3074,7 +3074,7 @@ struct SharedListsDialog: View {
                                     .padding(.horizontal, 14)
                                     .padding(.vertical, 14)
                                     .frame(minHeight: 58, alignment: .leading)
-                                    .background(.white, in: RoundedRectangle(cornerRadius: 16))
+                                    .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 16))
                                     .overlay(RoundedRectangle(cornerRadius: 16).stroke(RBColor.darkWarmBorder, lineWidth: 1.2))
                                     .onChange(of: newSharedName) { _, newValue in
                                         let stripped = newValue.replacingOccurrences(of: "\n", with: "")
@@ -3231,7 +3231,7 @@ struct SharedListsDialog: View {
                                             .autocorrectionDisabled()
                                             .font(.system(size: 15, design: .monospaced))
                                             .padding(10)
-                                            .background(.white, in: RoundedRectangle(cornerRadius: 10))
+                                            .background(RBColor.darkCardElevated, in: RoundedRectangle(cornerRadius: 10))
                                             .overlay(RoundedRectangle(cornerRadius: 10).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
 
                                         let trimmedCID = clientIDInput.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -3267,7 +3267,7 @@ struct SharedListsDialog: View {
                                         .disabled(clientIDInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isWorking)
                                     }
                                     .padding(10)
-                                    .background(.white, in: RoundedRectangle(cornerRadius: 12))
+                                    .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 12))
                                     .overlay(RoundedRectangle(cornerRadius: 12).stroke(RBColor.oceanBlueSolid.opacity(0.4), lineWidth: 1))
                                 }
                             }
@@ -3355,7 +3355,7 @@ struct SharedListsDialog: View {
                                         }
                                     }
                                     .padding(14)
-                                    .background(.white, in: RoundedRectangle(cornerRadius: 16))
+                                    .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 16))
                                     .overlay(RoundedRectangle(cornerRadius: 16).stroke(RBColor.darkWarmBorder, lineWidth: 1))
                                 }
                             }
@@ -3378,7 +3378,7 @@ struct SharedListsDialog: View {
                 .padding(.bottom, 16)
             }
             .frame(maxWidth: 380, maxHeight: 740)
-            .background(.white, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(RBColor.darkWarmBorder, lineWidth: 1))
             .shadow(color: .black.opacity(0.14), radius: 22, y: 10)
             .padding(14)
@@ -3524,7 +3524,7 @@ struct QuickPresetsDialog: View {
                         .foregroundStyle(RBColor.emeraldSolid)
                         .padding(10)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color(hex: 0xF4FBF7), in: RoundedRectangle(cornerRadius: 12))
+                        .background(RBColor.greenWash, in: RoundedRectangle(cornerRadius: 12))
                 }
 
                 FlowLayout(spacing: 8) {
@@ -3669,7 +3669,7 @@ struct ManagePresetsSheet: View {
             Text(preset.emoji ?? "🛒")
                 .font(.system(size: 24))
                 .frame(width: 48, height: 48)
-                .background(.white, in: RoundedRectangle(cornerRadius: 12))
+                .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 12))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(RBColor.darkWarmBorder, lineWidth: 1))
 
             VStack(alignment: .leading, spacing: 4) {
@@ -3783,7 +3783,7 @@ struct PresetEditSheet: View {
                     TextField(l10n.text("商品名稱", "Item Name"), text: $name)
                         .font(.system(size: 18))
                         .padding(12)
-                        .background(.white, in: RoundedRectangle(cornerRadius: 12))
+                        .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 12))
                         .overlay(RoundedRectangle(cornerRadius: 12).stroke(showNameError ? RBColor.crimsonSolid : RBColor.inputLightGrayBorder, lineWidth: 1))
                     if showNameError {
                         Text(l10n.text("商品名稱不能為空", "Item name cannot be empty"))
@@ -3802,7 +3802,7 @@ struct PresetEditSheet: View {
                     .pickerStyle(.menu)
                     .padding(.horizontal, 8)
                     .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                    .background(.white, in: RoundedRectangle(cornerRadius: 12))
+                    .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 12))
                     .overlay(RoundedRectangle(cornerRadius: 12).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
                 }
 
@@ -3831,7 +3831,7 @@ struct PresetEditSheet: View {
                     .keyboardType(.decimalPad)
                     .font(.system(size: 18))
                     .padding(12)
-                    .background(.white, in: RoundedRectangle(cornerRadius: 12))
+                    .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 12))
                     .overlay(RoundedRectangle(cornerRadius: 12).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
             }
         } footerActions: {
@@ -3956,7 +3956,7 @@ struct BackupDialog: View {
                                 .foregroundStyle(isErrorBanner ? RBColor.crimsonSolid : RBColor.emeraldSolid)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(12)
-                                .background(isErrorBanner ? Color(hex: 0xFFF5F5) : Color(hex: 0xF4FBF7), in: RoundedRectangle(cornerRadius: 14))
+                                .background(isErrorBanner ? RBColor.redWash : RBColor.greenWash, in: RoundedRectangle(cornerRadius: 14))
                         }
                     }
                     .padding(.horizontal, 18)
@@ -3978,7 +3978,7 @@ struct BackupDialog: View {
                 .padding(.vertical, 12)
             }
             .frame(maxWidth: isLandscape ? 700 : 372, maxHeight: 680)
-            .background(.white, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(RBColor.darkWarmBorder, lineWidth: 1))
             .padding(14)
         }
@@ -4381,7 +4381,7 @@ struct AIImageSearchDialog: View {
                                         .foregroundStyle(RBColor.burntTerracotta)
                                         .padding(8)
                                         .frame(maxWidth: .infinity, alignment: .leading)
-                                        .background(Color(hex: 0xFFF7ED), in: RoundedRectangle(cornerRadius: 10))
+                                        .background(RBColor.orangeWash, in: RoundedRectangle(cornerRadius: 10))
                                 }
 
                                 VStack(alignment: .leading, spacing: 4) {
@@ -4392,7 +4392,7 @@ struct AIImageSearchDialog: View {
                                         .font(.system(size: 16.5, weight: .semibold))
                                         .padding(.horizontal, 10)
                                         .padding(.vertical, 8)
-                                        .background(.white, in: RoundedRectangle(cornerRadius: 10))
+                                        .background(RBColor.darkCardElevated, in: RoundedRectangle(cornerRadius: 10))
                                         .overlay(RoundedRectangle(cornerRadius: 10).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
                                 }
 
@@ -4433,7 +4433,7 @@ struct AIImageSearchDialog: View {
                                 .foregroundStyle(RBColor.warmSandSubtext)
                             }
                             .padding(14)
-                            .background(isFallback ? Color(hex: 0xFFFBEB) : Color(hex: 0xF4FBF7), in: RoundedRectangle(cornerRadius: 16))
+                            .background(isFallback ? RBColor.watchedRowWash : RBColor.greenWash, in: RoundedRectangle(cornerRadius: 16))
                             .overlay(RoundedRectangle(cornerRadius: 16).stroke((isFallback ? RBColor.amberSolid : RBColor.emeraldSolid).opacity(0.45), lineWidth: 1))
                         } else {
                             // 1. Coral Camera Button
@@ -4462,7 +4462,7 @@ struct AIImageSearchDialog: View {
                                 TextField(l10n.text("或直接輸入商品名稱比價...", "Or enter product name to compare..."), text: $manualKeywordFallback)
                                     .font(.system(size: 16))
                                     .padding(10)
-                                    .background(.white, in: RoundedRectangle(cornerRadius: 10))
+                                    .background(RBColor.darkCardElevated, in: RoundedRectangle(cornerRadius: 10))
                                     .overlay(RoundedRectangle(cornerRadius: 10).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
                                 Button(l10n.text("搜尋", "Search")) {
                                     let q = manualKeywordFallback.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -4517,7 +4517,7 @@ struct AIImageSearchDialog: View {
                                 .foregroundStyle(RBColor.crimsonSolid)
                                 .padding(12)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(Color(hex: 0xFFF5F5), in: RoundedRectangle(cornerRadius: 12))
+                                .background(RBColor.redWash, in: RoundedRectangle(cornerRadius: 12))
                         }
                     }
                     .padding(.horizontal, 20)
@@ -4940,7 +4940,7 @@ struct BarcodeScannerDialog: View {
                     }
                 }
                 .padding(12)
-                .background(Color(hex: 0xF4FBF7), in: RoundedRectangle(cornerRadius: 16))
+                .background(RBColor.greenWash, in: RoundedRectangle(cornerRadius: 16))
                 .overlay(RoundedRectangle(cornerRadius: 16).stroke(RBColor.emeraldSolid.opacity(0.4), lineWidth: 1))
             } else if let statusNote {
                 VStack(alignment: .leading, spacing: 8) {
@@ -4956,7 +4956,7 @@ struct BarcodeScannerDialog: View {
                 }
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(hex: 0xFFF5F5), in: RoundedRectangle(cornerRadius: 14))
+                .background(RBColor.redWash, in: RoundedRectangle(cornerRadius: 14))
             }
         }
     }
@@ -5095,7 +5095,7 @@ struct VoiceShoppingDialog: View {
                     }
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color(hex: 0xF4FBF7), in: RoundedRectangle(cornerRadius: 14))
+                    .background(RBColor.greenWash, in: RoundedRectangle(cornerRadius: 14))
 
                     Button {
                         for p in parsed {
@@ -5168,7 +5168,7 @@ struct SearchItemDialog: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 14)
-                .background(.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
                         .stroke(RBColor.amberSolid, lineWidth: 1.8)
@@ -5196,7 +5196,7 @@ struct SearchItemDialog: View {
             }
             .padding(24)
             .frame(maxWidth: 356)
-            .background(.white, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(RBColor.darkWarmBorder, lineWidth: 1))
             .shadow(radius: 20)
             .padding(16)
@@ -5446,7 +5446,7 @@ struct EditShoppingListDialog: View {
                             if !newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { nameError = false }
                         }
                         .padding(12)
-                        .background(.white, in: RoundedRectangle(cornerRadius: 14))
+                        .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 14))
                         .overlay(RoundedRectangle(cornerRadius: 14).stroke(nameError ? RBColor.crimsonSolid : RBColor.inputLightGrayBorder, lineWidth: 1))
                     if nameError {
                         Text(l10n.text("請輸入清單名稱", "Please enter a list name"))
@@ -5507,7 +5507,7 @@ struct EditShoppingListDialog: View {
                     TextField(l10n.text("例如：300", "e.g. 300"), text: $budgetText)
                         .keyboardType(.decimalPad)
                         .padding(12)
-                        .background(.white, in: RoundedRectangle(cornerRadius: 14))
+                        .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 14))
                         .overlay(RoundedRectangle(cornerRadius: 14).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
                 }
             }
@@ -5672,7 +5672,7 @@ struct CustomCategoriesDialog: View {
                 HStack(spacing: 8) {
                     TextField(l10n.text("新增自訂分類名稱（如：寵物、母嬰）", "New category name (e.g. Pets, Baby)"), text: $catName)
                         .padding(12)
-                        .background(.white, in: RoundedRectangle(cornerRadius: 12))
+                        .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 12))
                         .overlay(RoundedRectangle(cornerRadius: 12).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
                     Button(l10n.text("新增", "Add")) {
                         vm.addCustomCategory(name: catName)
@@ -5764,7 +5764,7 @@ struct AboutDialog: View {
     var body: some View {
         StandardNavDialog(title: l10n.text("關於記住買 RememberBuy", "About RememberBuy"), systemImage: "info.circle.fill", accentColor: RBColor.coralCTA, onDismiss: onDismiss) {
             VStack(alignment: .leading, spacing: 12) {
-                Text(l10n.text("RememberBuy 記住買 iOS (v71.0)", "RememberBuy iOS (v71.0)"))
+                Text(l10n.text("RememberBuy 記住買 iOS (v72.0)", "RememberBuy iOS (v72.0)"))
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(RBColor.warmIvoryText)
                 Text(l10n.text(
@@ -5953,7 +5953,7 @@ struct StoreManagerDialog: View {
                         .foregroundStyle(RBColor.warmSandSubtext)
                     TextField(l10n.text("店舖名稱", "Store Name"), text: $nameInput)
                         .padding(12)
-                        .background(.white, in: RoundedRectangle(cornerRadius: 14))
+                        .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 14))
                         .overlay(RoundedRectangle(cornerRadius: 14).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
                     HStack(spacing: 8) {
                         ForEach(StoreTag.colorChoices, id: \.self) { hex in

@@ -1,27 +1,126 @@
 import SwiftUI
+import UIKit
+import Observation
+
+// MARK: - v72 暗黑模式 + 自訂主色 (port Android v54.26)
+
+enum ThemeMode: String, CaseIterable {
+    case system, light, dark
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+}
+
+@Observable
+final class ThemeStore {
+    static let shared = ThemeStore()
+
+    /// 8 個主色 (同 Android v54.26 一致)，第一個係預設珊瑚色
+    static let accentOptions: [(nameZh: String, nameEn: String, hex: String)] = [
+        ("珊瑚", "Coral", "#FF6B4A"),
+        ("紅", "Red", "#E31837"),
+        ("粉紅", "Pink", "#E84C8E"),
+        ("紫", "Purple", "#8B5CF6"),
+        ("藍", "Blue", "#005EB8"),
+        ("綠", "Green", "#12B26B"),
+        ("橙", "Orange", "#F08A17"),
+        ("青", "Teal", "#12B5BC")
+    ]
+
+    var mode: ThemeMode {
+        didSet { UserDefaults.standard.set(mode.rawValue, forKey: "rb_theme_mode") }
+    }
+    var accentHex: String {
+        didSet { UserDefaults.standard.set(accentHex, forKey: "rb_theme_accent_hex") }
+    }
+    var accentColor: Color { Color(hex: accentHex) }
+
+    private init() {
+        let savedMode = UserDefaults.standard.string(forKey: "rb_theme_mode") ?? ""
+        self.mode = ThemeMode(rawValue: savedMode) ?? .system
+        let savedAccent = UserDefaults.standard.string(forKey: "rb_theme_accent_hex") ?? ""
+        self.accentHex = ThemeStore.accentOptions.contains { $0.hex == savedAccent }
+            ? savedAccent : "#FF6B4A"
+    }
+}
+
+extension UIColor {
+    convenience init(rbHex: String) {
+        let cleaned = rbHex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        var int: UInt64 = 0
+        Scanner(string: cleaned).scanHexInt64(&int)
+        self.init(
+            red: CGFloat((int >> 16) & 0xFF) / 255,
+            green: CGFloat((int >> 8) & 0xFF) / 255,
+            blue: CGFloat(int & 0xFF) / 255,
+            alpha: 1
+        )
+    }
+}
+
+/// 淺色／暗黑自動切換嘅 token 色 (跟 preferredColorScheme trait)
+func rbDynamicColor(light: String, dark: String) -> Color {
+    Color(uiColor: UIColor { trait in
+        UIColor(rbHex: trait.userInterfaceStyle == .dark ? dark : light)
+    })
+}
 
 enum RBColor {
-    // MARK: - Surface & Canvas (1:1 Android Color.kt)
-    static let darkEspressoBg       = Color(hex: "#FFFFFF")
-    static let darkCardSurface      = Color(hex: "#FFFFFF")
+    // MARK: - Surface & Canvas (v72: 淺色同之前一樣，暗黑跟 Android v54.26 調色)
+    static let darkEspressoBg       = rbDynamicColor(light: "#FFFFFF", dark: "#12141A")
+    static let darkCardSurface      = rbDynamicColor(light: "#FFFFFF", dark: "#1E222C")
     static let darkCardBg           = darkCardSurface
-    static let darkCardElevated     = Color(hex: "#F6F5F2")
-    static let darkWarmBorder       = Color(hex: "#E5E0D8")
+    static let darkCardElevated     = rbDynamicColor(light: "#F6F5F2", dark: "#262A34")
+    static let darkWarmBorder       = rbDynamicColor(light: "#E5E0D8", dark: "#343A46")
     static let darkCardBorder       = darkWarmBorder
-    static let lightPinkTopBar      = Color(hex: "#FFDFE9")
-    static let inputLightGrayBorder = Color(hex: "#B8C0CC")
+    /// 頂欄淡色版主色：跟自訂主色走 (淺色淡 tint，暗黑深 tint)
+    static var lightPinkTopBar: Color {
+        let accent = ThemeStore.shared.accentHex
+        return Color(uiColor: UIColor { trait in
+            UIColor(rbHex: accent).withAlphaComponent(trait.userInterfaceStyle == .dark ? 0.32 : 0.18)
+        })
+    }
+    static let inputLightGrayBorder = rbDynamicColor(light: "#B8C0CC", dark: "#4A5261")
 
     // MARK: - Typography
-    static let warmIvoryText        = Color(hex: "#1E242B")
-    static let warmSandSubtext      = Color(hex: "#5D6672")
-    static let warmMutedHint        = Color(hex: "#8B94A1")
+    static let warmIvoryText        = rbDynamicColor(light: "#1E242B", dark: "#F5F5F5")
+    static let warmSandSubtext      = rbDynamicColor(light: "#5D6672", dark: "#A5AAB4")
+    static let warmMutedHint        = rbDynamicColor(light: "#8B94A1", dark: "#7C828E")
+
+    // MARK: - 淡色底紋 (v72 新增，取代寫死淺色 tint，暗黑有深色版)
+    static let amberWash            = rbDynamicColor(light: "#FEF3C7", dark: "#3A2E14")
+    static let amberWashText        = rbDynamicColor(light: "#92400E", dark: "#FBBF24")
+    static let watchedRowWash       = rbDynamicColor(light: "#FFFBEB", dark: "#33290F")
+    static let trendWash            = rbDynamicColor(light: "#FFF1E8", dark: "#33231A")
+    static let orangeWash           = rbDynamicColor(light: "#FFF4EB", dark: "#33241A")
+    static let orangeWashBorder     = rbDynamicColor(light: "#F2B880", dark: "#7A4A21")
+    static let redWash              = rbDynamicColor(light: "#FFF5F5", dark: "#3A1D1D")
+    static let roseWash             = rbDynamicColor(light: "#FFF1F2", dark: "#3A1E26")
+    static let roseWashBorder       = rbDynamicColor(light: "#FECDD3", dark: "#7A3548")
+    static let greenWash            = rbDynamicColor(light: "#F4FBF7", dark: "#16302A")
+    static let greenWashStrong      = rbDynamicColor(light: "#DCFCE7", dark: "#14532D")
+    static let blueWash             = rbDynamicColor(light: "#EEF6FF", dark: "#1B2A44")
+    static let blueWashBorder       = rbDynamicColor(light: "#93C5FD", dark: "#2F4A7A")
+    static let reviewWash           = rbDynamicColor(light: "#FFF4E0", dark: "#3A2E14")
+    static let reviewWashText       = rbDynamicColor(light: "#B25E00", dark: "#F5B74D")
+    static let neutralWash          = rbDynamicColor(light: "#E5E7EB", dark: "#2A2F3A")
+    static let neutralWashText      = rbDynamicColor(light: "#6B7280", dark: "#A5AAB4")
+    static let disabledWash         = rbDynamicColor(light: "#DFDFDF", dark: "#343A46")
+    static let chartGrid            = rbDynamicColor(light: "#E5E0D8", dark: "#343A46")
 
     // MARK: - Primary & Mandatory Close/Cancel Buttons
-    static let coralCTA             = Color(hex: "#FF6B4A")
+    /// 主色 (v72 自訂，預設珊瑚 #FF6B4A)：主要按鈕 + 頂欄
+    static var coralCTA: Color { ThemeStore.shared.accentColor }
     static let vividRedCTA          = Color(hex: "#EF2B2B")
     static let darkButtonNeutral    = Color(hex: "#1BCBF2")
     static let closeCancelButtonBg  = Color(hex: "#4B5563") // Mandatory for ALL Close/Cancel & X buttons
     static let onCloseCancelButton  = Color(hex: "#FFFFFF")
+    /// 青色 neutral 掣上面嘅字：兩種模式都係深色 (v72)
+    static let onDarkButtonNeutral  = Color(hex: "#1E242B")
 
     // MARK: - Semantic & Store Stamps
     static let burntTerracotta      = Color(hex: "#E55B34")
@@ -46,8 +145,8 @@ struct CategoryColorSet: Hashable {
 }
 
 enum CategoryPalette {
-    static let builtIn: [String: CategoryColorSet] = [
-        "全部":     .init(accent: Color(hex: "#FF6B4A"), solidDeep: Color(hex: "#E55B34"), border: Color(hex: "#FF937A"), sfSymbol: "square.grid.2x2.fill"),
+    static var builtIn: [String: CategoryColorSet] { [
+        "全部":     .init(accent: ThemeStore.shared.accentColor, solidDeep: Color(hex: "#E55B34"), border: Color(hex: "#FF937A"), sfSymbol: "square.grid.2x2.fill"),
         "蔬菜":     .init(accent: Color(hex: "#16BA6D"), solidDeep: Color(hex: "#20A165"), border: Color(hex: "#47D994"), sfSymbol: "leaf.fill"),
         "生果":     .init(accent: Color(hex: "#74C217"), solidDeep: Color(hex: "#61A612"), border: Color(hex: "#9BE048"), sfSymbol: "apple.logo"),
         "肉品":     .init(accent: Color(hex: "#F44E45"), solidDeep: Color(hex: "#E0524A"), border: Color(hex: "#FF7D75"), sfSymbol: "fork.knife"),
@@ -59,7 +158,7 @@ enum CategoryPalette {
         "日常用品": .init(accent: Color(hex: "#1F8FEB"), solidDeep: Color(hex: "#247FD1"), border: Color(hex: "#57AFF7"), sfSymbol: "sparkles"),
         "冷凍":     .init(accent: Color(hex: "#12B5BC"), solidDeep: Color(hex: "#169EA3"), border: Color(hex: "#45D4DB"), sfSymbol: "snowflake"),
         "其他":     .init(accent: Color(hex: "#E84C8E"), solidDeep: Color(hex: "#D1417E"), border: Color(hex: "#F577AC"), sfSymbol: "tag.fill")
-    ]
+    ] }
 
     static let customIconSFSymbols: [String: String] = [
         "bookmark": "bookmark.fill", "star": "star.fill", "heart": "heart.fill",

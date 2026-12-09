@@ -6,7 +6,7 @@ enum ActiveNavDialog: Identifiable {
     case storage, priceCompare, storeMap, priceMonitor, sharedLists
     case presets, managePresets, barcode, aiScan, voice, search, backup, about, newList
     case editList, deleteList, customCategories, shareText, storeBrowse, cheapestNearby
-    case receiptScan, receiptHistory
+    case receiptScan, receiptHistory, appearance
 
     var id: Self { self }
 }
@@ -76,8 +76,8 @@ struct MainShoppingView: View {
 
         GeometryReader { proxy in
             ZStack(alignment: .bottomTrailing) {
-                // 超市貨架背景圖（同 Android 一致：圖片佔上方 46%，白色漸層淡入，下方純白）
-                Color.white
+                // 超市貨架背景圖（同 Android 一致：圖片佔上方 46%，漸層淡入底色；v72 暗黑時漸層轉深色壓暗圖片）
+                RBColor.darkEspressoBg
                     .ignoresSafeArea()
                 aisleBackgroundImage
                     .resizable()
@@ -87,11 +87,11 @@ struct MainShoppingView: View {
                     .overlay(
                         LinearGradient(
                             stops: [
-                                .init(color: .white.opacity(0.78), location: 0.0),
-                                .init(color: .white.opacity(0.14), location: 0.24),
-                                .init(color: .white.opacity(0.22), location: 0.52),
-                                .init(color: .white.opacity(0.84), location: 0.78),
-                                .init(color: .white, location: 1.0)
+                                .init(color: RBColor.darkEspressoBg.opacity(0.78), location: 0.0),
+                                .init(color: RBColor.darkEspressoBg.opacity(0.14), location: 0.24),
+                                .init(color: RBColor.darkEspressoBg.opacity(0.22), location: 0.52),
+                                .init(color: RBColor.darkEspressoBg.opacity(0.84), location: 0.78),
+                                .init(color: RBColor.darkEspressoBg, location: 1.0)
                             ],
                             startPoint: .top,
                             endPoint: .bottom
@@ -417,7 +417,7 @@ struct MainShoppingView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(Color.white, in: RoundedRectangle(cornerRadius: 14))
+            .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 14))
             .overlay(RoundedRectangle(cornerRadius: 14).stroke(RBColor.amberSolid.opacity(0.6), lineWidth: 1))
         }
     }
@@ -478,7 +478,7 @@ struct MainShoppingView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 4)
         }
-        .background(Color.white)
+        .background(RBColor.lightPinkTopBar)
     }
 
     /// ⋮ 選單帳戶列顯示名稱：Google 顯示名稱 → email → 訪客模式
@@ -512,6 +512,7 @@ struct MainShoppingView: View {
             (l10n.text("搜尋商品", "Search Items"), "magnifyingglass", RBColor.amberSolid, nil, { activeDialog = .search }),
             (l10n.text("分享清單", "Share List"), "square.and.arrow.up", RBColor.plumSolid, nil, { activeDialog = .shareText }),
             (l10n.text("多人即時協作", "Real-Time Collaboration"), "person.2.fill", RBColor.coralCTA, nil, { activeDialog = .sharedLists }),
+            (l10n.text("外觀設定", "Appearance"), "paintpalette.fill", RBColor.coralCTA, nil, { activeDialog = .appearance }),
             (l10n.language == .zhHantHK ? "Switch to English (切換英文)" : "切換為繁體中文 (Chinese)", "globe", RBColor.burntTerracotta, nil, {
                 l10n.language = (l10n.language == .zhHantHK) ? .en : .zhHantHK
             })
@@ -628,7 +629,7 @@ struct MainShoppingView: View {
                             Text(l10n.text("關於", "About"))
                                 .font(.system(size: 17, weight: .medium))
                                 .foregroundStyle(RBColor.warmIvoryText)
-                            Text("v71.0")
+                            Text("v72.0")
                                 .font(.system(size: 13, weight: .bold))
                                 .foregroundStyle(RBColor.coralCTA)
                                 .padding(.horizontal, 7)
@@ -1082,7 +1083,7 @@ struct MainShoppingView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(.white, in: Capsule())
+        .background(RBColor.darkCardSurface, in: Capsule())
         .overlay(Capsule().stroke(RBColor.darkWarmBorder, lineWidth: 1))
         .shadow(color: .black.opacity(0.06), radius: 6, x: 0, y: 2)
     }
@@ -1118,7 +1119,7 @@ struct MainShoppingView: View {
                 } label: {
                     Text("\(title) (\(count))")
                         .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(active ? .white : RBColor.warmIvoryText)
+                        .foregroundStyle(active ? .white : RBColor.onDarkButtonNeutral)
                         .frame(maxWidth: .infinity, minHeight: 38)
                         .background(active ? RBColor.coralCTA : RBColor.darkButtonNeutral, in: Capsule())
                         .monospacedDigit()
@@ -1126,7 +1127,7 @@ struct MainShoppingView: View {
             }
         }
         .padding(5)
-        .background(.white, in: Capsule())
+        .background(RBColor.darkCardSurface, in: Capsule())
         .overlay(Capsule().stroke(RBColor.darkWarmBorder, lineWidth: 1))
     }
 
@@ -1244,7 +1245,7 @@ struct MainShoppingView: View {
                     } label: {
                         HStack(spacing: 6) {
                             if isSelected {
-                                Circle().fill(RBColor.warmIvoryText).frame(width: 7, height: 7)
+                                Circle().fill(RBColor.onDarkButtonNeutral).frame(width: 7, height: 7)
                             }
                             Text(displayName)
                                 .font(.system(size: 16, weight: .bold))
@@ -1253,7 +1254,7 @@ struct MainShoppingView: View {
                                     .font(.system(size: 14, weight: .bold))
                             }
                         }
-                        .foregroundStyle(isSelected ? RBColor.warmIvoryText : .white)
+                        .foregroundStyle(isSelected ? RBColor.onDarkButtonNeutral : .white)
                         .padding(.horizontal, 14)
                         .frame(minHeight: 36)
                         .background(isSelected ? RBColor.darkButtonNeutral : RBColor.coralCTA, in: Capsule())
@@ -1496,7 +1497,7 @@ struct MainShoppingView: View {
                                         } label: {
                                             Image(systemName: "minus")
                                                 .font(.system(size: 14, weight: .bold))
-                                                .foregroundStyle(RBColor.warmIvoryText)
+                                                .foregroundStyle(RBColor.onDarkButtonNeutral)
                                                 .frame(width: 26, height: 26)
                                                 .background(RBColor.darkButtonNeutral, in: Circle())
                                         }
@@ -1680,6 +1681,8 @@ struct MainShoppingView: View {
             ShareListDialog { activeDialog = nil }
         case .about:
             AboutDialog { activeDialog = nil }
+        case .appearance:
+            AppearanceDialog { activeDialog = nil }
         case .cheapestNearby:
             if let item = cheapestNearbyItem {
                 CheapestNearbyDialog(item: item) {
@@ -1773,7 +1776,7 @@ struct MainShoppingView: View {
                         .padding(.leading, 14)
                         .padding(.trailing, 8)
                         .padding(.vertical, 8)
-                        .background(.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: 16, style: .continuous)
                                 .stroke(newItemNameError ? RBColor.crimsonSolid : RBColor.inputLightGrayBorder, lineWidth: 1)
@@ -1875,7 +1878,7 @@ struct MainShoppingView: View {
                                                 Text(list.name)
                                                     .font(.system(size: 16, weight: .bold))
                                             }
-                                            .foregroundStyle(checked ? .white : RBColor.warmIvoryText)
+                                            .foregroundStyle(checked ? .white : RBColor.onDarkButtonNeutral)
                                             .padding(.horizontal, 14)
                                             .frame(minHeight: 34)
                                             .background(checked ? RBColor.oceanBlueSolid : RBColor.darkButtonNeutral, in: Capsule())
@@ -1930,7 +1933,7 @@ struct MainShoppingView: View {
                                     } label: {
                                         Image(systemName: "minus")
                                             .font(.system(size: 16, weight: .bold))
-                                            .foregroundStyle(RBColor.warmIvoryText)
+                                            .foregroundStyle(RBColor.onDarkButtonNeutral)
                                             .frame(width: 32, height: 32)
                                             .background(RBColor.darkButtonNeutral, in: Circle())
                                     }
@@ -1982,13 +1985,13 @@ struct MainShoppingView: View {
                         TextField(l10n.text("預估單價 (港元 HK$)", "Estimated Price (HK$)"), text: $newItemPrice)
                             .keyboardType(.decimalPad)
                             .padding(12)
-                            .background(.white, in: RoundedRectangle(cornerRadius: 14))
+                            .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 14))
                             .overlay(RoundedRectangle(cornerRadius: 14).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
 
                         // 8. Notes / Preferred Brand
                         TextField(l10n.text("備註 / 偏好品牌 (選填)", "Notes / Preferred Brand (Optional)"), text: $newItemNotes)
                             .padding(12)
-                            .background(.white, in: RoundedRectangle(cornerRadius: 14))
+                            .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 14))
                             .overlay(RoundedRectangle(cornerRadius: 14).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
 
                         // 8b. Store Picker（店舖名＋代表色，可管理增刪改）
@@ -2062,7 +2065,7 @@ struct MainShoppingView: View {
                             }
                             .padding(.horizontal, 14)
                             .padding(.vertical, 10)
-                            .background(.white, in: RoundedRectangle(cornerRadius: 14))
+                            .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 14))
                             .overlay(RoundedRectangle(cornerRadius: 14).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
                         }
 
@@ -2099,7 +2102,7 @@ struct MainShoppingView: View {
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
-                        .background(.white, in: RoundedRectangle(cornerRadius: 14))
+                        .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 14))
                         .overlay(RoundedRectangle(cornerRadius: 14).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
 
                         // 10. Purchased Status Toggle Card
@@ -2198,10 +2201,10 @@ struct MainShoppingView: View {
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 12)
-                .background(.white)
+                .background(RBColor.darkCardSurface)
             }
             .frame(maxWidth: 420)
-            .background(.white, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(RBColor.darkWarmBorder, lineWidth: 1))
             .shadow(color: .black.opacity(0.22), radius: 22, x: 0, y: 10)
             .padding(16)

@@ -111,7 +111,7 @@ struct ReceiptScanSourceDialog: View {
                                 .foregroundStyle(RBColor.crimsonSolid)
                                 .padding(12)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(Color(hex: 0xFFF5F5), in: RoundedRectangle(cornerRadius: 12))
+                                .background(RBColor.redWash, in: RoundedRectangle(cornerRadius: 12))
                         }
                     }
                     .padding(.horizontal, 20)
@@ -610,7 +610,7 @@ private struct ReceiptSheetActionButton: View {
             .foregroundStyle(RBColor.warmIvoryText)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 8)
-            .background(.white, in: RoundedRectangle(cornerRadius: 12))
+            .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(RBColor.darkWarmBorder, lineWidth: 1))
         }
         .buttonStyle(.plain)
@@ -670,14 +670,14 @@ private struct ReceiptLineEditorRow: View {
             if line.needsReview {
                 Text(l10n.text("待覆核 — 請補填價錢或修改名稱", "Needs review — please fill in the price or edit the name"))
                     .font(.system(size: 12))
-                    .foregroundStyle(Color(hex: 0xB25E00))
+                    .foregroundStyle(RBColor.reviewWashText)
                     .padding(.leading, 34)
             }
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
         .background(
-            line.needsReview ? Color(hex: 0xFFF4E0) : Color.clear,
+            line.needsReview ? RBColor.reviewWash : Color.clear,
             in: RoundedRectangle(cornerRadius: 12)
         )
     }

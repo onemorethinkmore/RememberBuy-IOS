@@ -106,7 +106,7 @@ struct ExpiryListDialog: View {
                     .foregroundStyle(RBColor.warmSandSubtext)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3)
-                    .background(Color(hex: "#FFF1E8"), in: RoundedRectangle(cornerRadius: 8))
+                    .background(RBColor.trendWash, in: RoundedRectangle(cornerRadius: 8))
                 Image(systemName: "chevron.right")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(RBColor.warmSandSubtext)

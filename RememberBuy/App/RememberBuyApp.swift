@@ -59,7 +59,7 @@ struct RememberBuyApp: App {
             MainShoppingView()
                 .environment(viewModel)
                 .environment(localization)
-                .preferredColorScheme(.light)
+                .preferredColorScheme(ThemeStore.shared.mode.colorScheme) // v72 暗黑模式
                 .onOpenURL { url in
                     GIDSignIn.sharedInstance.handle(url)
                 }

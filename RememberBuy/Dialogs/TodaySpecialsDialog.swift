@@ -118,10 +118,10 @@ struct TodaySpecialsDialog: View {
                         .lineLimit(2)
                         Spacer()
                     }
-                    .foregroundStyle(Color(hex: "#92400E"))
+                    .foregroundStyle(RBColor.amberWashText)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
-                    .background(Color(hex: "#FEF3C7"), in: RoundedRectangle(cornerRadius: 12))
+                    .background(RBColor.amberWash, in: RoundedRectangle(cornerRadius: 12))
                     .overlay(RoundedRectangle(cornerRadius: 12).stroke(RBColor.amberSolid, lineWidth: 1))
                 }
 
@@ -277,7 +277,7 @@ struct TodaySpecialsDialog: View {
         }
         .padding(12)
         .background(
-            isWatched ? Color(hex: "#FFFBEB") : RBColor.darkCardElevated.opacity(0.5),
+            isWatched ? RBColor.watchedRowWash : RBColor.darkCardElevated.opacity(0.5),
             in: RoundedRectangle(cornerRadius: 14)
         )
         .overlay(

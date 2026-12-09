@@ -68,7 +68,7 @@ struct PriceTrendDialog: View {
             }
             .frame(width: 56, height: 56)
             .clipShape(RoundedRectangle(cornerRadius: 10))
-            .background(Color(hex: "#FFF1E8"), in: RoundedRectangle(cornerRadius: 10))
+            .background(RBColor.trendWash, in: RoundedRectangle(cornerRadius: 10))
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(watch.productName)
@@ -85,7 +85,7 @@ struct PriceTrendDialog: View {
 
     private var trendPlaceholder: some View {
         ZStack {
-            Color(hex: "#FFF1E8")
+            RBColor.trendWash
             Image(systemName: "tag.fill")
                 .font(.system(size: 22))
                 .foregroundStyle(RBColor.warmSandSubtext)
@@ -391,7 +391,7 @@ private struct PriceTrendChart: View {
                     path.move(to: CGPoint(x: 0, y: height * CGFloat(frac)))
                     path.addLine(to: CGPoint(x: width, y: height * CGFloat(frac)))
                 }
-                .stroke(Color(hex: "#E5E0D8"), lineWidth: 1)
+                .stroke(RBColor.chartGrid, lineWidth: 1)
             }
 
             // 兩條線（斷線：嗰日冇價就斷開）＋數據點
