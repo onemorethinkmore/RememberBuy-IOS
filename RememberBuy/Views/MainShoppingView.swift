@@ -231,6 +231,7 @@ struct MainShoppingView: View {
             .overlay {
                 if showTodaySpecials {
                     TodaySpecialsDialog(
+                        watches: vm.priceWatches,
                         onAdd: { special, appCategory in
                             guard !vm.lists.isEmpty else {
                                 showTodaySpecials = false
@@ -489,13 +490,13 @@ struct MainShoppingView: View {
     // MARK: - 1:1 3-Dots Floating Dropdown Menu Overlay
     private func moreMenuOverlay(maxHeight: CGFloat) -> some View {
         let menuEntries: [(title: String, symbol: String, color: Color, badge: Int?, action: () -> Void)] = [
-            (l10n.text("物品存放數量", "Storage Inventory"), "shippingbox.fill", Color(hex: "#12B5BC"), nil, { activeDialog = .storage }),
+            (l10n.text("商品存放數量", "Storage Inventory"), "shippingbox.fill", Color(hex: "#12B5BC"), nil, { activeDialog = .storage }),
             (l10n.text("惠康百佳超市格價", "Supermarket Price Check"), "storefront.fill", RBColor.oceanBlueSolid, nil, {
                 priceCompareInitialKeyword = ""
                 activeDialog = .priceCompare
             }),
             (l10n.text("百佳惠康分店地圖", "Store Map (HK)"), "mappin.circle.fill", RBColor.emeraldSolid, nil, { activeDialog = .storeMap }),
-            (l10n.text("各店舖的物品", "Items by Store"), "tag.fill", Color(hex: "#E31837"), nil, { storeBrowseInitialStore = nil; activeDialog = .storeBrowse }),
+            (l10n.text("各店舖的商品", "Items by Store"), "tag.fill", Color(hex: "#E31837"), nil, { storeBrowseInitialStore = nil; activeDialog = .storeBrowse }),
             (l10n.text("拍照或上載圖片搜尋", "Photo / Image Search"), "camera.viewfinder", RBColor.stampRose, nil, { activeDialog = .aiScan }),
             // v67 「收據掃描入單」（同 Android v54.19 一致）
             (l10n.text("掃描收據", "Scan Receipt"), "receipt", Color(hex: "#E84C8E"), nil, { activeDialog = .receiptScan }),
@@ -623,7 +624,7 @@ struct MainShoppingView: View {
                             Text(l10n.text("關於", "About"))
                                 .font(.system(size: 17, weight: .medium))
                                 .foregroundStyle(RBColor.warmIvoryText)
-                            Text("v69.0")
+                            Text("v70.0")
                                 .font(.system(size: 13, weight: .bold))
                                 .foregroundStyle(RBColor.coralCTA)
                                 .padding(.horizontal, 7)
@@ -1157,7 +1158,7 @@ struct MainShoppingView: View {
     }
 
     // MARK: - List Switcher & Actions Row
-    // 店舖行：各店舖按鈕（撳入去睇該店舖物品）＋建立／編輯／刪除店舖
+    // 店舖行：各店舖按鈕（撳入去睇該店舖商品）＋建立／編輯／刪除店舖
     private var storeActionsStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
@@ -1179,18 +1180,15 @@ struct MainShoppingView: View {
                     Button {
                         vm.selectedStoreFilter = isStoreSelected ? nil : tag.name
                     } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "tag.fill")
-                                .font(.system(size: 13, weight: .bold))
-                            Text(tag.name)
-                                .font(.system(size: 16, weight: .bold))
-                        }
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 36)
-                        .background(Color(hex: tag.colorHex), in: Capsule())
-                        .overlay(Capsule().stroke(.white, lineWidth: isStoreSelected ? 2.5 : 0))
-                        .opacity(vm.selectedStoreFilter == nil || isStoreSelected ? 1 : 0.55)
+                        // v70 店舖價格牌徽章（左尖右直；選中白邊跟牌形）
+                        StoreTagBadge(
+                            name: tag.name,
+                            color: Color(hex: tag.displayColorHex),
+                            height: 36,
+                            fontSize: 16,
+                            isSelected: isStoreSelected,
+                            opacity: vm.selectedStoreFilter == nil || isStoreSelected ? 1 : 0.55
+                        )
                     }
                 }
 
@@ -1437,16 +1435,13 @@ struct MainShoppingView: View {
                                             .background(item.isPurchased ? RBColor.warmMutedHint : palette.accent, in: Capsule())
 
                                         if let storeName = item.storeName, !storeName.isEmpty {
-                                            HStack(spacing: 3) {
-                                                Image(systemName: "tag.fill")
-                                                    .font(.system(size: 12))
-                                                Text(storeName)
-                                                    .font(.system(size: 14, weight: .bold))
-                                            }
-                                            .foregroundStyle(.white)
-                                            .padding(.horizontal, 8)
-                                            .padding(.vertical, 2)
-                                            .background(item.isPurchased ? RBColor.warmMutedHint : Color(hex: vm.storeColorHex(for: storeName)), in: Capsule())
+                                            // v70 店舖價格牌徽章
+                                            StoreTagBadge(
+                                                name: storeName,
+                                                color: item.isPurchased ? RBColor.warmMutedHint : Color(hex: vm.storeColorHex(for: storeName)),
+                                                height: 24,
+                                                fontSize: 14
+                                            )
                                         }
 
                                         if let price = item.price {
@@ -2022,17 +2017,15 @@ struct MainShoppingView: View {
                                         Button {
                                             newItemStoreName = isSelected ? nil : tag.name
                                         } label: {
-                                            HStack(spacing: 4) {
-                                                Image(systemName: "tag.fill")
-                                                    .font(.system(size: 13))
-                                                Text(tag.name)
-                                                    .font(.system(size: 16, weight: isSelected ? .bold : .medium))
-                                            }
-                                            .foregroundStyle(isSelected ? .white : Color(hex: tag.colorHex))
-                                            .padding(.horizontal, 12)
-                                            .padding(.vertical, 7)
-                                            .background(isSelected ? Color(hex: tag.colorHex) : Color(hex: tag.colorHex).opacity(0.14), in: Capsule())
-                                            .overlay(Capsule().stroke(Color(hex: tag.colorHex).opacity(0.6), lineWidth: 1))
+                                            // v70 店舖價格牌徽章（未選淡色、選中實色白邊）
+                                            StoreTagBadge(
+                                                name: tag.name,
+                                                color: Color(hex: tag.displayColorHex),
+                                                height: 34,
+                                                fontSize: 16,
+                                                isSelected: isSelected,
+                                                opacity: isSelected ? 1 : 0.45
+                                            )
                                         }
                                     }
                                 }
@@ -2141,15 +2134,6 @@ struct MainShoppingView: View {
 
                 HStack(spacing: 10) {
                     Spacer()
-                    Button(l10n.text("取消", "Cancel")) {
-                        editingItem = nil
-                        showAddSheet = false
-                    }
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 22)
-                    .frame(minHeight: 48)
-                    .background(RBColor.closeCancelButtonBg, in: Capsule())
 
                     Button(isEditing ? l10n.text("儲存變更", "Save Changes") : l10n.text("加入清單", "Add to List")) {
                         let name = newItemName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2198,6 +2182,15 @@ struct MainShoppingView: View {
                     .padding(.horizontal, 22)
                     .frame(minHeight: 48)
                     .background(RBColor.coralCTA, in: Capsule())
+                    Button(l10n.text("關閉", "Close")) {
+                        editingItem = nil
+                        showAddSheet = false
+                    }
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 22)
+                    .frame(minHeight: 48)
+                    .background(RBColor.closeCancelButtonBg, in: Capsule())
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 12)

@@ -49,16 +49,58 @@ enum PriceNotificationService {
         let watches = loadWatches()
         guard !watches.isEmpty else { return }
         var updatedWatches: [PriceWatch] = []
+        var alertedWatchKeys = Set<String>()
         for watch in watches {
             if Task.isCancelled { break }
             let quotes = await SupermarketPriceService.shared.searchPrices(keyword: watch.searchKeyword)
             let (updated, alert) = evaluate(watch, quotes: quotes)
             updatedWatches.append(updated)
             if let alert {
+                alertedWatchKeys.insert(updated.id ?? updated.searchKeyword)
                 await postNotification(title: alert.title, body: alert.body, identifier: "price-\(updated.id ?? updated.searchKeyword)")
             }
         }
         saveUpdatedWatches(updatedWatches)
+        // v70 關注貨品有特價即通知（Android v54.24）：同一次背景查價入面
+        // 再對今日特價；已經用舊路徑通知過嘅關注貨唔重複通知。
+        if !Task.isCancelled {
+            await notifyWatchSpecials(watches: updatedWatches, alreadyAlertedWatchKeys: alertedWatchKeys)
+        }
+    }
+
+    /// v70：將關注貨（notifyOnPromo）同今日特價配對，新配對先出通知。
+    /// 去重簽名存本地（14 日清理）；冇通知權限就唔標記已通知，
+    /// 等用戶開返權限之後仲可以收到。
+    static func notifyWatchSpecials(watches: [PriceWatch], alreadyAlertedWatchKeys: Set<String>) async {
+        let specials = await SupermarketPriceService.shared.loadTodaySpecials()
+        let matches = WatchSpecialsMatcher.matchAll(watches: watches, specials: specials)
+            .filter { !alreadyAlertedWatchKeys.contains($0.watch.id ?? $0.watch.searchKeyword) }
+        guard !matches.isEmpty else { return }
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        guard settings.authorizationStatus == .authorized
+                || settings.authorizationStatus == .provisional else { return }
+        var signatures = WatchSpecialsNotificationStore.loadSignatures()
+        var changed = false
+        for (index, match) in matches.enumerated() {
+            if Task.isCancelled { break }
+            guard signatures[match.signature] == nil else { continue }
+            let special = match.special
+            let chainName = special.chain == .parknshop ? "百佳" : "惠康"
+            let priceText = special.price.map { String(format: "$%.2f", $0) } ?? ""
+            let body = [special.displayName, chainName, priceText, special.offerText]
+                .filter { !$0.isEmpty }
+                .joined(separator: " ")
+            await postNotification(
+                title: "你關注嘅貨品今日有特價！",
+                body: body,
+                identifier: "watch-special-\(index)-\(special.chain.rawValue)-\(special.itemCode)"
+            )
+            signatures[match.signature] = Date().timeIntervalSince1970
+            changed = true
+        }
+        if changed {
+            WatchSpecialsNotificationStore.saveSignatures(signatures)
+        }
     }
 
     // MARK: - Alert evaluation (shared by foreground refresh and background check)

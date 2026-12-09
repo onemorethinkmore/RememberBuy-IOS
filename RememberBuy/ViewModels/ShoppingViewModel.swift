@@ -1994,10 +1994,16 @@ final class ShoppingViewModel {
         encodeStore(storeTags, fileURL: storeTagsFileURL, defaultsKey: storeTagsDefaultsKey)
     }
 
-    /// 店舖代表色（搵唔到就用灰色）
+    /// 店舖代表色（v70：用 displayColorHex，舊預設色顯示時自動轉百佳藍／惠康紅；
+    /// 搵唔到標籤時百佳／惠康用品牌色，其他用灰色）
     func storeColorHex(for name: String?) -> String {
         guard let name, !name.isEmpty else { return "#868E96" }
-        return storeTags.first { $0.name == name }?.colorHex ?? "#868E96"
+        if let tag = storeTags.first(where: { $0.name == name }) {
+            return tag.displayColorHex
+        }
+        if name == "百佳" { return "#005EB8" }
+        if name == "惠康" { return "#E31837" }
+        return "#868E96"
     }
 
     func addStoreTag(name: String, colorHex: String) {
@@ -2161,12 +2167,12 @@ final class ShoppingViewModel {
     }
 
     /// 將收據行加入而家嘅清單：同名行先合併（數量相加，價錢用第一個有價錢嘅）；
-    /// 清單上已有嘅未購同名物品唔會重複——有價錢就更新價錢，冇價錢就唔郁。
+    /// 清單上已有嘅未購同名商品唔會重複——有價錢就更新價錢，冇價錢就唔郁。
     /// 回傳 (added, updated, error)：冇清單時 error 有值，其餘情況 nil。
     @discardableResult
     func addReceiptItemsToCurrentList(lines: [ReceiptLineItem], storeName: String) -> (added: Int, updated: Int, error: String?) {
         guard let listId = activeList?.id else {
-            return (0, 0, "請先建立至少一個清單，才能新增物品項目")
+            return (0, 0, "請先建立至少一個清單，才能新增商品項目")
         }
         let merged = Dictionary(
             grouping: lines.filter { !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty },

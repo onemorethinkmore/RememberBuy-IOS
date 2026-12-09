@@ -8,6 +8,8 @@ import SwiftUI
 /// 撳綠色 + 加入目前清單（附特價、優惠備註同店舖標籤），加完變 ✓。
 struct TodaySpecialsDialog: View {
     @Environment(LocalizationManager.self) private var l10n
+    /// v70 價格追蹤（關注貨品置頂／高亮用，只計 notifyOnPromo）
+    var watches: [PriceWatch] = []
     /// 加入清單：(特價列, app 分類)；回傳 false = 未有清單（父層會提示建立）
     let onAdd: (TodaySpecial, String) -> Bool
     let onDismiss: () -> Void
@@ -18,6 +20,8 @@ struct TodaySpecialsDialog: View {
     @State private var selectedChain: TodaySpecial.Chain? = nil
     @State private var selectedCategory: String? = nil
     @State private var addedIds: Set<String> = []
+    /// v70 全部特價入面配對到關注貨嘅 id（載入後計一次，唔好每行重算）
+    @State private var allWatchedIds: Set<String> = []
 
     private var parknshopCount: Int { specials.filter { $0.chain == .parknshop }.count }
     private var wellcomeCount: Int { specials.filter { $0.chain == .wellcome }.count }
@@ -30,7 +34,19 @@ struct TodaySpecialsDialog: View {
         return counts.sorted { $0.value > $1.value }.map(\.key)
     }
 
+    /// v70 篩選後有幾多件關注中特價（橫幅數字）
+    private var watchedFilteredCount: Int {
+        baseFiltered.filter { allWatchedIds.contains($0.id) }.count
+    }
+
     private var filtered: [TodaySpecial] {
+        let base = baseFiltered
+        guard !allWatchedIds.isEmpty else { return base }
+        // 關注中置頂，其餘保持原有次序（stable）
+        return base.filter { allWatchedIds.contains($0.id) } + base.filter { !allWatchedIds.contains($0.id) }
+    }
+
+    private var baseFiltered: [TodaySpecial] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return specials.filter { special in
             if let selectedChain, special.chain != selectedChain { return false }
@@ -89,6 +105,26 @@ struct TodaySpecialsDialog: View {
                     Spacer()
                 }
 
+                // v70 關注貨品今日有特價橫幅（冇配對就唔顯示）
+                if watchedFilteredCount > 0 {
+                    HStack(spacing: 8) {
+                        Image(systemName: "bell.fill")
+                            .font(.system(size: 15, weight: .bold))
+                        Text(l10n.text(
+                            "你關注嘅 \(watchedFilteredCount) 件今日有特價，已置頂",
+                            "\(watchedFilteredCount) watched item(s) on special today, pinned to top"
+                        ))
+                        .font(.system(size: 15, weight: .bold))
+                        .lineLimit(2)
+                        Spacer()
+                    }
+                    .foregroundStyle(Color(hex: "#92400E"))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(Color(hex: "#FEF3C7"), in: RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(RBColor.amberSolid, lineWidth: 1))
+                }
+
                 if !categories.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
@@ -125,6 +161,7 @@ struct TodaySpecialsDialog: View {
         }
         .task {
             specials = await SupermarketPriceService.shared.loadTodaySpecials()
+            allWatchedIds = Set(WatchSpecialsMatcher.matchAll(watches: watches, specials: specials).map(\.special.id))
             isLoading = false
         }
     }
@@ -169,18 +206,32 @@ struct TodaySpecialsDialog: View {
         let isParknshop = special.chain == .parknshop
         let chainColor = isParknshop ? RBColor.parknshopBlue : RBColor.wellcomeRed
         let alreadyAdded = addedIds.contains(special.id)
+        let isWatched = allWatchedIds.contains(special.id)
         return HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Text(isParknshop
-                        ? l10n.text("百佳", "PARKnSHOP")
-                        : l10n.text("惠康", "Wellcome"))
-                        .font(.system(size: 12, weight: .bold))
+                    // v70 店舖價格牌徽章（左尖右直，字體大細所有店舖一樣）
+                    StoreTagBadge(
+                        name: isParknshop
+                            ? l10n.text("百佳", "PARKnSHOP")
+                            : l10n.text("惠康", "Wellcome"),
+                        color: chainColor,
+                        height: 24,
+                        fontSize: 12
+                    )
+                    if isWatched {
+                        HStack(spacing: 3) {
+                            Image(systemName: "bell.fill")
+                                .font(.system(size: 10, weight: .bold))
+                            Text(l10n.text("關注中", "Watching"))
+                                .font(.system(size: 12, weight: .bold))
+                                .lineLimit(1)
+                        }
                         .foregroundStyle(.white)
-                        .lineLimit(1)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 2)
-                        .background(chainColor, in: Capsule())
+                        .background(RBColor.amberSolid, in: Capsule())
+                    }
                     if !special.category.isEmpty {
                         Text(special.category)
                             .font(.system(size: 12))
@@ -225,10 +276,13 @@ struct TodaySpecialsDialog: View {
             .accessibilityLabel(l10n.text("加入清單", "Add to List"))
         }
         .padding(12)
-        .background(RBColor.darkCardElevated.opacity(0.5), in: RoundedRectangle(cornerRadius: 14))
+        .background(
+            isWatched ? Color(hex: "#FFFBEB") : RBColor.darkCardElevated.opacity(0.5),
+            in: RoundedRectangle(cornerRadius: 14)
+        )
         .overlay(
             RoundedRectangle(cornerRadius: 14)
-                .stroke(RBColor.darkWarmBorder, lineWidth: 1)
+                .stroke(isWatched ? RBColor.amberSolid : RBColor.darkWarmBorder, lineWidth: isWatched ? 1.5 : 1)
         )
     }
 

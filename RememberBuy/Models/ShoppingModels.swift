@@ -37,9 +37,19 @@ struct StoreTag: Identifiable, Codable, Hashable {
     var name: String
     var colorHex: String
 
+    /// v70 顯示色（Android v54.24）：百佳藍／惠康紅。
+    /// 舊版存低嘅預設色（百佳紅 #E31837／惠康橙 #FF7A00）顯示時自動轉新色，
+    /// 唔改寫儲存資料；用戶自己揀過嘅其他顏色照舊尊重。
+    var displayColorHex: String {
+        let hex = colorHex.uppercased()
+        if name == "百佳", hex == "#E31837" { return "#005EB8" }
+        if name == "惠康", hex == "#FF7A00" { return "#E31837" }
+        return colorHex
+    }
+
     static let defaults: [StoreTag] = [
-        StoreTag(name: "百佳", colorHex: "#E31837"),
-        StoreTag(name: "惠康", colorHex: "#FF7A00"),
+        StoreTag(name: "百佳", colorHex: "#005EB8"),
+        StoreTag(name: "惠康", colorHex: "#E31837"),
         StoreTag(name: "優品360", colorHex: "#00A651"),
         StoreTag(name: "759阿信屋", colorHex: "#005BAC"),
         StoreTag(name: "大生", colorHex: "#8B5CF6"),
@@ -48,7 +58,7 @@ struct StoreTag: Identifiable, Codable, Hashable {
     ]
 
     /// 管理頁可揀嘅代表色
-    static let colorChoices = ["#E31837", "#FF7A00", "#F5A623", "#00A651", "#12B5BC", "#005BAC", "#1F8FEB", "#8B5CF6", "#E84C8E", "#868E96"]
+    static let colorChoices = ["#005EB8", "#E31837", "#FF7A00", "#F5A623", "#00A651", "#12B5BC", "#005BAC", "#1F8FEB", "#8B5CF6", "#E84C8E", "#868E96"]
 }
 
 struct StorageItem: Identifiable, Codable, Hashable {

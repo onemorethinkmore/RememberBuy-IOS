@@ -445,17 +445,6 @@ struct ReceiptScanResultSheet: View {
                 }
 
                 HStack(spacing: 10) {
-                    Button {
-                        onDismiss()
-                    } label: {
-                        Text(l10n.text("取消", "Cancel"))
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(RBColor.warmIvoryText)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .background(RBColor.darkCardElevated, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
 
                     Button {
                         addAllToList()
@@ -466,6 +455,17 @@ struct ReceiptScanResultSheet: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 12)
                             .background(RBColor.coralCTA, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    Button {
+                        onDismiss()
+                    } label: {
+                        Text(l10n.text("關閉", "Close"))
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(RBColor.warmIvoryText)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(RBColor.darkCardElevated, in: Capsule())
                     }
                     .buttonStyle(.plain)
                 }
@@ -567,7 +567,7 @@ struct ReceiptScanResultSheet: View {
 
     private func addAllToList() {
         guard !vm.lists.isEmpty else {
-            statusMessage = l10n.text("請先建立至少一個清單，才能新增物品項目", "Please create at least one list first")
+            statusMessage = l10n.text("請先建立至少一個清單，才能新增商品項目", "Please create at least one list first")
             return
         }
         let result = vm.addReceiptItemsToCurrentList(
@@ -773,7 +773,7 @@ struct ReceiptHistoryDialog: View {
                 vm.deleteReceiptRecord(receipt)
                 pendingDelete = nil
             }
-            Button(l10n.text("取消", "Cancel"), role: .cancel) {
+            Button(l10n.text("關閉", "Close"), role: .cancel) {
                 pendingDelete = nil
             }
         } message: { receipt in
