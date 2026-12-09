@@ -1,0 +1,718 @@
+import SwiftUI
+import PhotosUI
+import UIKit
+
+/// v75 會員卡錢包（由 Android v54.32 移植）：卡列表、加入／編輯
+/// （手動輸入或掃描卡上條碼）、撳卡全屏顯示條碼俾收銀掃
+/// （顯示期間螢幕最光）。卡資料只存手機本地，唔同步。
+/// iOS 版條碼生成：Code 128／QR 用 CoreImage（真 QR，Android 版
+/// 畫唔到），EAN-13 自己畫模組。
+struct LoyaltyWalletDialog: View {
+    @Environment(LocalizationManager.self) private var l10n
+    let onDismiss: () -> Void
+
+    static let walletPurple = Color(hex: "#8B5CF6")
+
+    @State private var cards: [LoyaltyCard] = LoyaltyCardStore.load()
+    @State private var editing: LoyaltyCard? = nil
+    @State private var isNewCard = false
+    @State private var showing: LoyaltyCard? = nil
+    @State private var deleting: LoyaltyCard? = nil
+    @State private var showScanner = false
+
+    var body: some View {
+        StandardNavDialog(
+            title: l10n.text("會員卡錢包", "Membership Card Wallet"),
+            systemImage: "creditcard.fill",
+            accentColor: Self.walletPurple,
+            onDismiss: onDismiss
+        ) {
+            VStack(alignment: .leading, spacing: 12) {
+                if let editCard = editing {
+                    LoyaltyCardEditSection(
+                        card: editCard,
+                        isNew: isNewCard,
+                        onScan: { showScanner = true },
+                        onChange: { editing = $0 },
+                        onSave: { saved in
+                            if cards.contains(where: { $0.id == saved.id }) {
+                                persist(cards.map { $0.id == saved.id ? saved : $0 })
+                            } else {
+                                persist(cards + [saved])
+                            }
+                            editing = nil
+                        },
+                        onDelete: isNewCard ? nil : { deleting = editCard },
+                        onBack: { editing = nil }
+                    )
+                } else {
+                    listSection
+                }
+            }
+        }
+        .fullScreenCover(item: $showing) { card in
+            LoyaltyCardShowView(card: card) { showing = nil }
+        }
+        .fullScreenCover(isPresented: $showScanner) {
+            LoyaltyCardScannerView { value, format in
+                showScanner = false
+                var card = editing ?? LoyaltyCard()
+                card.barcodeValue = value
+                card.format = format.rawValue
+                editing = card
+            } onDismiss: {
+                showScanner = false
+            }
+        }
+        .alert(
+            l10n.text("刪除", "Delete"),
+            isPresented: Binding(
+                get: { deleting != nil },
+                set: { if !$0 { deleting = nil } }
+            )
+        ) {
+            // 關閉最右（同全 app 慣例一致）
+            Button(l10n.text("刪除", "Delete"), role: .destructive) {
+                if let card = deleting {
+                    persist(cards.filter { $0.id != card.id })
+                    if editing?.id == card.id { editing = nil }
+                    if showing?.id == card.id { showing = nil }
+                }
+                deleting = nil
+            }
+            Button(l10n.text("關閉", "Close"), role: .cancel) { deleting = nil }
+        } message: {
+            Text(l10n.text(
+                "確定由錢包刪除「\(deleting?.name ?? "")」？",
+                "Delete \"\(deleting?.name ?? "")\" from your wallet?"
+            ))
+        }
+    }
+
+    private func persist(_ updated: [LoyaltyCard]) {
+        cards = updated
+        LoyaltyCardStore.save(updated)
+    }
+
+    private var listSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(l10n.text(
+                "將會員卡存喺度，撳卡就會全屏顯示條碼俾收銀掃。卡資料只存喺呢部手機。",
+                "Store your membership cards here. Tap a card to show its barcode full-screen for the cashier to scan. Cards are stored only on this phone."
+            ))
+            .font(.system(size: 14))
+            .foregroundStyle(RBColor.warmSandSubtext)
+
+            if cards.isEmpty {
+                Text(l10n.text("未有會員卡，喺下面加入第一張啦。", "No cards yet. Add your first membership card below."))
+                    .font(.system(size: 15))
+                    .foregroundStyle(RBColor.warmSandSubtext)
+                    .padding(.vertical, 10)
+            } else {
+                ForEach(cards) { card in
+                    cardRow(card)
+                }
+            }
+
+            Button {
+                isNewCard = true
+                editing = LoyaltyCard()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 16, weight: .bold))
+                    Text(l10n.text("加入會員卡", "Add Card"))
+                        .font(.system(size: 16, weight: .bold))
+                }
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .background(Self.walletPurple, in: Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func cardRow(_ card: LoyaltyCard) -> some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(card.name)
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Text(card.barcodeValue)
+                    .font(.system(size: 13, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.85))
+                    .lineLimit(1)
+            }
+            Spacer()
+            Button {
+                isNewCard = false
+                editing = card
+            } label: {
+                Image(systemName: "pencil")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 36, height: 36)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(l10n.text("編輯會員卡", "Edit Card"))
+            Button {
+                deleting = card
+            } label: {
+                Image(systemName: "trash")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 36, height: 36)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(l10n.text("刪除", "Delete"))
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .background(card.color, in: RoundedRectangle(cornerRadius: 16))
+        .contentShape(RoundedRectangle(cornerRadius: 16))
+        .onTapGesture { showing = card }
+    }
+}
+
+// MARK: - 加入／編輯
+
+private struct CardPreset {
+    let nameZh: String
+    let nameEn: String
+    let colorHex: String
+}
+
+private let cardPresets: [CardPreset] = [
+    CardPreset(nameZh: "易賞錢", nameEn: "MoneyBack", colorHex: "#005EB8"),
+    CardPreset(nameZh: "屈臣氏", nameEn: "Watsons", colorHex: "#00B2A9"),
+    CardPreset(nameZh: "萬寧", nameEn: "Mannings", colorHex: "#E31837"),
+    CardPreset(nameZh: "百佳", nameEn: "PARKnSHOP", colorHex: "#005EB8"),
+    CardPreset(nameZh: "惠康", nameEn: "Wellcome", colorHex: "#E31837"),
+    CardPreset(nameZh: "759阿信屋", nameEn: "759 Store", colorHex: "#005BAC"),
+    CardPreset(nameZh: "優品360", nameEn: "Best Mart 360", colorHex: "#00A651"),
+    CardPreset(nameZh: "真好城", nameEn: "JHC", colorHex: "#1F8FEB"),
+    CardPreset(nameZh: "大生", nameEn: "DS Groceries", colorHex: "#8B5CF6"),
+    CardPreset(nameZh: "佳宝", nameEn: "Kai Bo", colorHex: "#E84C8E")
+]
+
+private let cardColors = [
+    "#8B5CF6", "#005EB8", "#E31837", "#00B2A9", "#00A651",
+    "#F08A17", "#E84C8E", "#1F8FEB", "#12B5BC", "#4B5563"
+]
+
+private struct LoyaltyCardEditSection: View {
+    @Environment(LocalizationManager.self) private var l10n
+    let card: LoyaltyCard
+    let isNew: Bool
+    let onScan: () -> Void
+    let onChange: (LoyaltyCard) -> Void
+    let onSave: (LoyaltyCard) -> Void
+    let onDelete: (() -> Void)?
+    let onBack: () -> Void
+
+    @State private var errorText: String? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(isNew
+                ? l10n.text("加入會員卡", "Add Card")
+                : l10n.text("編輯會員卡", "Edit Card"))
+                .font(.system(size: 17, weight: .bold))
+                .foregroundStyle(RBColor.warmIvoryText)
+
+            // 常用卡預設（撳一下填名同色）
+            FlowLayout(spacing: 8) {
+                ForEach(cardPresets, id: \.nameZh) { preset in
+                    let label = l10n.language == .en ? preset.nameEn : preset.nameZh
+                    Button {
+                        var updated = card
+                        updated.name = label
+                        updated.colorHex = preset.colorHex
+                        onChange(updated)
+                    } label: {
+                        Text(label)
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
+                            .background(Color(hex: preset.colorHex), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            TextField(
+                l10n.text("卡名（例如：易賞錢）", "Card name (e.g. MoneyBack)"),
+                text: Binding(
+                    get: { card.name },
+                    set: { var updated = card; updated.name = $0; onChange(updated) }
+                )
+            )
+            .font(.system(size: 16))
+            .foregroundStyle(RBColor.warmIvoryText)
+            .autocorrectionDisabled()
+            .padding(.horizontal, 14)
+            .frame(minHeight: 48)
+            .background(RBColor.darkCardElevated.opacity(0.6), in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(RBColor.darkWarmBorder, lineWidth: 1))
+
+            HStack(spacing: 8) {
+                TextField(
+                    l10n.text("卡號／條碼內容", "Card number / barcode value"),
+                    text: Binding(
+                        get: { card.barcodeValue },
+                        set: { input in
+                            var updated = card
+                            updated.barcodeValue = input
+                            if updated.barcodeFormat != .qr {
+                                updated.format = LoyaltyBarcode.detectFormat(input).rawValue
+                            }
+                            onChange(updated)
+                        }
+                    )
+                )
+                .font(.system(size: 16, design: .monospaced))
+                .foregroundStyle(RBColor.warmIvoryText)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 48)
+                .background(RBColor.darkCardElevated.opacity(0.6), in: RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(RBColor.darkWarmBorder, lineWidth: 1))
+
+                Button(action: onScan) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "barcode.viewfinder")
+                            .font(.system(size: 16, weight: .bold))
+                        Text(l10n.text("掃描卡上條碼", "Scan card barcode"))
+                            .font(.system(size: 14, weight: .bold))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 48)
+                    .background(RBColor.oceanBlueSolid, in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+
+            // 格式選擇
+            Text(l10n.text("條碼格式", "Barcode format"))
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(RBColor.warmSandSubtext)
+            HStack(spacing: 8) {
+                ForEach(LoyaltyBarcodeFormat.allCases, id: \.self) { format in
+                    let selected = card.barcodeFormat == format
+                    Button {
+                        var updated = card
+                        updated.format = format.rawValue
+                        onChange(updated)
+                    } label: {
+                        Text(format.label)
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(selected ? .white : RBColor.warmIvoryText)
+                            .lineLimit(1)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                            .background(
+                                selected ? LoyaltyWalletDialog.walletPurple : RBColor.darkCardElevated,
+                                in: Capsule()
+                            )
+                            .overlay(
+                                Capsule().stroke(
+                                    selected ? LoyaltyWalletDialog.walletPurple : RBColor.darkWarmBorder,
+                                    lineWidth: 1
+                                )
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            // 顏色選擇
+            Text(l10n.text("卡顏色", "Card colour"))
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(RBColor.warmSandSubtext)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(cardColors, id: \.self) { hex in
+                        let selected = card.colorHex.caseInsensitiveCompare(hex) == .orderedSame
+                        Button {
+                            var updated = card
+                            updated.colorHex = hex
+                            onChange(updated)
+                        } label: {
+                            ZStack {
+                                Circle()
+                                    .fill(Color(hex: hex))
+                                    .frame(width: 38, height: 38)
+                                if selected {
+                                    Circle()
+                                        .stroke(RBColor.warmIvoryText, lineWidth: 3)
+                                        .frame(width: 38, height: 38)
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 16, weight: .bold))
+                                        .foregroundStyle(.white)
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+
+            // 預覽
+            LoyaltyBarcodeView(card: card, height: 90)
+
+            if let errorText {
+                Text(errorText)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color(hex: "#E31837"))
+            }
+
+            // 按鈕行：刪除（左）… 儲存、關閉（最右）
+            HStack(spacing: 10) {
+                if let onDelete {
+                    Button(action: onDelete) {
+                        Text(l10n.text("刪除", "Delete"))
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 20)
+                            .frame(minHeight: 46)
+                            .background(Color(hex: "#E31837"), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+                Spacer()
+                Button {
+                    save()
+                } label: {
+                    Text(l10n.text("儲存", "Save"))
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 28)
+                        .frame(minHeight: 46)
+                        .background(LoyaltyWalletDialog.walletPurple, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                Button(action: onBack) {
+                    Text(l10n.text("關閉", "Close"))
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(RBColor.onCloseCancelButton)
+                        .padding(.horizontal, 28)
+                        .frame(minHeight: 46)
+                        .background(RBColor.closeCancelButtonBg, in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func save() {
+        let name = card.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let value = card.barcodeValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if name.isEmpty {
+            errorText = l10n.text("請輸入卡名", "Please enter a card name")
+        } else if value.isEmpty {
+            errorText = l10n.text("請輸入卡號", "Please enter the card number")
+        } else if !LoyaltyBarcode.isEncodable(value, format: card.barcodeFormat) {
+            errorText = l10n.text(
+                "卡號唔符合所選格式（EAN-13 要 12–13 位數字；Code 128 要英文字母／數字／符號）",
+                "This number doesn't fit the selected format (EAN-13 needs 12–13 digits; Code 128 needs letters/digits/symbols)"
+            )
+        } else {
+            errorText = nil
+            var saved = card
+            saved.name = name
+            saved.barcodeValue = value
+            onSave(saved)
+        }
+    }
+}
+
+// MARK: - 全屏顯示
+
+private struct LoyaltyCardShowView: View {
+    @Environment(LocalizationManager.self) private var l10n
+    let card: LoyaltyCard
+    let onDismiss: () -> Void
+
+    @State private var originalBrightness: CGFloat? = nil
+
+    var body: some View {
+        ZStack {
+            Color.white.ignoresSafeArea()
+
+            VStack(spacing: 18) {
+                HStack {
+                    Text(card.name)
+                        .font(.system(size: 22, weight: .bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    Spacer()
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 16)
+                .background(card.color, in: RoundedRectangle(cornerRadius: 16))
+
+                Spacer()
+
+                LoyaltyBarcodeView(card: card, height: card.barcodeFormat == .qr ? 280 : 200)
+
+                Text(LoyaltyBarcode.displayNumber(for: card))
+                    .font(.system(size: 24, weight: .bold, design: .monospaced))
+                    .foregroundStyle(.black)
+                    .multilineTextAlignment(.center)
+
+                Text(l10n.text("俾收銀掃呢個條碼", "Show this to the cashier to scan"))
+                    .font(.system(size: 14))
+                    .foregroundStyle(.gray)
+
+                Spacer()
+
+                HStack {
+                    Spacer()
+                    Button(action: onDismiss) {
+                        Text(l10n.text("關閉", "Close"))
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(RBColor.onCloseCancelButton)
+                            .padding(.horizontal, 28)
+                            .frame(minHeight: 46)
+                            .background(RBColor.closeCancelButtonBg, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(20)
+        }
+        .onAppear {
+            // 顯示條碼期間螢幕最光，離開還原
+            originalBrightness = UIScreen.main.brightness
+            UIScreen.main.brightness = 1.0
+        }
+        .onDisappear {
+            if let originalBrightness {
+                UIScreen.main.brightness = originalBrightness
+            }
+        }
+    }
+}
+
+// MARK: - 條碼圖
+
+/// 白底黑條條碼圖（左右靜區）；唔合格式唔畫。
+private struct LoyaltyBarcodeView: View {
+    let card: LoyaltyCard
+    let height: CGFloat
+
+    var body: some View {
+        Group {
+            switch card.barcodeFormat {
+            case .qr:
+                if let image = LoyaltyBarcode.qrImage(card.barcodeValue) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .interpolation(.none)
+                        .scaledToFit()
+                        .frame(height: height)
+                        .padding(14)
+                        .background(Color.white, in: RoundedRectangle(cornerRadius: 12))
+                }
+            case .code128:
+                if let image = LoyaltyBarcode.code128Image(card.barcodeValue) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .interpolation(.none)
+                        .scaledToFit()
+                        .frame(maxWidth: .infinity)
+                        .frame(height: height)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 12)
+                        .background(Color.white, in: RoundedRectangle(cornerRadius: 12))
+                }
+            case .ean13:
+                if let modules = LoyaltyBarcode.ean13Modules(card.barcodeValue) {
+                    Canvas { context, size in
+                        let quiet = 10
+                        let totalModules = modules.count + quiet * 2
+                        let moduleWidth = size.width / CGFloat(totalModules)
+                        var runStart = -1
+                        for i in modules.indices {
+                            if modules[i] && runStart < 0 { runStart = i }
+                            if (!modules[i] || i == modules.count - 1) && runStart >= 0 {
+                                let runEnd = (modules[i] && i == modules.count - 1) ? i + 1 : i
+                                context.fill(
+                                    Path(CGRect(
+                                        x: CGFloat(quiet + runStart) * moduleWidth,
+                                        y: 0,
+                                        width: CGFloat(runEnd - runStart) * moduleWidth,
+                                        height: size.height
+                                    )),
+                                    with: .color(.black)
+                                )
+                                runStart = -1
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: height)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: 12))
+                }
+            }
+        }
+    }
+}
+
+// MARK: - 原始掃描（相機／相簿／手動，唔做商品查詢）
+
+private struct LoyaltyCardScannerView: View {
+    @Environment(LocalizationManager.self) private var l10n
+    let onScanned: (String, LoyaltyBarcodeFormat) -> Void
+    let onDismiss: () -> Void
+
+    @State private var manualValue = ""
+    @State private var cameraErrorMessage: String? = nil
+    @State private var statusNote: String? = nil
+    @State private var selectedPhotoItem: PhotosPickerItem? = nil
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+
+            VStack(spacing: 14) {
+                HStack(spacing: 10) {
+                    Image(systemName: "barcode.viewfinder")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 38, height: 38)
+                        .background(RBColor.oceanBlueSolid, in: Circle())
+                    Text(l10n.text("掃描卡上條碼", "Scan card barcode"))
+                        .font(.system(size: 19, weight: .bold))
+                        .foregroundStyle(.white)
+                    Spacer()
+                }
+
+                ZStack {
+                    #if targetEnvironment(simulator)
+                    Color(hex: 0x1E242B)
+                    #else
+                    BarcodeScannerPreview(
+                        torchEnabled: false,
+                        onCameraError: { cameraErrorMessage = $0 },
+                        onDetected: { _ in },
+                        onDetectedWithType: { value, type in
+                            onScanned(value, LoyaltyBarcode.format(fromScanType: type))
+                        }
+                    )
+                    #endif
+
+                    if let cameraErrorMessage {
+                        Text(cameraErrorMessage)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .multilineTextAlignment(.center)
+                            .padding(12)
+                            .background(Color.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 12))
+                            .padding(16)
+                    } else {
+                        RoundedRectangle(cornerRadius: 12)
+                            .strokeBorder(Color(hex: 0x1BCBF2), lineWidth: 2)
+                            .frame(width: 230, height: 130)
+                    }
+                }
+                .frame(maxWidth: .infinity, minHeight: 240)
+                .clipShape(RoundedRectangle(cornerRadius: 18))
+
+                Text(l10n.text(
+                    "請將會員卡條碼／QR 對準掃描框，或用相簿／手動輸入",
+                    "Align the card barcode / QR in the frame, or use album / manual entry"
+                ))
+                .font(.system(size: 14))
+                .foregroundStyle(.white.opacity(0.85))
+                .multilineTextAlignment(.center)
+
+                PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                    Label(
+                        l10n.text("相簿圖片掃條碼", "Scan Barcode from Album"),
+                        systemImage: "photo.badge.plus"
+                    )
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 46)
+                    .background(RBColor.oceanBlueSolid, in: RoundedRectangle(cornerRadius: 14))
+                }
+
+                HStack(spacing: 8) {
+                    TextField(
+                        l10n.text("卡號／條碼內容", "Card number / barcode value"),
+                        text: $manualValue
+                    )
+                    .font(.system(size: 16, design: .monospaced))
+                    .foregroundStyle(.black)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 46)
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: 12))
+
+                    Button(l10n.text("使用", "Use")) {
+                        let value = manualValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !value.isEmpty {
+                            onScanned(value, LoyaltyBarcode.detectFormat(value))
+                        }
+                    }
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 18)
+                    .frame(minHeight: 46)
+                    .background(RBColor.oceanBlueSolid, in: RoundedRectangle(cornerRadius: 12))
+                }
+
+                if let statusNote {
+                    Text(statusNote)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Color(hex: "#F5B74D"))
+                        .multilineTextAlignment(.center)
+                }
+
+                Spacer()
+
+                HStack {
+                    Spacer()
+                    Button(action: onDismiss) {
+                        Text(l10n.text("關閉", "Close"))
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(RBColor.onCloseCancelButton)
+                            .padding(.horizontal, 28)
+                            .frame(minHeight: 46)
+                            .background(RBColor.closeCancelButtonBg, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(20)
+        }
+        .onChange(of: selectedPhotoItem) { _, item in
+            guard let item else { return }
+            selectedPhotoItem = nil
+            Task { @MainActor in
+                if let data = try? await item.loadTransferable(type: Data.self),
+                   let uiImage = UIImage(data: data),
+                   let detected = await BarcodeAndAIService.detectBarcodeWithSymbology(in: uiImage) {
+                    onScanned(detected.value, LoyaltyBarcode.format(fromSymbology: detected.symbology))
+                } else {
+                    statusNote = l10n.text(
+                        "未在圖片中偵測到清晰條碼，請手動輸入卡號。",
+                        "No barcode detected in image. Enter the card number manually."
+                    )
+                }
+            }
+        }
+        .ignoresSafeArea(.keyboard)
+    }
+}

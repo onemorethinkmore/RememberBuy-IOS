@@ -352,13 +352,23 @@ enum BarcodeAndAIService {
 
     // MARK: - Native Vision Barcode Detection from Album Photo
     static func detectBarcode(in image: UIImage) async -> String? {
+        await detectBarcodeWithSymbology(in: image)?.value
+    }
+
+    /// v75 會員卡錢包原始掃描：連條碼類型一齊回傳（QR／EAN-13／
+    /// Code 128 分得開），唔做商品查詢。
+    static func detectBarcodeWithSymbology(in image: UIImage) async -> (value: String, symbology: VNBarcodeSymbology)? {
         let normalized = normalizeImage(image)
         guard let cgImage = normalized.cgImage else { return nil }
         return await withCheckedContinuation { continuation in
             let request = VNDetectBarcodesRequest { req, _ in
                 let results = req.results as? [VNBarcodeObservation]
-                let firstPayload = results?.first(where: { ($0.payloadStringValue ?? "").isEmpty == false })?.payloadStringValue
-                continuation.resume(returning: firstPayload)
+                let first = results?.first(where: { ($0.payloadStringValue ?? "").isEmpty == false })
+                if let first, let payload = first.payloadStringValue {
+                    continuation.resume(returning: (value: payload, symbology: first.symbology))
+                } else {
+                    continuation.resume(returning: nil)
+                }
             }
             request.symbologies = [.ean13, .ean8, .upce, .code128, .code39, .itf14, .qr, .dataMatrix]
             let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
@@ -831,10 +841,13 @@ struct BarcodeScannerPreview: UIViewControllerRepresentable {
     var resetToken: Int = 0
     var onCameraError: ((String) -> Void)? = nil
     let onDetected: (String) -> Void
+    /// v75 會員卡錢包原始掃描：連條碼類型一齊回傳（唔做商品查詢）。
+    var onDetectedWithType: ((String, AVMetadataObject.ObjectType) -> Void)? = nil
 
     func makeUIViewController(context: Context) -> ScannerVC {
         let vc = ScannerVC()
         vc.onDetected = onDetected
+        vc.onDetectedWithType = onDetectedWithType
         vc.onCameraError = onCameraError
         vc.lastResetToken = resetToken
         vc.setTorch(enabled: torchEnabled)
@@ -851,6 +864,7 @@ struct BarcodeScannerPreview: UIViewControllerRepresentable {
 
     final class ScannerVC: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
         var onDetected: ((String) -> Void)?
+        var onDetectedWithType: ((String, AVMetadataObject.ObjectType) -> Void)?
         var onCameraError: ((String) -> Void)?
         var lastResetToken: Int = 0
         private let session = AVCaptureSession()
@@ -989,6 +1003,7 @@ struct BarcodeScannerPreview: UIViewControllerRepresentable {
                 }
             }
             onDetected?(code)
+            onDetectedWithType?(code, obj.type)
         }
     }
 }

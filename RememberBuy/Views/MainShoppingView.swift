@@ -7,6 +7,7 @@ enum ActiveNavDialog: Identifiable {
     case presets, managePresets, barcode, aiScan, voice, search, backup, about, newList
     case editList, deleteList, customCategories, shareText, storeBrowse, cheapestNearby
     case receiptScan, receiptHistory, appearance, expenseStats, keywordSubscriptions
+    case loyaltyWallet
 
     var id: Self { self }
 }
@@ -430,6 +431,8 @@ struct MainShoppingView: View {
             // v74 開支統計（紅色圖表）+ 關鍵字訂閱（藍色鈴），同 Android v54.29/v54.31 一致
             (.expenseStats, "chart.bar.fill", RBColor.wellcomeRed),
             (.keywordSubscriptions, "bell.fill", RBColor.oceanBlueSolid),
+            // v75 會員卡錢包（紫色卡 icon，喺訂閱鈴之後），同 Android v54.32 一致
+            (.loyaltyWallet, "creditcard.fill", Color(hex: "#8B5CF6")),
             (.storage, "shippingbox.fill", Color(hex: "#12B5BC")),
             (.priceCompare, "storefront.fill", RBColor.oceanBlueSolid),
             (.storeMap, "mappin.circle.fill", RBColor.emeraldSolid),
@@ -510,6 +513,7 @@ struct MainShoppingView: View {
             (l10n.text("收據記錄", "Receipt History"), "doc.text.fill", RBColor.plumSolid, nil, { activeDialog = .receiptHistory }),
             (l10n.text("每月開支統計", "Monthly Spending"), "chart.bar.fill", RBColor.wellcomeRed, nil, { activeDialog = .expenseStats }),
             (l10n.text("關鍵字特價訂閱", "Keyword Deal Alerts"), "bell.fill", RBColor.oceanBlueSolid, nil, { activeDialog = .keywordSubscriptions }),
+            (l10n.text("會員卡錢包", "Membership Card Wallet"), "creditcard.fill", Color(hex: "#8B5CF6"), nil, { activeDialog = .loyaltyWallet }),
             (l10n.text("掃描商品條碼", "Scan Product Barcode"), "barcode.viewfinder", RBColor.oceanBlueSolid, nil, { activeDialog = .barcode }),
             (l10n.text("商品價格追蹤（百佳・惠康特價）", "Price Watch (Deals & Drops)"), "bell.fill", RBColor.stampApricot, vm.priceWatches.count, { activeDialog = .priceMonitor }),
             (l10n.text("資料備份與還原（手機本機 / 雲端）", "Backup & Restore"), "cloud.fill", RBColor.emeraldSolid, nil, { activeDialog = .backup }),
@@ -634,7 +638,7 @@ struct MainShoppingView: View {
                             Text(l10n.text("關於", "About"))
                                 .font(.system(size: 17, weight: .medium))
                                 .foregroundStyle(RBColor.warmIvoryText)
-                            Text("v74.0")
+                            Text("v75.0")
                                 .font(.system(size: 13, weight: .bold))
                                 .foregroundStyle(RBColor.coralCTA)
                                 .padding(.horizontal, 7)
@@ -1711,6 +1715,8 @@ struct MainShoppingView: View {
             )
         case .keywordSubscriptions:
             KeywordSubscriptionsDialog { activeDialog = nil }
+        case .loyaltyWallet:
+            LoyaltyWalletDialog { activeDialog = nil }
         case .receiptHistory:
             ReceiptHistoryDialog(
                 onOpenReceipt: { receipt in
