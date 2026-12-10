@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// v74 每月開支統計（v78 改全屏頁面，唔再係彈窗；v85 改為 NavigationStack push 獨立新頁／新視窗，唔再用 fullScreenCover 冚住主頁）（由 Android v54.29 移植）：數據嚟自本地收據記錄
+/// v74 每月開支統計（v78 改全屏頁面，唔再係彈窗；v85 改為 NavigationStack push 獨立新頁／新視窗，唔再用 fullScreenCover 冚住主頁；v86 改為浮動細視窗，後面主頁見得到——Android v54.43 對齊）（由 Android v54.29 移植）：數據嚟自本地收據記錄
 /// （ReceiptStore，Documents/receipts/，唔入 Firestore）。
 /// 今個月總額（紅）＋同上月比較、近 6 個月柱圖（今月紅、之前百佳藍）、
 /// 今個月超市比例（惠康紅／百佳藍／其他灰）。誠實數據：收據月份用
@@ -11,13 +11,16 @@ struct ExpenseStatsDialog: View {
     @Environment(LocalizationManager.self) private var l10n
     let onScanReceipt: () -> Void
     let onDismiss: () -> Void
+    /// v86：浮動細視窗入面用（true 時底色唔伸延去 safe area，等圓角卡唔會畫出界）。
+    var floating: Bool = false
 
     @State private var receipts: [ScannedReceipt] = []
 
     private var summary: ExpenseSummary { ExpenseStats.summarize(receipts: receipts) }
 
     // v78 全屏頁面：自己頂欄（返回＋紅色圖表 icon＋標題＋關閉 X），內容不變；
-    // v85 經 NavigationStack push 開獨立新頁（新視窗），系統導覽列已隱藏，呢個自訂頂欄照舊。
+    // v85 經 NavigationStack push 開獨立新頁（新視窗），系統導覽列已隱藏，呢個自訂頂欄照舊；
+    // v86 改為浮動細視窗（ExpenseStatsFloatingWindow），呢個自訂頂欄照舊（返回／關閉都係 onDismiss）。
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
@@ -65,7 +68,10 @@ struct ExpenseStatsDialog: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(RBColor.darkEspressoBg.ignoresSafeArea())
+        .background {
+            // v86：浮動細視窗入面底色唔伸延去 safe area，等佢唔會畫出圓角卡外面；全屏用法照舊伸延。
+            if floating { RBColor.darkEspressoBg } else { RBColor.darkEspressoBg.ignoresSafeArea() }
+        }
         .task { receipts = ReceiptStore.loadRecords() }
     }
 
@@ -194,6 +200,42 @@ struct ExpenseStatsDialog: View {
             )
         }
         return note
+    }
+}
+
+/// v86 每月開支統計浮動細視窗（Android v54.43 對齊；Wong 2026-12-10 澄清要浮動細視窗，後面主頁見得到）：
+/// 置中細窗＋半透明變暗背景（dim 0.55，同 Android 一致），四邊留空、20pt 圓角；
+/// 直向闊 92%／高 84%，橫向闊 72%／高 88%（闊上限 600pt），同其他頁嘅浮動視窗一樣開法；
+/// 撳視窗外面、頂欄返回／關閉都返主頁；內容同 ExpenseStatsDialog 完全一樣。
+struct ExpenseStatsFloatingWindow: View {
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    let onScanReceipt: () -> Void
+    let onDismiss: () -> Void
+
+    var body: some View {
+        GeometryReader { proxy in
+            let isLandscape = verticalSizeClass == .compact
+            let cardWidth = min(proxy.size.width * (isLandscape ? 0.72 : 0.92), 600)
+            let cardHeight = proxy.size.height * (isLandscape ? 0.88 : 0.84)
+
+            ZStack {
+                Color.black.opacity(0.55)
+                    .ignoresSafeArea()
+                    .onTapGesture { onDismiss() }
+
+                ExpenseStatsDialog(
+                    onScanReceipt: onScanReceipt,
+                    onDismiss: onDismiss,
+                    floating: true
+                )
+                .frame(width: cardWidth, height: cardHeight)
+                .background(RBColor.darkEspressoBg, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(RBColor.darkWarmBorder, lineWidth: 1))
+                .shadow(color: .black.opacity(0.35), radius: 24, x: 0, y: 12)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
 }
 

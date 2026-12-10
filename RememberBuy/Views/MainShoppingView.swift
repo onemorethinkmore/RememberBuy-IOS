@@ -21,7 +21,7 @@ struct MainShoppingView: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     @State private var activeDialog: ActiveNavDialog?
-    /// v85：每月開支統計改用 NavigationStack push 開獨立新頁（iOS 嘅新視窗），唔再用 fullScreenCover 冚住主頁（Android v54.42 對齊）。
+    /// v86：每月開支統計改用浮動細視窗 overlay（Android v54.43 對齊），唔再用 v85 嗰 NavigationStack push 獨立新頁。
     @State private var showExpenseStatsPage = false
     @State private var showAddSheet = false
     @State private var editingItem: ShoppingItem? = nil
@@ -85,9 +85,7 @@ struct MainShoppingView: View {
     var body: some View {
         let isLandscape = verticalSizeClass == .compact
 
-        // v85：主頁包喺 NavigationStack 入面，等「每月開支統計」可以用 push 開獨立新頁（新視窗），
-        // 推入嗰陣底欄＋FAB 係主頁內容一部分，會一齊換走；返回就返主頁（Android v54.42 對齊）。
-        NavigationStack {
+        // v86：NavigationStack 已經拆走（v85 嗰 push 只係為咗開支統計而加，而家開支統計改用浮動細視窗 overlay）。
             GeometryReader { proxy in
                 ZStack(alignment: .bottomTrailing) {
                 // 超市貨架背景圖（同 Android 一致：圖片佔上方 46%，漸層淡入底色；v72 暗黑時漸層轉深色壓暗圖片）
@@ -199,6 +197,20 @@ struct MainShoppingView: View {
                     dialogOverlay(for: dialog)
                 }
             }
+            // v86：每月開支統計改用浮動細視窗（Android v54.43 對齊）：置中細窗＋半透明變暗背景，後面主頁見得到；
+            // 撳視窗外面／返回／關閉都返主頁，蓋過底欄＋FAB（同其他頁嘅浮動視窗一樣開法）。
+            .overlay {
+                if showExpenseStatsPage {
+                    ExpenseStatsFloatingWindow(
+                        onScanReceipt: {
+                            // 空狀態撳「掃描收據」——先關浮動視窗，再開收據掃描來源選擇（Android v54.43 對齊）。
+                            showExpenseStatsPage = false
+                            activeDialog = .receiptScan
+                        },
+                        onDismiss: { showExpenseStatsPage = false }
+                    )
+                }
+            }
             .overlay {
                 if showAddSheet {
                     addItemModal
@@ -287,20 +299,6 @@ struct MainShoppingView: View {
             }
         }
         .ignoresSafeArea(.keyboard)
-        // v85：開支統計改用 NavigationStack push 開獨立新頁（新視窗），唔再用 fullScreenCover。
-        // 主頁本身唔要系統導覽列（ExpenseStatsDialog 自己有頂欄：返回＋紅色圖表 icon＋標題＋關閉）。
-        .toolbar(.hidden, for: .navigationBar)
-        .navigationDestination(isPresented: $showExpenseStatsPage) {
-            ExpenseStatsDialog(
-                onScanReceipt: {
-                    // v85：空狀態撳「掃描收據」——先返主頁（pop），再開收據掃描來源選擇（Android v54.42 對齊）。
-                    showExpenseStatsPage = false
-                    activeDialog = .receiptScan
-                },
-                onDismiss: { showExpenseStatsPage = false }
-            )
-            .toolbar(.hidden, for: .navigationBar)
-        }
         // v65 「附近邊間最平」：首頁出現／商品名有變就預載 OPW 價錢（首頁唔會彈定位權限）
         .task {
             vm.checkLowStockAutoAdd()
@@ -346,7 +344,6 @@ struct MainShoppingView: View {
                 "「\(item.memberName)」已退出協力清單「\(item.listName)」。清單同商品會繼續保留。",
                 "'\(item.memberName)' left the shared list '\(item.listName)'. The list and its items are kept."))
         }
-        } // v85：關閉 NavigationStack
     }
 
     /// 商品卡片日期行：今天／昨天／MM/dd（協作清單加埋最後更新者人名）
@@ -492,7 +489,7 @@ struct MainShoppingView: View {
                         Button {
                             if let target = entry.0 {
                                 if target == .priceCompare { priceCompareInitialKeyword = ""; priceCheckTargetItem = nil }
-                                // v85：開支統計開獨立新頁（NavigationStack push），唔再經 activeDialog 全屏覆蓋。
+                                // v86：開支統計開浮動細視窗（overlay），唔再經 activeDialog 全屏覆蓋。
                                 if target == .expenseStats { showExpenseStatsPage = true } else { activeDialog = target }
                             } else {
                                 l10n.language = (l10n.language == .zhHantHK) ? .en : .zhHantHK
@@ -682,7 +679,7 @@ struct MainShoppingView: View {
                             Text(l10n.text("關於", "About"))
                                 .font(.system(size: 17, weight: .medium))
                                 .foregroundStyle(RBColor.warmIvoryText)
-                            Text("v85.0")
+                            Text("v86.0")
                                 .font(.system(size: 13, weight: .bold))
                                 .foregroundStyle(RBColor.coralCTA)
                                 .padding(.horizontal, 7)
@@ -1812,7 +1809,7 @@ struct MainShoppingView: View {
                 onDismiss: { activeDialog = nil }
             )
         case .expenseStats:
-            // v85：開支統計改用 NavigationStack push（上面），呢度保留 EmptyView（唔再經 activeDialog 開）。
+            // v86：開支統計改用浮動細視窗 overlay（上面），呢度保留 EmptyView（唔再經 activeDialog 開）。
             EmptyView()
         case .keywordSubscriptions:
             KeywordSubscriptionsDialog { activeDialog = nil }
