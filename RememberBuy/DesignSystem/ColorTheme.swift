@@ -141,6 +141,9 @@ enum RBColor {
     static let jhcSky               = Color(hex: "#1F8FEB") // 真好城
     static let dsPurple             = Color(hex: "#8B5CF6") // 大生
     static let kaiBoPink            = Color(hex: "#E84C8E") // 佳宝
+    static let manningsOrange       = Color(hex: "#FF8300") // 萬寧 (v84 地圖藥房)
+    static let watsonsTeal          = Color(hex: "#00A0B0") // 屈臣氏 (v84 地圖藥房)
+    static let lungFungRed          = Color(hex: "#C8102E") // 龍豐 (v84 地圖藥房)
 }
 
 struct CategoryColorSet: Hashable {

@@ -3,7 +3,7 @@ import SwiftUI
 /// v69 今日特價（由 Android v54.21 移植，篩選掣顏色跟 v54.23）：
 /// 搜尋百佳／惠康當日所有優惠（消委會 OPW 目錄，唔使額外請求）。
 /// 篩選掣永遠用連鎖店色：百佳藍 #005EB8、惠康紅 #E31837
-/// （未選 55% 透明度、選中實色），行內店舖徽章實色；
+/// （v84：連鎖 pill 永遠全色，選中加 2pt 白邊區分；「全部」pill 不變），行內店舖徽章實色；
 /// 掣文字單行唔換行。分類 chips 嚟自 OPW cat1，按優惠數排序。
 /// 撳綠色 + 加入目前清單（附特價、優惠備註同店舖標籤），加完變 ✓。
 struct TodaySpecialsDialog: View {
@@ -94,7 +94,8 @@ struct TodaySpecialsDialog: View {
                 .background(RBColor.darkCardElevated.opacity(0.6), in: Capsule())
                 .overlay(Capsule().stroke(RBColor.darkWarmBorder, lineWidth: 1))
 
-                // 連鎖店篩選掣（v54.23 顏色：百佳藍／惠康紅，未選 55%）
+                // 連鎖店篩選掣（v84：百佳／惠康永遠全色，取消未選中 0.55 淡色；Android v54.41 對齊）
+                // 選中加 2pt 白邊、未選中 1pt 同色邊區分；「全部」不變。
                 HStack(spacing: 8) {
                     chainPill(
                         title: l10n.text("全部 \(specials.count)", "All \(specials.count)"),
@@ -211,6 +212,9 @@ struct TodaySpecialsDialog: View {
 
     private func chainPill(title: String, chain: TodaySpecial.Chain?, color: Color) -> some View {
         let isSelected = selectedChain == chain
+        // v84：連鎖 pill 永遠全色（百佳深藍 #005EB8、惠康深紅 #E31837），
+        // 選中／未選中改用邊框區分：選中 2pt 白邊，未選中 1pt 同色邊。「全部」pill 不變。
+        let isChainPill = chain != nil
         return Button {
             selectedChain = chain
         } label: {
@@ -221,7 +225,13 @@ struct TodaySpecialsDialog: View {
                 .minimumScaleFactor(0.75)
                 .padding(.horizontal, 8)
                 .frame(maxWidth: .infinity, minHeight: 34)
-                .background(color.opacity(isSelected ? 1 : 0.55), in: Capsule())
+                .background(color.opacity(isChainPill || isSelected ? 1 : 0.55), in: Capsule())
+                .overlay(
+                    Capsule().stroke(
+                        isChainPill ? (isSelected ? .white : color) : .clear,
+                        lineWidth: isChainPill ? (isSelected ? 2 : 1) : 0
+                    )
+                )
         }
         .buttonStyle(.plain)
     }

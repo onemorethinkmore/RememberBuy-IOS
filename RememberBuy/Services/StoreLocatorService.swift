@@ -13,6 +13,10 @@ enum StoreBrand: String, Codable, CaseIterable {
     case jhc = "真好城"
     case dsGroceries = "大生"
     case kaiBo = "佳宝"
+    // v84 地圖三間藥房（同 Android v54.41 一致；格價／最平仍然只計百佳惠康）
+    case mannning = "萬寧"
+    case watsons = "屈臣氏"
+    case lungFung = "龍豐"
 
     /// 地圖標記單字（同 Android 一致）
     var pinGlyph: String {
@@ -24,6 +28,9 @@ enum StoreBrand: String, Codable, CaseIterable {
         case .jhc: return "真"
         case .dsGroceries: return "大"
         case .kaiBo: return "佳"
+        case .mannning: return "萬"
+        case .watsons: return "屈"
+        case .lungFung: return "龍"
         }
     }
 
@@ -36,6 +43,10 @@ enum StoreBrand: String, Codable, CaseIterable {
         case .jhc: return "J"
         case .dsGroceries: return "D"
         case .kaiBo: return "K"
+        case .mannning: return "M"
+        // 屈臣氏英文 "W" 已經係惠康，所以用「屈」字避免混淆（同 Android 一致）
+        case .watsons: return "屈"
+        case .lungFung: return "L"
         }
     }
 }
@@ -97,7 +108,7 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
     var authorizationStatus: CLAuthorizationStatus = .notDetermined
     var locationError: String?
     var isLoading = false
-    /// v74：即時數據齊七間先算完整；唔齊下次開地圖再拉（快照補底顯示）
+    /// v74：即時數據齊十間先算完整；唔齊下次開地圖再拉（快照補底顯示）
     private var storeDataComplete = false
     var isLocating = false
 
@@ -196,7 +207,7 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
     }
 
     // MARK: - 分店表磁碟快取 (v65; v74 bump v5 棄用俾唔齊數據污染嘅 v4，同 Android v54.30 一致)
-    // 只有齊七間嘅完整數據先有 7 日快取；唔齊只留記憶體，下次開地圖再試。
+    // 只有齊十間嘅完整數據先有 7 日快取；唔齊只留記憶體，下次開地圖再試。
     private static let storeCacheFileName = "hk_supermarket_stores_v5.json"
     private static let storeCacheTTL: TimeInterval = 7 * 24 * 3600
 
@@ -231,7 +242,7 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
         guard !isLoading else { return }
 
         // 先用 7 日內嘅磁碟快取（唔使每次冷啟動都拉網絡；同 Android 一致）。
-        // v74：快取唔齊七間就唔用，照拉網絡（唔好俾唔齊數據鎖死 7 日）。
+        // v74：快取唔齊十間就唔用，照拉網絡（唔好俾唔齊數據鎖死 7 日）。
         if !forceRefresh, let cached = Self.readCachedStores(ignoreExpiry: false),
            Self.isCompleteStoreSet(cached) {
             self.stores = Self.withFallbackTopUp(cached)
@@ -252,7 +263,9 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
         async let overpassBatch = Self.fetchOverpassHKStores()
         // v74：759/佳宝細查詢同主查詢並行（主查詢太大經常超時，細查詢先有機會答到）
         async let overpass759KaiBoBatch = Self.fetchOverpass759KaiBoStores()
-        let batches = await [pnsBatch, wellcomeBatch, marketPlaceBatch, jhcBatch, bestMartBatch, dsBatch, overpassBatch, overpass759KaiBoBatch]
+        // v84：藥房細查詢同主查詢並行（同 Android v54.41 一致）
+        async let overpassPharmacyBatch = Self.fetchOverpassPharmacyStores()
+        let batches = await [pnsBatch, wellcomeBatch, marketPlaceBatch, jhcBatch, bestMartBatch, dsBatch, overpassBatch, overpass759KaiBoBatch, overpassPharmacyBatch]
 
         let loaded: [SupermarketStore] = {
             var combined = Self.baselineHKStores
@@ -274,7 +287,7 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
         }()
 
         // v74 快取誠實：完整程度用補快照之前嘅即時數據判斷；
-        // 齊七間先寫 7 日快取，唔齊只留記憶體，下次開地圖再試。
+        // 齊十間先寫 7 日快取，唔齊只留記憶體，下次開地圖再試。
         let isComplete = Self.isCompleteStoreSet(loaded)
         storeDataComplete = isComplete
         if loaded.count > Self.baselineHKStores.count {
@@ -290,7 +303,8 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
         }
     }
 
-    /// v74：七間齊唔齊（每間最少一間分店）。
+    /// v74：齊唔齊（每間最少一間分店）。
+    /// v84：十間齊唔齊（每間最少一間分店；StoreBrand.allCases 已包括三間藥房）。
     private nonisolated static func isCompleteStoreSet(_ stores: [SupermarketStore]) -> Bool {
         let brands = Set(stores.map(\.brand))
         return StoreBrand.allCases.allSatisfy { brands.contains($0) }
@@ -298,14 +312,37 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
 
     /// v74：759/佳宝即時數據唔夠（<10 / <5 間）就用打包快照補齊
     /// （即時優先、isSameBranch 去重）；即時數據健康就原樣用。
+    /// v84：藥房一樣（萬寧 <20／屈臣氏 <10／龍豐 <5 間就用藥房快照補齊，同 Android v54.41 一致）。
     private nonisolated static func withFallbackTopUp(_ stores: [SupermarketStore]) -> [SupermarketStore] {
         let count759 = stores.filter { $0.brand == .store759 }.count
         let countKaiBo = stores.filter { $0.brand == .kaiBo }.count
-        guard count759 < 10 || countKaiBo < 5 else { return stores }
+        let countMannings = stores.filter { $0.brand == .mannning }.count
+        let countWatsons = stores.filter { $0.brand == .watsons }.count
+        let countLungFung = stores.filter { $0.brand == .lungFung }.count
+        guard count759 < 10 || countKaiBo < 5 || countMannings < 20 || countWatsons < 10 || countLungFung < 5 else { return stores }
         var result = stores
         for snapshot in OsmFallback759KaiBo.stores {
             if snapshot.brand == .store759 && count759 >= 10 { continue }
             if snapshot.brand == .kaiBo && countKaiBo >= 5 { continue }
+            if result.contains(where: { isSameBranch($0, snapshot) }) { continue }
+            result.append(SupermarketStore(
+                id: snapshot.id,
+                brand: snapshot.brand,
+                name: snapshot.name,
+                district: snapshot.district.isEmpty
+                    ? inferHKDistrict(lat: snapshot.coordinate.latitude, lng: snapshot.coordinate.longitude)
+                    : snapshot.district,
+                address: snapshot.address,
+                coordinate: snapshot.coordinate,
+                openingHours: snapshot.openingHours,
+                phone: snapshot.phone
+            ))
+        }
+        // v84 藥房快照（同上面 759/佳宝一樣：即時優先、去重）
+        for snapshot in OsmFallbackPharmacy.stores {
+            if snapshot.brand == .mannning && countMannings >= 20 { continue }
+            if snapshot.brand == .watsons && countWatsons >= 10 { continue }
+            if snapshot.brand == .lungFung && countLungFung >= 5 { continue }
             if result.contains(where: { isSameBranch($0, snapshot) }) { continue }
             result.append(SupermarketStore(
                 id: snapshot.id,
@@ -349,6 +386,12 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
             .replacingOccurrences(of: "大生生活超市", with: "")
             .replacingOccurrences(of: "佳宝食品", with: "")
             .replacingOccurrences(of: "佳寶食品", with: "")
+            .replacingOccurrences(of: "萬寧", with: "")
+            .replacingOccurrences(of: "mannings", with: "")
+            .replacingOccurrences(of: "屈臣氏", with: "")
+            .replacingOccurrences(of: "watsons", with: "")
+            .replacingOccurrences(of: "龍豐", with: "")
+            .replacingOccurrences(of: "lung fung", with: "")
             .trimmingCharacters(in: .whitespaces)
         return clean.isEmpty
     }
@@ -384,6 +427,11 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
     /// v74：759/佳宝專用細查詢，同主查詢並行，成功機會高好多。
     private nonisolated static func fetchOverpass759KaiBoStores() async -> [SupermarketStore] {
         await fetchOverpassStores(ql: #"[out:json][timeout:60];(nwr[shop][name~"759|阿信屋|佳宝食品|佳寶食品|Kai Bo",i](22.15,113.82,22.58,114.45);nwr[shop][brand~"759|阿信屋|佳宝食品|佳寶食品|Kai Bo",i](22.15,113.82,22.58,114.45););out center tags;"#)
+    }
+
+    /// v84：藥房專用細查詢（同 Android v54.41 `OVERPASS_PHARMACY_QUERY` 一致），同主查詢並行。
+    private nonisolated static func fetchOverpassPharmacyStores() async -> [SupermarketStore] {
+        await fetchOverpassStores(ql: #"[out:json][timeout:60];(nwr[shop][name~"萬寧|Mannings|屈臣氏|Watsons|龍豐|Lung Fung",i](22.15,113.82,22.58,114.45);nwr[shop][brand~"萬寧|Mannings|屈臣氏|Watsons|龍豐|Lung Fung",i](22.15,113.82,22.58,114.45););out center tags;"#)
     }
 
     // v73：五間新商店 shop tag 不一（例如真好城唔係 supermarket），新條款接受任何 shop=*，再由 classifyBrand 精確篩
@@ -473,6 +521,10 @@ final class StoreLocatorService: NSObject, CLLocationManagerDelegate {
         // 齋「大生」唔夠（例如大生肉食公司係另一門生意），要全名
         if lower.contains("大生生活超市") || lower.contains("大生超市") || lower.contains("ds groceries") { return .dsGroceries }
         if lower.contains("佳宝食品") || lower.contains("佳寶食品") || lower.contains("kai bo") { return .kaiBo }
+        // v84：藥房（地圖專用）。萬寧／屈臣氏／龍豐名夠明確，喺通用規則之前檢查（同 Android 一致）。
+        if lower.contains("萬寧") || lower.contains("mannings") { return .mannning }
+        if lower.contains("屈臣氏") || lower.contains("watsons") { return .watsons }
+        if lower.contains("龍豐") || lower.contains("lung fung") { return .lungFung }
         let pnsKeywords = ["百佳", "parknshop", "taste", "fusion", "food le parc", "great food hall", "international by parknshop", "international", "新鮮生活"]
         if pnsKeywords.contains(where: { lower.contains($0) }) || lower == "great" || lower.hasPrefix("great ") {
             return .parknshop

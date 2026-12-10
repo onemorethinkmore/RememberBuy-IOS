@@ -139,9 +139,11 @@ struct MainShoppingView: View {
                                 .padding(14)
                             } else {
                                 VStack(spacing: 12) {
-                                    quickAddRow
+                                    // v84：價格追蹤＋到期提醒搬去最頂（Android v54.41 對齊），
+                                    // 價格追蹤第一、到期提醒第二；低水位橫幅位置不變（語音新增 bar 下面）。
                                     priceMonitorBanner
                                     expiryReminderBanner
+                                    quickAddRow
                                     lowStockBanner
                                     // 篩選三行共用 4pt 行距（v64 收窄，原本 12pt）
                                     VStack(spacing: 4) {
@@ -280,6 +282,17 @@ struct MainShoppingView: View {
             }
         }
         .ignoresSafeArea(.keyboard)
+        // v84：每月開支統計係真正獨立全屏視窗（Android v54.41 對齊）——
+        // 用 fullScreenCover 呈現，蓋過底部導覽列＋新增 FAB；dialogOverlay 嗰邊唔再畫佢。
+        .fullScreenCover(isPresented: Binding(
+            get: { activeDialog == .expenseStats },
+            set: { if !$0 { activeDialog = nil } }
+        )) {
+            ExpenseStatsDialog(
+                onScanReceipt: { activeDialog = .receiptScan },
+                onDismiss: { activeDialog = nil }
+            )
+        }
         // v65 「附近邊間最平」：首頁出現／商品名有變就預載 OPW 價錢（首頁唔會彈定位權限）
         .task {
             vm.checkLowStockAutoAdd()
@@ -659,7 +672,7 @@ struct MainShoppingView: View {
                             Text(l10n.text("關於", "About"))
                                 .font(.system(size: 17, weight: .medium))
                                 .foregroundStyle(RBColor.warmIvoryText)
-                            Text("v83.0")
+                            Text("v84.0")
                                 .font(.system(size: 13, weight: .bold))
                                 .foregroundStyle(RBColor.coralCTA)
                                 .padding(.horizontal, 7)
@@ -1669,12 +1682,7 @@ struct MainShoppingView: View {
                 targetItem: priceCheckTargetItem,
                 onOpenPriceMonitor: { activeDialog = .priceMonitor },
                 onTriggerAIScan: { activeDialog = .aiScan },
-                onTriggerBarcodeScan: { activeDialog = .barcode },
-                onVoiceResult: { text, locale in
-                    voiceDialogTranscript = text
-                    voiceDialogLocale = locale
-                    activeDialog = .voice
-                }
+                onTriggerBarcodeScan: { activeDialog = .barcode }
             )
         case .storeMap:
             SupermarketMapDialog { activeDialog = nil }
@@ -1794,10 +1802,8 @@ struct MainShoppingView: View {
                 onDismiss: { activeDialog = nil }
             )
         case .expenseStats:
-            ExpenseStatsDialog(
-                onScanReceipt: { activeDialog = .receiptScan },
-                onDismiss: { activeDialog = nil }
-            )
+            // v84：開支統計改用 fullScreenCover（上面），呢度唔再畫，否則會重疊兩層。
+            EmptyView()
         case .keywordSubscriptions:
             KeywordSubscriptionsDialog { activeDialog = nil }
         case .loyaltyWallet:

@@ -47,6 +47,10 @@ func chainTitle(_ chain: StoreBrand, english: Bool) -> String {
     case .jhc: return english ? "JHC" : "真好城"
     case .dsGroceries: return english ? "DS Groceries" : "大生"
     case .kaiBo: return english ? "Kai Bo" : "佳宝"
+    // v84 地圖三間藥房（格價／最平仍然只計百佳惠康，呢度只係地圖標題）
+    case .mannning: return english ? "Mannings" : "萬寧"
+    case .watsons: return english ? "Watsons" : "屈臣氏"
+    case .lungFung: return english ? "Lung Fung" : "龍豐"
     }
 }
 

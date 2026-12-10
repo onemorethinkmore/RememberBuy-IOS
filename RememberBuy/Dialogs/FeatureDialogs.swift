@@ -800,9 +800,8 @@ struct SupermarketPriceDialog: View {
     var onOpenPriceMonitor: (() -> Void)? = nil
     var onTriggerAIScan: (() -> Void)? = nil
     var onTriggerBarcodeScan: (() -> Void)? = nil
-    /// v82：格價頁語音輸入結果（文字＋當時語言）交返主頁，開 VoiceShoppingDialog 解析／加入。
     /// iOS 格價頁只由主頁開，speech controller 由格價頁自己建立，一定有，所以 pill 恆常顯示。
-    var onVoiceResult: ((String, String) -> Void)? = nil
+    /// v84：onVoiceResult 已移除 — 格價頁語音改做搜尋（直接填 keyword＋performSearch），唔再交返主頁加入清單。
 
     /// v82：格價頁專用語音辨識（同 v81 主頁嗰個一樣，重用 SpeechRecognizerService）
     @State private var voiceSpeech = SpeechRecognizerService()
@@ -974,9 +973,13 @@ struct SupermarketPriceDialog: View {
                 }
             }
 
-            // v82 語音輸入：由主頁移入格價頁，放喺「拍照 / 上載圖片」／「掃描條碼」下面、搜尋框上面
-            VoiceInputBar(voiceSpeech: voiceSpeech, voiceLocaleId: $voiceLocaleId) { text, locale in
-                onVoiceResult?(text, locale)
+            // v84 語音輸入 = 搜尋（Android v54.41 對齊）：辨識結果填入搜尋欄並即刻執行格價搜尋，
+            // 唔再交返主頁開 VoiceShoppingDialog 加入清單。主頁語音新增流程不變。
+            VoiceInputBar(voiceSpeech: voiceSpeech, voiceLocaleId: $voiceLocaleId) { text, _ in
+                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else { return }
+                keyword = trimmed
+                performSearch()
             }
 
             HStack {
@@ -1299,6 +1302,8 @@ struct SupermarketPriceDialog: View {
 // MARK: - 3. SupermarketMapDialog (1:1 Android SupermarketMapDialog.kt + Native MapKit)
 enum MapChainFilter: String {
     case all, parknshop, wellcome, bestmart360, store759, jhc, dsGroceries, kaiBo
+    // v84 地圖三間藥房（Android v54.41 對齊；格價／最平仍然只計百佳惠康）
+    case mannning, watsons, lungFung
 
     var brand: StoreBrand? {
         switch self {
@@ -1310,11 +1315,15 @@ enum MapChainFilter: String {
         case .jhc: return .jhc
         case .dsGroceries: return .dsGroceries
         case .kaiBo: return .kaiBo
+        case .mannning: return .mannning
+        case .watsons: return .watsons
+        case .lungFung: return .lungFung
         }
     }
 }
 
 /// v73 地圖連鎖店顏色（同 Android v54.27 一致；百佳藍／惠康紅用品牌色，唔再同真好城撞色）
+/// v84 加三間藥房（Android v54.41 對齊）：萬寧橙／屈臣氏青／龍豐深紅
 func mapChainColor(_ brand: StoreBrand) -> Color {
     switch brand {
     case .parknshop: return RBColor.parknshopBlue
@@ -1324,6 +1333,9 @@ func mapChainColor(_ brand: StoreBrand) -> Color {
     case .jhc: return RBColor.jhcSky
     case .dsGroceries: return RBColor.dsPurple
     case .kaiBo: return RBColor.kaiBoPink
+    case .mannning: return RBColor.manningsOrange
+    case .watsons: return RBColor.watsonsTeal
+    case .lungFung: return RBColor.lungFungRed
     }
 }
 
@@ -1618,7 +1630,7 @@ struct SupermarketMapDialog: View {
     }
 
     private var chainFilterRow: some View {
-        // v73 七間連鎖店，橫向捲動；數字係實際載入到嘅分店數
+        // v73 七間、v84 十間連鎖店，橫向捲動；數字係實際載入到嘅分店數
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
                 filterChip(l10n.text("全部 (\(locator.stores.count))", "All (\(locator.stores.count))"), active: chainFilter == .all, color: RBColor.emeraldSolid) {
@@ -1634,6 +1646,9 @@ struct SupermarketMapDialog: View {
                         case .jhc: return .jhc
                         case .dsGroceries: return .dsGroceries
                         case .kaiBo: return .kaiBo
+                        case .mannning: return .mannning
+                        case .watsons: return .watsons
+                        case .lungFung: return .lungFung
                         }
                     }()
                     filterChip(
@@ -6055,7 +6070,7 @@ struct AboutDialog: View {
     var body: some View {
         StandardNavDialog(title: l10n.text("關於記住買 RememberBuy", "About RememberBuy"), systemImage: "info.circle.fill", accentColor: RBColor.coralCTA, onDismiss: onDismiss) {
             VStack(alignment: .leading, spacing: 12) {
-                Text(l10n.text("RememberBuy 記住買 iOS (v83.0)", "RememberBuy iOS (v83.0)"))
+                Text(l10n.text("RememberBuy 記住買 iOS (v84.0)", "RememberBuy iOS (v84.0)"))
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(RBColor.warmIvoryText)
                 Text(l10n.text(
