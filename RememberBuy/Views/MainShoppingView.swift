@@ -21,6 +21,8 @@ struct MainShoppingView: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     @State private var activeDialog: ActiveNavDialog?
+    /// v85：每月開支統計改用 NavigationStack push 開獨立新頁（iOS 嘅新視窗），唔再用 fullScreenCover 冚住主頁（Android v54.42 對齊）。
+    @State private var showExpenseStatsPage = false
     @State private var showAddSheet = false
     @State private var editingItem: ShoppingItem? = nil
     @State private var priceCompareInitialKeyword = ""
@@ -83,8 +85,11 @@ struct MainShoppingView: View {
     var body: some View {
         let isLandscape = verticalSizeClass == .compact
 
-        GeometryReader { proxy in
-            ZStack(alignment: .bottomTrailing) {
+        // v85：主頁包喺 NavigationStack 入面，等「每月開支統計」可以用 push 開獨立新頁（新視窗），
+        // 推入嗰陣底欄＋FAB 係主頁內容一部分，會一齊換走；返回就返主頁（Android v54.42 對齊）。
+        NavigationStack {
+            GeometryReader { proxy in
+                ZStack(alignment: .bottomTrailing) {
                 // 超市貨架背景圖（同 Android 一致：圖片佔上方 46%，漸層淡入底色；v72 暗黑時漸層轉深色壓暗圖片）
                 RBColor.darkEspressoBg
                     .ignoresSafeArea()
@@ -282,16 +287,19 @@ struct MainShoppingView: View {
             }
         }
         .ignoresSafeArea(.keyboard)
-        // v84：每月開支統計係真正獨立全屏視窗（Android v54.41 對齊）——
-        // 用 fullScreenCover 呈現，蓋過底部導覽列＋新增 FAB；dialogOverlay 嗰邊唔再畫佢。
-        .fullScreenCover(isPresented: Binding(
-            get: { activeDialog == .expenseStats },
-            set: { if !$0 { activeDialog = nil } }
-        )) {
+        // v85：開支統計改用 NavigationStack push 開獨立新頁（新視窗），唔再用 fullScreenCover。
+        // 主頁本身唔要系統導覽列（ExpenseStatsDialog 自己有頂欄：返回＋紅色圖表 icon＋標題＋關閉）。
+        .toolbar(.hidden, for: .navigationBar)
+        .navigationDestination(isPresented: $showExpenseStatsPage) {
             ExpenseStatsDialog(
-                onScanReceipt: { activeDialog = .receiptScan },
-                onDismiss: { activeDialog = nil }
+                onScanReceipt: {
+                    // v85：空狀態撳「掃描收據」——先返主頁（pop），再開收據掃描來源選擇（Android v54.42 對齊）。
+                    showExpenseStatsPage = false
+                    activeDialog = .receiptScan
+                },
+                onDismiss: { showExpenseStatsPage = false }
             )
+            .toolbar(.hidden, for: .navigationBar)
         }
         // v65 「附近邊間最平」：首頁出現／商品名有變就預載 OPW 價錢（首頁唔會彈定位權限）
         .task {
@@ -338,6 +346,7 @@ struct MainShoppingView: View {
                 "「\(item.memberName)」已退出協力清單「\(item.listName)」。清單同商品會繼續保留。",
                 "'\(item.memberName)' left the shared list '\(item.listName)'. The list and its items are kept."))
         }
+        } // v85：關閉 NavigationStack
     }
 
     /// 商品卡片日期行：今天／昨天／MM/dd（協作清單加埋最後更新者人名）
@@ -483,7 +492,8 @@ struct MainShoppingView: View {
                         Button {
                             if let target = entry.0 {
                                 if target == .priceCompare { priceCompareInitialKeyword = ""; priceCheckTargetItem = nil }
-                                activeDialog = target
+                                // v85：開支統計開獨立新頁（NavigationStack push），唔再經 activeDialog 全屏覆蓋。
+                                if target == .expenseStats { showExpenseStatsPage = true } else { activeDialog = target }
                             } else {
                                 l10n.language = (l10n.language == .zhHantHK) ? .en : .zhHantHK
                             }
@@ -544,7 +554,7 @@ struct MainShoppingView: View {
             // v67 「收據掃描入單」（同 Android v54.19 一致）
             (l10n.text("掃描收據", "Scan Receipt"), "receipt", Color(hex: "#E84C8E"), nil, { activeDialog = .receiptScan }),
             (l10n.text("收據記錄", "Receipt History"), "doc.text.fill", RBColor.plumSolid, nil, { activeDialog = .receiptHistory }),
-            (l10n.text("每月開支統計", "Monthly Spending"), "chart.bar.fill", RBColor.wellcomeRed, nil, { activeDialog = .expenseStats }),
+            (l10n.text("每月開支統計", "Monthly Spending"), "chart.bar.fill", RBColor.wellcomeRed, nil, { showExpenseStatsPage = true }),
             (l10n.text("關鍵字特價訂閱", "Keyword Deal Alerts"), "bell.fill", RBColor.oceanBlueSolid, nil, { activeDialog = .keywordSubscriptions }),
             (l10n.text("會員卡錢包", "Membership Card Wallet"), "creditcard.fill", Color(hex: "#8B5CF6"), nil, { activeDialog = .loyaltyWallet }),
             (l10n.text("掃描商品條碼", "Scan Product Barcode"), "barcode.viewfinder", RBColor.oceanBlueSolid, nil, { activeDialog = .barcode }),
@@ -672,7 +682,7 @@ struct MainShoppingView: View {
                             Text(l10n.text("關於", "About"))
                                 .font(.system(size: 17, weight: .medium))
                                 .foregroundStyle(RBColor.warmIvoryText)
-                            Text("v84.0")
+                            Text("v85.0")
                                 .font(.system(size: 13, weight: .bold))
                                 .foregroundStyle(RBColor.coralCTA)
                                 .padding(.horizontal, 7)
@@ -1802,7 +1812,7 @@ struct MainShoppingView: View {
                 onDismiss: { activeDialog = nil }
             )
         case .expenseStats:
-            // v84：開支統計改用 fullScreenCover（上面），呢度唔再畫，否則會重疊兩層。
+            // v85：開支統計改用 NavigationStack push（上面），呢度保留 EmptyView（唔再經 activeDialog 開）。
             EmptyView()
         case .keywordSubscriptions:
             KeywordSubscriptionsDialog { activeDialog = nil }

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// v74 每月開支統計（v78 改全屏頁面，唔再係彈窗）（由 Android v54.29 移植）：數據嚟自本地收據記錄
+/// v74 每月開支統計（v78 改全屏頁面，唔再係彈窗；v85 改為 NavigationStack push 獨立新頁／新視窗，唔再用 fullScreenCover 冚住主頁）（由 Android v54.29 移植）：數據嚟自本地收據記錄
 /// （ReceiptStore，Documents/receipts/，唔入 Firestore）。
 /// 今個月總額（紅）＋同上月比較、近 6 個月柱圖（今月紅、之前百佳藍）、
 /// 今個月超市比例（惠康紅／百佳藍／其他灰）。誠實數據：收據月份用
@@ -16,7 +16,8 @@ struct ExpenseStatsDialog: View {
 
     private var summary: ExpenseSummary { ExpenseStats.summarize(receipts: receipts) }
 
-    // v78 全屏頁面：自己頂欄（返回＋紅色圖表 icon＋標題＋關閉 X），內容不變
+    // v78 全屏頁面：自己頂欄（返回＋紅色圖表 icon＋標題＋關閉 X），內容不變；
+    // v85 經 NavigationStack push 開獨立新頁（新視窗），系統導覽列已隱藏，呢個自訂頂欄照舊。
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
