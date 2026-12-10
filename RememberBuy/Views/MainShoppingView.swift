@@ -24,6 +24,8 @@ struct MainShoppingView: View {
     @State private var showAddSheet = false
     @State private var editingItem: ShoppingItem? = nil
     @State private var priceCompareInitialKeyword = ""
+    /// v83：格價頁「查價」目標商品（有值時套用價錢會更新佢，唔係新增）
+    @State private var priceCheckTargetItem: ShoppingItem? = nil
     @State private var showMoreMenu = false
     @State private var quickAddText = ""
     @State private var watchCarouselIndex = 0
@@ -108,8 +110,6 @@ struct MainShoppingView: View {
                     .ignoresSafeArea()
 
                 VStack(spacing: 0) {
-                    topIconActionRow
-
                     ScrollView {
                         ZStack(alignment: .top) {
 
@@ -159,6 +159,12 @@ struct MainShoppingView: View {
                             }
                         }
                     }
+
+                    // v83：頂部導覽列移到底部（Wong 2026-12-10 要求）：成行 icon＋⋮ 選單原封不動，只係位置由頂變底；
+                    // 分隔線喺條 bar 頂上面，底部留返手勢操作列安全區。內容唔會俾條 bar 遮住（ScrollView 喺 VStack 上面）。
+                    Divider().overlay(RBColor.darkWarmBorder.opacity(0.8))
+                    topIconActionRow
+                        .padding(.bottom, proxy.safeAreaInsets.bottom)
                 }
 
                 // VividRedCTA Floating Action Button (#EF2B2B)
@@ -178,7 +184,8 @@ struct MainShoppingView: View {
                     .shadow(color: RBColor.vividRedCTA.opacity(0.32), radius: 12, x: 0, y: 6)
                 }
                 .padding(.trailing, 18)
-                .padding(.bottom, 18)
+                // v83：導覽列移到底部後，FAB 要升上去，唔好同底欄重疊（底欄約 56pt＋18pt 空隙）
+                .padding(.bottom, 76)
             }
             .overlay {
                 if let dialog = activeDialog {
@@ -462,7 +469,7 @@ struct MainShoppingView: View {
                     ForEach(Array(icons.enumerated()), id: \.offset) { _, entry in
                         Button {
                             if let target = entry.0 {
-                                if target == .priceCompare { priceCompareInitialKeyword = "" }
+                                if target == .priceCompare { priceCompareInitialKeyword = ""; priceCheckTargetItem = nil }
                                 activeDialog = target
                             } else {
                                 l10n.language = (l10n.language == .zhHantHK) ? .en : .zhHantHK
@@ -515,6 +522,7 @@ struct MainShoppingView: View {
             (l10n.text("商品存放數量", "Storage Inventory"), "shippingbox.fill", Color(hex: "#12B5BC"), nil, { activeDialog = .storage }),
             (l10n.text("惠康百佳超市格價", "Supermarket Price Check"), "storefront.fill", RBColor.oceanBlueSolid, nil, {
                 priceCompareInitialKeyword = ""
+                priceCheckTargetItem = nil
                 activeDialog = .priceCompare
             }),
             (l10n.text("百佳惠康分店地圖", "Store Map (HK)"), "mappin.circle.fill", RBColor.emeraldSolid, nil, { activeDialog = .storeMap }),
@@ -539,7 +547,8 @@ struct MainShoppingView: View {
             })
         ]
 
-        return ZStack(alignment: .topTrailing) {
+        // v83：⋮ 選單跟住底欄，喺底欄上面彈出（唔再喺頂部）
+        return ZStack(alignment: .bottomTrailing) {
             Color.black.opacity(0.42)
                 .ignoresSafeArea()
                 .onTapGesture { showMoreMenu = false }
@@ -650,7 +659,7 @@ struct MainShoppingView: View {
                             Text(l10n.text("關於", "About"))
                                 .font(.system(size: 17, weight: .medium))
                                 .foregroundStyle(RBColor.warmIvoryText)
-                            Text("v82.0")
+                            Text("v83.0")
                                 .font(.system(size: 13, weight: .bold))
                                 .foregroundStyle(RBColor.coralCTA)
                                 .padding(.horizontal, 7)
@@ -681,7 +690,7 @@ struct MainShoppingView: View {
             .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(RBColor.darkWarmBorder, lineWidth: 1))
             .shadow(color: .black.opacity(0.18), radius: 18, x: 0, y: 8)
-            .padding(.top, 52)
+            .padding(.bottom, 76)
             .padding(.trailing, 12)
         }
     }
@@ -1593,6 +1602,7 @@ struct MainShoppingView: View {
                                     HStack(spacing: 6) {
                                         Button {
                                             priceCompareInitialKeyword = item.name
+                                            priceCheckTargetItem = item
                                             activeDialog = .priceCompare
                                         } label: {
                                             Image(systemName: "storefront.fill")
@@ -1655,7 +1665,8 @@ struct MainShoppingView: View {
         case .priceCompare:
             SupermarketPriceDialog(
                 initialKeyword: priceCompareInitialKeyword,
-                onDismiss: { activeDialog = nil },
+                onDismiss: { activeDialog = nil; priceCheckTargetItem = nil },
+                targetItem: priceCheckTargetItem,
                 onOpenPriceMonitor: { activeDialog = .priceMonitor },
                 onTriggerAIScan: { activeDialog = .aiScan },
                 onTriggerBarcodeScan: { activeDialog = .barcode },

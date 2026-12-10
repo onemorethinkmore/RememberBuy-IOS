@@ -795,6 +795,8 @@ struct SupermarketPriceDialog: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     var initialKeyword: String = ""
     let onDismiss: () -> Void
+    /// v83：由商品卡「查價」開入時嘅目標商品；有值就更新嗰件商品（價錢＋店舖牌），冇值就新增。
+    var targetItem: ShoppingItem? = nil
     var onOpenPriceMonitor: (() -> Void)? = nil
     var onTriggerAIScan: (() -> Void)? = nil
     var onTriggerBarcodeScan: (() -> Void)? = nil
@@ -1157,8 +1159,8 @@ struct SupermarketPriceDialog: View {
 
                         Divider().overlay(RBColor.darkWarmBorder.opacity(0.8))
 
-                        storeSubCard(storeTitle: l10n.text("惠康 Wellcome", "Wellcome"), dotColor: RBColor.stampRose, quote: item.wellcomeQuote, productName: item.productName, officialUrl: "https://www.wellcome.com.hk")
-                        storeSubCard(storeTitle: l10n.text("百佳 PARKnSHOP", "PARKnSHOP"), dotColor: RBColor.stampIndigo, quote: item.parknshopQuote, productName: item.productName, officialUrl: "https://www.pns.hk")
+                        storeSubCard(storeTitle: l10n.text("惠康 Wellcome", "Wellcome"), dotColor: RBColor.stampRose, quote: item.wellcomeQuote, productName: item.productName, officialUrl: "https://www.wellcome.com.hk", storeName: "惠康")
+                        storeSubCard(storeTitle: l10n.text("百佳 PARKnSHOP", "PARKnSHOP"), dotColor: RBColor.stampIndigo, quote: item.parknshopQuote, productName: item.productName, officialUrl: "https://www.pns.hk", storeName: "百佳")
                     }
                     .padding(12)
                     .background(RBColor.darkCardElevated, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -1169,7 +1171,7 @@ struct SupermarketPriceDialog: View {
     }
 
     @ViewBuilder
-    private func storeSubCard(storeTitle: String, dotColor: Color, quote: SupermarketProductQuote?, productName: String, officialUrl: String) -> some View {
+    private func storeSubCard(storeTitle: String, dotColor: Color, quote: SupermarketProductQuote?, productName: String, officialUrl: String, storeName: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Circle().fill(dotColor).frame(width: 9, height: 9)
@@ -1205,7 +1207,25 @@ struct SupermarketPriceDialog: View {
                         .monospacedDigit()
                     Spacer()
                     Button {
-                        vm.addItem(name: productName, category: "其他", price: quote.price)
+                        // v83：套用邊間超市嘅價，就將嗰間店舖名寫入商品 storeName（新加或更新都一樣；
+                        // 已有其他店舖牌就由新套用嘅一間取代）。storeName 係已同步欄位，重開／同步後留得住。
+                        if let target = targetItem, let targetId = target.id {
+                            vm.updateItem(
+                                id: targetId,
+                                name: target.name,
+                                category: target.category,
+                                quantity: target.quantity,
+                                unit: target.unit ?? "個",
+                                price: quote.price,
+                                notes: target.notes,
+                                storeName: storeName,
+                                isPurchased: target.isPurchased,
+                                createdAt: target.createdAt ?? Date(),
+                                expiryDate: target.expiryDate
+                            )
+                        } else {
+                            vm.addItem(name: productName, category: "其他", price: quote.price, storeName: storeName)
+                        }
                         onDismiss()
                     } label: {
                         Label(l10n.text("套用並加入清單", "Apply & Add"), systemImage: "checkmark")
@@ -6035,7 +6055,7 @@ struct AboutDialog: View {
     var body: some View {
         StandardNavDialog(title: l10n.text("關於記住買 RememberBuy", "About RememberBuy"), systemImage: "info.circle.fill", accentColor: RBColor.coralCTA, onDismiss: onDismiss) {
             VStack(alignment: .leading, spacing: 12) {
-                Text(l10n.text("RememberBuy 記住買 iOS (v82.0)", "RememberBuy iOS (v82.0)"))
+                Text(l10n.text("RememberBuy 記住買 iOS (v83.0)", "RememberBuy iOS (v83.0)"))
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(RBColor.warmIvoryText)
                 Text(l10n.text(
