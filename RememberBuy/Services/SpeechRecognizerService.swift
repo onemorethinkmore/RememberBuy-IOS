@@ -3,6 +3,34 @@ import Speech
 import AVFoundation
 import Observation
 
+/// v81 語音輸入語言（同 Android v54.38 一致）：粵語 zh-HK／國語 zh-TW／英語 en-US，
+/// 上次選擇存喺 UserDefaults（key 同 Android app_settings 一樣：voice_locale_tag），重開 App 都記得。
+enum VoiceInputLocale: String, CaseIterable {
+    case cantonese = "zh-HK"
+    case mandarin = "zh-TW"
+    case english = "en-US"
+
+    static let defaultsKey = "voice_locale_tag"
+
+    static func load() -> String {
+        let stored = UserDefaults.standard.string(forKey: defaultsKey) ?? "zh-HK"
+        return VoiceInputLocale(rawValue: stored) != nil ? stored : "zh-HK"
+    }
+
+    static func save(_ id: String) {
+        guard VoiceInputLocale(rawValue: id) != nil else { return }
+        UserDefaults.standard.set(id, forKey: defaultsKey)
+    }
+
+    func shortLabel(isEnglish: Bool) -> String {
+        switch self {
+        case .cantonese: return isEnglish ? "Cantonese" : "粵語"
+        case .mandarin: return isEnglish ? "Mandarin" : "國語"
+        case .english: return "English"
+        }
+    }
+}
+
 struct ParsedVoiceItem: Identifiable {
     let id = UUID()
     let name: String

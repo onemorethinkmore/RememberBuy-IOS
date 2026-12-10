@@ -5040,6 +5040,27 @@ struct VoiceShoppingDialog: View {
 
     @State private var speech = SpeechRecognizerService()
     @State private var localeId = "zh-HK"
+    @State private var didApplyInitialTranscript = false
+
+    /// v81：由主頁語音輸入列傳入——initialLocale = 聆聽時用嘅語言，initialTranscript = 啱啱聆聽到嘅文字
+    /// （直接撳快速新增欄個咪掣開就用預設值：上次記住嘅語言、空白文字）。
+    var initialLocale: String = "zh-HK"
+    var initialTranscript: String = ""
+
+    init(
+        onSearchPrice: ((String) -> Void)? = nil,
+        onSearchList: ((String) -> Void)? = nil,
+        onDismiss: @escaping () -> Void,
+        initialLocale: String = "zh-HK",
+        initialTranscript: String = ""
+    ) {
+        self.onSearchPrice = onSearchPrice
+        self.onSearchList = onSearchList
+        self.onDismiss = onDismiss
+        self.initialLocale = initialLocale
+        self.initialTranscript = initialTranscript
+        self._localeId = State(initialValue: VoiceInputLocale(rawValue: initialLocale) != nil ? initialLocale : "zh-HK")
+    }
 
     var body: some View {
         let trimmedTranscript = speech.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -5159,11 +5180,23 @@ struct VoiceShoppingDialog: View {
                 }
             }
         }
+        .onAppear {
+            // v81：主頁語音輸入列聆聽完傳入嚟嘅文字，一次過填入辨識文字框做解析／加入
+            if !didApplyInitialTranscript {
+                didApplyInitialTranscript = true
+                let trimmed = initialTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty {
+                    speech.transcript = trimmed
+                }
+            }
+        }
     }
 
     private func localeChip(id: String, title: String) -> some View {
         Button {
             localeId = id
+            // v81：語言選擇記住（同主頁語音輸入列共用同一設定）
+            VoiceInputLocale.save(id)
         } label: {
             Text(title)
                 .font(.system(size: 15.5, weight: .bold))
@@ -5810,7 +5843,7 @@ struct AboutDialog: View {
     var body: some View {
         StandardNavDialog(title: l10n.text("關於記住買 RememberBuy", "About RememberBuy"), systemImage: "info.circle.fill", accentColor: RBColor.coralCTA, onDismiss: onDismiss) {
             VStack(alignment: .leading, spacing: 12) {
-                Text(l10n.text("RememberBuy 記住買 iOS (v80.0)", "RememberBuy iOS (v80.0)"))
+                Text(l10n.text("RememberBuy 記住買 iOS (v81.0)", "RememberBuy iOS (v81.0)"))
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(RBColor.warmIvoryText)
                 Text(l10n.text(
