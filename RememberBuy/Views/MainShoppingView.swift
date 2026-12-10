@@ -644,7 +644,7 @@ struct MainShoppingView: View {
                             Text(l10n.text("關於", "About"))
                                 .font(.system(size: 17, weight: .medium))
                                 .foregroundStyle(RBColor.warmIvoryText)
-                            Text("v79.0")
+                            Text("v80.0")
                                 .font(.system(size: 13, weight: .bold))
                                 .foregroundStyle(RBColor.coralCTA)
                                 .padding(.horizontal, 7)
@@ -759,7 +759,7 @@ struct MainShoppingView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(headline)
                             .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(accent)
+                            .foregroundStyle(RBColor.warmIvoryText)
                             .lineLimit(1)
                         if !samples.isEmpty {
                             Text(samples.joined(separator: " · "))
@@ -775,8 +775,10 @@ struct MainShoppingView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
-                .background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(accent, lineWidth: 1.3))
+                // v80 實色卡底（Android v54.37）：同價格追蹤卡一樣用 darkCardSurface token
+                //（淺色白色、暗黑深色卡面，唔係硬編白色），14pt 圓角，橙色邊框保留
+                .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(accent, lineWidth: 1.3))
             }
             .buttonStyle(.plain)
         }
@@ -1408,71 +1410,136 @@ struct MainShoppingView: View {
 
                     if !isCollapsed {
                         ForEach(group.items) { item in
-                            HStack(spacing: 10) {
-                                Button {
-                                    vm.togglePurchased(item)
-                                } label: {
-                                    Image(systemName: item.isPurchased ? "checkmark.circle.fill" : "circle")
-                                        .font(.system(size: 27))
-                                        .foregroundStyle(item.isPurchased ? RBColor.emeraldSolid : palette.accent)
-                                }
-
-                                VStack(alignment: .leading, spacing: 5) {
-                                    HStack(spacing: 6) {
-                                        Text(item.name)
-                                            .font(.system(size: 18, weight: .bold))
-                                            .strikethrough(item.isPurchased)
-                                            .foregroundStyle(item.isPurchased ? RBColor.warmMutedHint : RBColor.warmIvoryText)
-                                            .lineLimit(1)
-
-                                        if item.isPurchased {
-                                            Text(l10n.text("已購", "Bought"))
-                                                .font(.system(size: 14, weight: .bold))
-                                                .foregroundStyle(.white)
-                                                .padding(.horizontal, 8)
-                                                .padding(.vertical, 2)
-                                                .background(RBColor.warmMutedHint, in: Capsule())
-                                        }
+                            // v80 商品卡直屏 redesign (Android v54.37)：商品名全闊置頂最多兩行；
+                            // 第二行 FlowLayout：分類 chip ＋ 數量／單位 pill ＋ 店舖標籤 ＋ 備註 ＋ 價錢（加粗）；
+                            // 「附近邊間最平」行全闊最多兩行；底行日期（左）＋ stepper ＋ 查價／編輯／刪除（右）同一行對齊。
+                            // 其餘不變：勾選圓圈喺左、已購灰字加刪除線同「已購」徽章、所有掣同行為、顏色次序。
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack(spacing: 10) {
+                                    Button {
+                                        vm.togglePurchased(item)
+                                    } label: {
+                                        Image(systemName: item.isPurchased ? "checkmark.circle.fill" : "circle")
+                                            .font(.system(size: 27))
+                                            .foregroundStyle(item.isPurchased ? RBColor.emeraldSolid : palette.accent)
                                     }
 
-                                    HStack(spacing: 6) {
-                                        HStack(spacing: 3) {
-                                            Image(systemName: palette.sfSymbol)
-                                                .font(.system(size: 13))
-                                            Text(l10n.category(item.category))
-                                                .font(.system(size: 14, weight: .semibold))
-                                        }
-                                        .foregroundStyle(item.isPurchased ? RBColor.warmMutedHint : palette.accent)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 2)
-                                        .background((item.isPurchased ? RBColor.warmMutedHint : palette.accent).opacity(0.12), in: Capsule())
-                                        .overlay(Capsule().stroke(item.isPurchased ? RBColor.warmMutedHint.opacity(0.5) : palette.border, lineWidth: 1))
+                                    Text(item.name)
+                                        .font(.system(size: 16, weight: .bold))
+                                        .strikethrough(item.isPurchased)
+                                        .foregroundStyle(item.isPurchased ? RBColor.warmMutedHint : RBColor.warmIvoryText)
+                                        .lineLimit(2)
 
-                                        Text("\(item.quantity) \(l10n.unit(item.unit ?? "個"))")
-                                            .font(.system(size: 14, weight: .bold))
+                                    if item.isPurchased {
+                                        Text(l10n.text("已購", "Bought"))
+                                            .font(.system(size: 12, weight: .bold))
                                             .foregroundStyle(.white)
                                             .padding(.horizontal, 8)
                                             .padding(.vertical, 2)
-                                            .background(item.isPurchased ? RBColor.warmMutedHint : palette.accent, in: Capsule())
+                                            .background(RBColor.warmMutedHint, in: Capsule())
+                                    }
+                                }
 
-                                        if let storeName = item.storeName, !storeName.isEmpty {
-                                            // v70 店舖價格牌徽章
-                                            StoreTagBadge(
-                                                name: storeName,
-                                                color: item.isPurchased ? RBColor.warmMutedHint : Color(hex: vm.storeColorHex(for: storeName)),
-                                                height: 24,
-                                                fontSize: 14
-                                            )
-                                        }
+                                FlowLayout(spacing: 5) {
+                                    HStack(spacing: 3) {
+                                        Image(systemName: palette.sfSymbol)
+                                            .font(.system(size: 13))
+                                        Text(l10n.category(item.category))
+                                            .font(.system(size: 14, weight: .semibold))
+                                    }
+                                    .foregroundStyle(item.isPurchased ? RBColor.warmMutedHint : palette.accent)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 2)
+                                    .background((item.isPurchased ? RBColor.warmMutedHint : palette.accent).opacity(0.12), in: Capsule())
+                                    .overlay(Capsule().stroke(item.isPurchased ? RBColor.warmMutedHint.opacity(0.5) : palette.border, lineWidth: 1))
 
-                                        if let price = item.price {
-                                            Text("HK$\(price * Double(item.quantity), specifier: "%.0f")")
-                                                .font(.system(size: 15, weight: .bold))
-                                                .foregroundStyle(item.isPurchased ? RBColor.warmMutedHint : palette.accent)
-                                                .monospacedDigit()
-                                        }
+                                    Text("\(item.quantity) \(l10n.unit(item.unit ?? "個"))")
+                                        .font(.system(size: 14, weight: .bold))
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 2)
+                                        .background(item.isPurchased ? RBColor.warmMutedHint : palette.accent, in: Capsule())
+
+                                    if let storeName = item.storeName, !storeName.isEmpty {
+                                        // v70 店舖價格牌徽章
+                                        StoreTagBadge(
+                                            name: storeName,
+                                            color: item.isPurchased ? RBColor.warmMutedHint : Color(hex: vm.storeColorHex(for: storeName)),
+                                            height: 24,
+                                            fontSize: 14
+                                        )
                                     }
 
+                                    if let notes = item.notes, !notes.isEmpty {
+                                        Text("• \(notes)")
+                                            .font(.system(size: 12))
+                                            .foregroundStyle(RBColor.warmSandSubtext)
+                                            .lineLimit(1)
+                                    }
+
+                                    if let price = item.price {
+                                        Text("HK$\(price * Double(item.quantity), specifier: "%.0f")")
+                                            .font(.system(size: 15, weight: .bold))
+                                            .foregroundStyle(item.isPurchased ? RBColor.warmMutedHint : palette.accent)
+                                            .monospacedDigit()
+                                    }
+                                }
+                                .padding(.leading, 37)
+
+                                // v65 「附近邊間最平」：綠色最平價錢行（已購唔顯示；撳開比較表），全闊最多兩行
+                                if !item.isPurchased, let line = vm.cheapestNearbyLine(for: item.name) {
+                                    Button {
+                                        cheapestNearbyItem = item
+                                        activeDialog = .cheapestNearby
+                                    } label: {
+                                        HStack(spacing: 4) {
+                                            Image(systemName: "mappin.and.ellipse")
+                                                .font(.system(size: 13))
+                                            Text(cheapestNearbyLineText(line))
+                                                .font(.system(size: 13.5, weight: .bold))
+                                                .lineLimit(2)
+                                        }
+                                        .foregroundStyle(RBColor.emeraldSolid)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .padding(.leading, 37)
+                                }
+
+                                // v80 到期日徽章（同 Android 商品卡一致；iOS 卡之前冇）：有到期日就顯示
+                                if let expiryDate = item.expiryDate {
+                                    let daysLeft = StorageExpiryStore.daysUntilExpiry(expiryMillis: Int64(expiryDate.timeIntervalSince1970 * 1000))
+                                    let isUrgent = !item.isPurchased && daysLeft <= 3
+                                    let badgeBg: Color = {
+                                        if !item.isPurchased && daysLeft < 0 { return RBColor.crimsonSolid }
+                                        if !item.isPurchased && daysLeft <= 3 { return RBColor.amberSolid }
+                                        return RBColor.darkCardElevated
+                                    }()
+                                    let badgeText: String = {
+                                        if daysLeft < 0 { return l10n.text("已過期", "Expired") }
+                                        if daysLeft == 0 { return l10n.text("今日到期", "Due today") }
+                                        return l10n.text("\(daysLeft)日後到期", "Due in \(daysLeft)d")
+                                    }()
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "clock")
+                                            .font(.system(size: 11))
+                                        Text(badgeText)
+                                            .font(.system(size: 11.5, weight: isUrgent ? .bold : .medium))
+                                    }
+                                    .foregroundStyle(isUrgent ? .white : RBColor.warmSandSubtext)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .background(badgeBg, in: Capsule())
+                                    .overlay {
+                                        if !isUrgent {
+                                            Capsule().stroke(RBColor.darkWarmBorder, lineWidth: 0.8)
+                                        }
+                                    }
+                                    .padding(.leading, 37)
+                                }
+
+                                // 底行：日期（左）＋ 數量加減 stepper ＋ 查價／編輯／刪除（右），同一行對齊
+                                HStack(spacing: 6) {
                                     // 日期（協作清單加埋最後更新者人名）
                                     HStack(spacing: 4) {
                                         Image(systemName: "calendar")
@@ -1483,28 +1550,8 @@ struct MainShoppingView: View {
                                     }
                                     .foregroundStyle(RBColor.warmMutedHint)
 
-                                    // v65 「附近邊間最平」：綠色最平價錢行（已購唔顯示；撳開比較表）
-                                    if !item.isPurchased, let line = vm.cheapestNearbyLine(for: item.name) {
-                                        Button {
-                                            cheapestNearbyItem = item
-                                            activeDialog = .cheapestNearby
-                                        } label: {
-                                            HStack(spacing: 4) {
-                                                Image(systemName: "mappin.and.ellipse")
-                                                    .font(.system(size: 13))
-                                                Text(cheapestNearbyLineText(line))
-                                                    .font(.system(size: 13.5, weight: .bold))
-                                                    .lineLimit(1)
-                                            }
-                                            .foregroundStyle(RBColor.emeraldSolid)
-                                        }
-                                        .buttonStyle(.plain)
-                                    }
-                                }
+                                    Spacer()
 
-                                Spacer()
-
-                                VStack(alignment: .trailing, spacing: 6) {
                                     HStack(spacing: 6) {
                                         Button {
                                             withAnimation(.easeOut(duration: 0.15)) {
@@ -1575,6 +1622,7 @@ struct MainShoppingView: View {
                                         .buttonStyle(.borderless)
                                     }
                                 }
+                                .padding(.leading, 37)
                             }
                             .padding(.horizontal, 12)
                             .padding(.vertical, 12)

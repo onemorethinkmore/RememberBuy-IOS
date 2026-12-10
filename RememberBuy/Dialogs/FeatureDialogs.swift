@@ -5810,7 +5810,7 @@ struct AboutDialog: View {
     var body: some View {
         StandardNavDialog(title: l10n.text("關於記住買 RememberBuy", "About RememberBuy"), systemImage: "info.circle.fill", accentColor: RBColor.coralCTA, onDismiss: onDismiss) {
             VStack(alignment: .leading, spacing: 12) {
-                Text(l10n.text("RememberBuy 記住買 iOS (v79.0)", "RememberBuy iOS (v79.0)"))
+                Text(l10n.text("RememberBuy 記住買 iOS (v80.0)", "RememberBuy iOS (v80.0)"))
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(RBColor.warmIvoryText)
                 Text(l10n.text(
@@ -5835,21 +5835,31 @@ struct StoreBrowseDialog: View {
     @State private var selectedStore: String? = nil
     @State private var showManager = false
 
+    // v80 只計現有清單、未買嘅商品（Android v54.37）：已買咗同已刪清單留低嘅孤兒商品唔計；Firestore 數據唔刪。
+    private var countableItems: [ShoppingItem] {
+        let listIds = Set(vm.lists.compactMap(\.id))
+        return vm.items.filter { !$0.isPurchased && listIds.contains($0.listId) }
+    }
+
     private var storeItems: [ShoppingItem] {
         guard let selectedStore else { return [] }
         if selectedStore.isEmpty {
-            return vm.items.filter { ($0.storeName ?? "").isEmpty }
+            return countableItems.filter { ($0.storeName ?? "").isEmpty }
         }
-        return vm.items.filter { $0.storeName == selectedStore }
+        return countableItems.filter { $0.storeName == selectedStore }
     }
 
     var body: some View {
         StandardNavDialog(title: l10n.text("各店舖的商品", "Items by Store"), systemImage: "tag.fill", accentColor: Color(hex: "#E31837"), onDismiss: onDismiss) {
             VStack(alignment: .leading, spacing: 14) {
+                // v80 計數範圍說明（Android v54.37）：只計現有清單、未買嘅商品
+                Text(l10n.text("現有清單 · 未買", "Current lists · not bought yet"))
+                    .font(.system(size: 13))
+                    .foregroundStyle(RBColor.warmSandSubtext)
                 // 店舖清單（連商品數量）
                 VStack(spacing: 8) {
                     ForEach(vm.storeTags) { tag in
-                        let count = vm.items.filter { $0.storeName == tag.name }.count
+                        let count = countableItems.filter { $0.storeName == tag.name }.count
                         Button {
                             selectedStore = tag.name
                         } label: {
@@ -5878,7 +5888,7 @@ struct StoreBrowseDialog: View {
                         }
                     }
 
-                    let unassigned = vm.items.filter { ($0.storeName ?? "").isEmpty }.count
+                    let unassigned = countableItems.filter { ($0.storeName ?? "").isEmpty }.count
                     Button {
                         selectedStore = ""
                     } label: {
