@@ -1212,14 +1212,19 @@ final class ShoppingViewModel {
         var updatedWatches: [PriceWatch] = []
         for watch in priceWatches {
             let quotes = await SupermarketPriceService.shared.searchPrices(keyword: watch.searchKeyword)
-            let (updated, alert) = PriceNotificationService.evaluate(watch, quotes: quotes)
+            let (updated, alert, priceDrop) = PriceNotificationService.evaluate(watch, quotes: quotes)
             updatedWatches.append(updated)
             if let alert {
                 await PriceNotificationService.postNotification(
                     title: alert.title,
                     body: alert.body,
-                    identifier: "price-\(updated.id ?? updated.searchKeyword)"
+                    identifier: "price-\(updated.id ?? updated.searchKeyword)",
+                    categoryIdentifier: "priceWatch"
                 )
+            }
+            // v87：價錢跌咗即刻通知（同背景 worker 共用同一去重路徑）
+            if let priceDrop {
+                await PriceNotificationService.notifyPriceDropIfNew(watch: updated, drop: priceDrop)
             }
         }
         PriceNotificationService.saveUpdatedWatches(updatedWatches)

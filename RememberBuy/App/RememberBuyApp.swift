@@ -50,6 +50,7 @@ struct RememberBuyApp: App {
         }
         BackupManager.registerBackgroundTask()
         PriceNotificationService.registerBackgroundTask()
+        CouponReminderService.registerBackgroundTask()
     }
 
     @Environment(\.scenePhase) private var scenePhase
@@ -76,6 +77,9 @@ struct RememberBuyApp: App {
                     PriceNotificationService.scheduleNextCheck()
                     // 開 App 時即時查一次價（跌價會出本地通知）
                     await viewModel.refreshAllPriceWatches()
+                    // v87：開 App 時即刻檢查優惠券到期提醒（去重後發通知）
+                    await CouponReminderService.checkAndNotifyIfNeeded()
+                    CouponReminderService.scheduleNextCheckIfNeeded()
                 }
         }
     }

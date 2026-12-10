@@ -50,6 +50,7 @@ targets:
         BGTaskSchedulerPermittedIdentifiers:
           - com.rememberbuy.ios.weeklyBackup
           - com.rememberbuy.ios.priceCheck
+          - com.rememberbuy.ios.couponCheck
         CFBundleDisplayName: "記住買"
         CFBundleIdentifier: "$(PRODUCT_BUNDLE_IDENTIFIER)"
         CFBundleURLTypes:

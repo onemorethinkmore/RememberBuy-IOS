@@ -42,6 +42,8 @@ struct MainShoppingView: View {
     @State private var newItemStoreName: String? = nil
     @State private var showStoreManager = false
     @State private var storeBrowseInitialStore: String? = nil
+    /// v87：由 ⋮ 選單「優惠券到期提醒」或撳優惠券通知開錢包時，直接開優惠券分頁
+    @State private var walletInitialCoupons = false
     @State private var cheapestNearbyItem: ShoppingItem? = nil
     /// v67 「收據掃描入單」：掃描結果底頁（掃描完／由收據記錄撳入都會開）
     /// v68 價錢走勢：撳價格追蹤卡開走勢圖
@@ -300,6 +302,14 @@ struct MainShoppingView: View {
         }
         .ignoresSafeArea(.keyboard)
         // v65 「附近邊間最平」：首頁出現／商品名有變就預載 OPW 價錢（首頁唔會彈定位權限）
+        // v87：撳跌價通知開價格追蹤；撳優惠券提醒通知開錢包優惠券分頁
+        .onReceive(NotificationCenter.default.publisher(for: .rbOpenPriceMonitor)) { _ in
+            activeDialog = .priceMonitor
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .rbOpenCouponWallet)) { _ in
+            walletInitialCoupons = true
+            activeDialog = .loyaltyWallet
+        }
         .task {
             vm.checkLowStockAutoAdd()
             vm.ensureCheapestNearbyData(itemNames: vm.activeItems.map(\.name))
@@ -554,6 +564,8 @@ struct MainShoppingView: View {
             (l10n.text("每月開支統計", "Monthly Spending"), "chart.bar.fill", RBColor.wellcomeRed, nil, { showExpenseStatsPage = true }),
             (l10n.text("關鍵字特價訂閱", "Keyword Deal Alerts"), "bell.fill", RBColor.oceanBlueSolid, nil, { activeDialog = .keywordSubscriptions }),
             (l10n.text("會員卡錢包", "Membership Card Wallet"), "creditcard.fill", Color(hex: "#8B5CF6"), nil, { activeDialog = .loyaltyWallet }),
+            // v87 「優惠券到期提醒」鏡像入口（同錢包一樣紫色）— 直接開錢包優惠券分頁
+            (l10n.text("優惠券到期提醒", "Coupon Expiry Reminders"), "tag.fill", Color(hex: "#8B5CF6"), nil, { walletInitialCoupons = true; activeDialog = .loyaltyWallet }),
             (l10n.text("掃描商品條碼", "Scan Product Barcode"), "barcode.viewfinder", RBColor.oceanBlueSolid, nil, { activeDialog = .barcode }),
             (l10n.text("商品價格追蹤（百佳・惠康特價）", "Price Watch (Deals & Drops)"), "bell.fill", RBColor.stampApricot, vm.priceWatches.count, { activeDialog = .priceMonitor }),
             (l10n.text("資料備份與還原（手機本機 / 雲端）", "Backup & Restore"), "cloud.fill", RBColor.emeraldSolid, nil, { activeDialog = .backup }),
@@ -679,7 +691,7 @@ struct MainShoppingView: View {
                             Text(l10n.text("關於", "About"))
                                 .font(.system(size: 17, weight: .medium))
                                 .foregroundStyle(RBColor.warmIvoryText)
-                            Text("v86.0")
+                            Text("v87.0")
                                 .font(.system(size: 13, weight: .bold))
                                 .foregroundStyle(RBColor.coralCTA)
                                 .padding(.horizontal, 7)
@@ -1814,7 +1826,10 @@ struct MainShoppingView: View {
         case .keywordSubscriptions:
             KeywordSubscriptionsDialog { activeDialog = nil }
         case .loyaltyWallet:
-            LoyaltyWalletDialog { activeDialog = nil }
+            LoyaltyWalletDialog(initialTab: walletInitialCoupons ? .coupons : .cards) {
+                activeDialog = nil
+                walletInitialCoupons = false
+            }
         case .receiptHistory:
             ReceiptHistoryDialog(
                 onOpenReceipt: { receipt in

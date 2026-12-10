@@ -6,6 +6,37 @@ import UserNotifications
 // - BGAppRefreshTask 定期喺背景查價（實際時間由 iOS 系統決定）
 // - 跌到目標價／較上次跌價／有新優惠時，出本地通知
 // - 用 lastAlertSignature 去重，同一個價錢狀態唔會重複通知
+
+// v87：撳通知開返對應頁面（價格追蹤／優惠券錢包）。UNUserNotificationCenter
+// 冇 delegate 嗰陣撳通知只會開 App，唔會去指定頁。
+final class PriceNotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification
+    ) async -> UNNotificationPresentationOptions {
+        [.banner, .sound]
+    }
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse
+    ) async {
+        switch response.notification.request.content.categoryIdentifier {
+        case "priceDrop", "priceWatch":
+            NotificationCenter.default.post(name: .rbOpenPriceMonitor, object: nil)
+        case "couponReminder":
+            NotificationCenter.default.post(name: .rbOpenCouponWallet, object: nil)
+        default:
+            break
+        }
+    }
+}
+
+extension Notification.Name {
+    static let rbOpenPriceMonitor = Notification.Name("rb_open_price_monitor")
+    static let rbOpenCouponWallet = Notification.Name("rb_open_coupon_wallet")
+}
+
 enum PriceNotificationService {
     static let taskID = "com.rememberbuy.ios.priceCheck"
 
@@ -23,9 +54,57 @@ enum PriceNotificationService {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
     }
 
+    private static let notificationDelegate = PriceNotificationDelegate()
+
+    /// v87：價格追蹤通知總開關（PriceMonitorDialog 入面嗰個掣，
+    /// AppStorage 預設 true；UserDefaults 未寫過 key 嗰陣當開）。
+    static var isBackgroundAlertsEnabled: Bool {
+        guard let value = UserDefaults.standard.object(forKey: "rb_price_monitor_bg_enabled") as? Bool else {
+            return true
+        }
+        return value
+    }
+
+    static func isAuthorized() async -> Bool {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        return settings.authorizationStatus == .authorized
+            || settings.authorizationStatus == .provisional
+    }
+
+    // v87：價錢跌咗即刻通知（Android v54.44 對齊）。手動查價（前景
+    // refreshAllPriceWatches）同 6 小時背景 worker 共用呢度。
+    // 去重：同一件貨同一個新價，同一日最多通知一次；同一日再跌低啲
+    // （唔同新價）先會再通知。受總開關同系統通知權限控制。
+    // 現有特價摘要通知（evaluate 嗰 alert）照發，呢個係額外通知。
+    static func notifyPriceDropIfNew(
+        watch: PriceWatch,
+        drop: (oldPrice: Double, newPrice: Double, bestStore: String)
+    ) async {
+        guard isBackgroundAlertsEnabled else { return }
+        guard await isAuthorized() else { return }
+        let key = "\(watch.id ?? watch.searchKeyword)|\(String(format: "%.2f", drop.newPrice))"
+        var notified = PriceDropDedup.load()
+        let today = Calendar.current.startOfDay(for: Date())
+        if let ts = notified[key],
+           Calendar.current.isDate(Date(timeIntervalSince1970: ts), inSameDayAs: today) {
+            return
+        }
+        let title = "價錢跌咗：\(watch.productName)"
+        let body = "\(drop.bestStore) HK$\(String(format: "%.2f", drop.oldPrice)) → HK$\(String(format: "%.2f", drop.newPrice))"
+        await postNotification(
+            title: title,
+            body: body,
+            identifier: "price-drop-\(watch.id ?? watch.searchKeyword)-\(String(format: "%.2f", drop.newPrice))",
+            categoryIdentifier: "priceDrop"
+        )
+        notified[key] = Date().timeIntervalSince1970
+        PriceDropDedup.save(notified)
+    }
+
     // MARK: - Background task
 
     static func registerBackgroundTask() {
+        UNUserNotificationCenter.current().delegate = notificationDelegate
         BGTaskScheduler.shared.register(forTaskWithIdentifier: taskID, using: nil) { task in
             guard let refreshTask = task as? BGAppRefreshTask else { return }
             scheduleNextCheck()
@@ -54,11 +133,14 @@ enum PriceNotificationService {
         for watch in watches {
             if Task.isCancelled { break }
             let quotes = await SupermarketPriceService.shared.searchPrices(keyword: watch.searchKeyword)
-            let (updated, alert) = evaluate(watch, quotes: quotes)
+            let (updated, alert, priceDrop) = evaluate(watch, quotes: quotes)
             updatedWatches.append(updated)
             if let alert {
                 alertedWatchKeys.insert(updated.id ?? updated.searchKeyword)
-                await postNotification(title: alert.title, body: alert.body, identifier: "price-\(updated.id ?? updated.searchKeyword)")
+                await postNotification(title: alert.title, body: alert.body, identifier: "price-\(updated.id ?? updated.searchKeyword)", categoryIdentifier: "priceWatch")
+            }
+            if let priceDrop {
+                await notifyPriceDropIfNew(watch: updated, drop: priceDrop)
             }
         }
         saveUpdatedWatches(updatedWatches)
@@ -170,7 +252,11 @@ enum PriceNotificationService {
 
     // MARK: - Alert evaluation (shared by foreground refresh and background check)
 
-    static func evaluate(_ watch: PriceWatch, quotes: [SupermarketProductQuote]) -> (updated: PriceWatch, alert: (title: String, body: String)?) {
+    static func evaluate(_ watch: PriceWatch, quotes: [SupermarketProductQuote]) -> (
+        updated: PriceWatch,
+        alert: (title: String, body: String)?,
+        priceDrop: (oldPrice: Double, newPrice: Double, bestStore: String)?
+    ) {
         var w = watch
         let wQuote = quotes.first { $0.store.contains("惠康") }
         let pQuote = quotes.first { $0.store.contains("百佳") }
@@ -190,6 +276,14 @@ enum PriceNotificationService {
         let targetHit = w.notifyOnPriceDrop && w.targetPrice != nil && lowest != nil && lowest! <= w.targetPrice!
         let dropped = w.notifyOnPriceDrop && lowest != nil && w.lastLowestPrice != nil && lowest! < w.lastLowestPrice!
         let promoAlert = w.notifyOnPromo && hasPromo
+        // v87：即刻跌價通知事件（同 Android v54.44 一致）：新鮮查價低過上次
+        // 記錄價錢超過 $0.05 先計；新加入追蹤嗰陣未有上次價錢，唔計。
+        let instantDrop: (oldPrice: Double, newPrice: Double, bestStore: String)? = {
+            guard w.notifyOnPriceDrop,
+                  let lowest, let last = w.lastLowestPrice, let store = bestStore,
+                  lowest < last - 0.05 else { return nil }
+            return (last, lowest, store)
+        }()
         let signature = "\(bestStore ?? "")|\(lowest.map { String(format: "%.2f", $0) } ?? "-")|\(offerText ?? "")"
 
         var alert: (title: String, body: String)? = nil
@@ -232,16 +326,19 @@ enum PriceNotificationService {
                 atMillis: nowMs
             )
         }
-        return (w, alert)
+        return (w, alert, instantDrop)
     }
 
     // MARK: - Local notification
 
-    static func postNotification(title: String, body: String, identifier: String) async {
+    static func postNotification(title: String, body: String, identifier: String, categoryIdentifier: String = "") async {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
         content.sound = .default
+        if !categoryIdentifier.isEmpty {
+            content.categoryIdentifier = categoryIdentifier
+        }
         let request = UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
         try? await UNUserNotificationCenter.current().add(request)
     }
@@ -345,5 +442,29 @@ enum PriceNotificationService {
             }
             latest = merged
         }
+    }
+}
+
+/// v87：價錢跌咗即刻通知嘅去重記錄（同 Android v54.44 一致）。
+/// key =「watch id｜新價（兩位小數）」，value = 通知時間（秒）。
+/// 90 日清理、上限 200 條；只存本地，唔同步。
+enum PriceDropDedup {
+    private static let defaultsKey = "rb_price_drop_notified_v1"
+    private static let maxEntries = 200
+    private static let retentionDays = 90
+
+    static func load() -> [String: Double] {
+        (UserDefaults.standard.dictionary(forKey: defaultsKey) as? [String: Double]) ?? [:]
+    }
+
+    static func save(_ records: [String: Double]) {
+        var pruned = records
+        let cutoff = Date().timeIntervalSince1970 - Double(retentionDays * 24 * 3600)
+        pruned = pruned.filter { $0.value >= cutoff }
+        if pruned.count > maxEntries {
+            let sorted = pruned.sorted { $0.value > $1.value }
+            pruned = Dictionary(uniqueKeysWithValues: Array(sorted.prefix(maxEntries)))
+        }
+        UserDefaults.standard.set(pruned, forKey: defaultsKey)
     }
 }
