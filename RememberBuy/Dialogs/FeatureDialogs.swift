@@ -609,6 +609,186 @@ struct SupermarketProductComparison: Identifiable {
     }
 }
 
+// MARK: - VoiceInputBar (v82: moved from home to price page, Android v54.39 parity)
+/// 語音輸入列：藍色咪圓掣 +「語音輸入」+ 語言牌（地球 icon + 粵語／國語／英語）。
+/// 撳咪（或中間文字）即用上次揀嘅語言開始聆聽；聆聽中咪變紅色停止掣，實時顯示辨識緊嘅文字；
+/// 聆聽完將文字＋當時語言經 onTranscript 交返出去（主頁開 VoiceShoppingDialog 解析／加入，重用現有流程）。
+/// 撳語言牌開選擇，揀完記住並即刻用該語言開始聆聽。
+struct VoiceInputBar: View {
+    @Environment(LocalizationManager.self) private var l10n
+    var voiceSpeech: SpeechRecognizerService
+    @Binding var voiceLocaleId: String
+    var onTranscript: (String, String) -> Void
+    @State private var showVoiceLanguagePicker = false
+    @State private var voiceWasRecording = false
+
+    var body: some View {
+        let isRecording = voiceSpeech.isRecording
+        let transcript = voiceSpeech.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        return HStack(spacing: 8) {
+            Button {
+                toggleVoiceInput()
+            } label: {
+                Image(systemName: isRecording ? "stop.fill" : "mic.fill")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(isRecording ? RBColor.crimsonSolid : .white)
+                    .frame(width: 40, height: 40)
+                    .background(isRecording ? .white : RBColor.oceanBlueSolid, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(l10n.text(isRecording ? "停止聆聽" : "語音輸入", isRecording ? "Stop Listening" : "Voice Input"))
+
+            Button {
+                toggleVoiceInput()
+            } label: {
+                Text(
+                    isRecording
+                        ? (transcript.isEmpty ? l10n.text("聆聽中…", "Listening…") : transcript)
+                        : l10n.text("語音輸入", "Voice Input")
+                )
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(RBColor.warmIvoryText)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .buttonStyle(.plain)
+
+            if let err = voiceSpeech.errorMessage, !isRecording {
+                Text(err)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(RBColor.crimsonSolid)
+                    .lineLimit(1)
+                    .frame(maxWidth: 120)
+            }
+
+            Button {
+                showVoiceLanguagePicker = true
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "globe")
+                        .font(.system(size: 13, weight: .bold))
+                    Text(voiceLocaleShortLabel)
+                        .font(.system(size: 13, weight: .bold))
+                        .lineLimit(1)
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(RBColor.oceanBlueSolid, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(l10n.text("選擇語音語言", "Choose Voice Language"))
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(isRecording ? RBColor.crimsonSolid : RBColor.darkWarmBorder, lineWidth: 1))
+        .onChange(of: voiceSpeech.isRecording) { _, now in
+            // 聆聽由開變停：有文字就交返出去做解析／加入（重用現有流程）
+            if voiceWasRecording && !now {
+                let text = voiceSpeech.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !text.isEmpty {
+                    onTranscript(text, voiceLocaleId)
+                }
+            }
+            voiceWasRecording = now
+        }
+        .sheet(isPresented: $showVoiceLanguagePicker) {
+            voiceLanguagePickerSheet
+        }
+    }
+
+    private var voiceLocaleShortLabel: String {
+        let locale = VoiceInputLocale(rawValue: voiceLocaleId) ?? .cantonese
+        return locale.shortLabel(isEnglish: l10n.language == .en)
+    }
+
+    private func toggleVoiceInput() {
+        if voiceSpeech.isRecording {
+            voiceSpeech.stopListening()
+        } else {
+            voiceSpeech.transcript = ""
+            voiceSpeech.errorMessage = nil
+            let locale = voiceLocaleId
+            Task {
+                await voiceSpeech.startListening(localeIdentifier: locale)
+            }
+        }
+    }
+
+    /// 語言選擇：粵語 zh-HK／國語 zh-TW／英語 en-US；揀完記住並即刻用該語言開始聆聽。
+    private var voiceLanguagePickerSheet: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                Image(systemName: "globe")
+                    .font(.system(size: 21, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 36, height: 36)
+                    .background(RBColor.oceanBlueSolid, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                Text(l10n.text("選擇語音語言", "Choose Voice Language"))
+                    .font(.system(size: 21, weight: .bold))
+                    .foregroundStyle(RBColor.warmIvoryText)
+                Spacer()
+                Button {
+                    showVoiceLanguagePicker = false
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(RBColor.onCloseCancelButton)
+                        .frame(width: 34, height: 34)
+                        .background(RBColor.closeCancelButtonBg, in: Circle())
+                }
+                .buttonStyle(.plain)
+            }
+
+            ForEach(VoiceInputLocale.allCases, id: \.self) { locale in
+                Button {
+                    voiceLocaleId = locale.rawValue
+                    VoiceInputLocale.save(locale.rawValue)
+                    showVoiceLanguagePicker = false
+                    // 揀完即刻用該語言開始聆聽
+                    voiceSpeech.transcript = ""
+                    voiceSpeech.errorMessage = nil
+                    Task {
+                        await voiceSpeech.startListening(localeIdentifier: locale.rawValue)
+                    }
+                } label: {
+                    HStack(spacing: 10) {
+                        Text(l10n.text(locale.shortLabel(isEnglish: false), locale.shortLabel(isEnglish: true)))
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(RBColor.warmIvoryText)
+                        Text("(\(locale.rawValue))")
+                            .font(.system(size: 15))
+                            .foregroundStyle(RBColor.warmSandSubtext)
+                        Spacer()
+                        if voiceLocaleId == locale.rawValue {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.system(size: 20, weight: .bold))
+                                .foregroundStyle(RBColor.oceanBlueSolid)
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .background(voiceLocaleId == locale.rawValue ? RBColor.oceanBlueSolid.opacity(0.14) : RBColor.darkCardElevated, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
+
+            Text(l10n.text(
+                "提示：如裝置唔支援所選語言，辨識可能會用返預設語言或提示未能辨識。",
+                "Note: if the device does not support the chosen language, recognition may fall back to the default language or report that it is unavailable."
+            ))
+            .font(.system(size: 14))
+            .foregroundStyle(RBColor.warmSandSubtext)
+
+            Spacer()
+        }
+        .padding(18)
+        .background(RBColor.darkCardSurface)
+        .presentationDetents([.medium])
+    }
+}
+
 struct SupermarketPriceDialog: View {
     @Environment(ShoppingViewModel.self) private var vm
     @Environment(LocalizationManager.self) private var l10n
@@ -618,6 +798,13 @@ struct SupermarketPriceDialog: View {
     var onOpenPriceMonitor: (() -> Void)? = nil
     var onTriggerAIScan: (() -> Void)? = nil
     var onTriggerBarcodeScan: (() -> Void)? = nil
+    /// v82：格價頁語音輸入結果（文字＋當時語言）交返主頁，開 VoiceShoppingDialog 解析／加入。
+    /// iOS 格價頁只由主頁開，speech controller 由格價頁自己建立，一定有，所以 pill 恆常顯示。
+    var onVoiceResult: ((String, String) -> Void)? = nil
+
+    /// v82：格價頁專用語音辨識（同 v81 主頁嗰個一樣，重用 SpeechRecognizerService）
+    @State private var voiceSpeech = SpeechRecognizerService()
+    @State private var voiceLocaleId = VoiceInputLocale.load()
 
     @State private var keyword = ""
     @State private var comparisons: [SupermarketProductComparison] = []
@@ -783,6 +970,11 @@ struct SupermarketPriceDialog: View {
                         .frame(maxWidth: .infinity, minHeight: isLandscape ? 40 : 46)
                         .background(RBColor.stampIndigo, in: Capsule())
                 }
+            }
+
+            // v82 語音輸入：由主頁移入格價頁，放喺「拍照 / 上載圖片」／「掃描條碼」下面、搜尋框上面
+            VoiceInputBar(voiceSpeech: voiceSpeech, voiceLocaleId: $voiceLocaleId) { text, locale in
+                onVoiceResult?(text, locale)
             }
 
             HStack {
@@ -5042,7 +5234,7 @@ struct VoiceShoppingDialog: View {
     @State private var localeId = "zh-HK"
     @State private var didApplyInitialTranscript = false
 
-    /// v81：由主頁語音輸入列傳入——initialLocale = 聆聽時用嘅語言，initialTranscript = 啱啱聆聽到嘅文字
+    /// v82：由格價頁語音輸入列傳入——initialLocale = 聆聽時用嘅語言，initialTranscript = 啱啱聆聽到嘅文字
     /// （直接撳快速新增欄個咪掣開就用預設值：上次記住嘅語言、空白文字）。
     var initialLocale: String = "zh-HK"
     var initialTranscript: String = ""
@@ -5181,7 +5373,7 @@ struct VoiceShoppingDialog: View {
             }
         }
         .onAppear {
-            // v81：主頁語音輸入列聆聽完傳入嚟嘅文字，一次過填入辨識文字框做解析／加入
+            // v82：格價頁語音輸入列聆聽完傳入嚟嘅文字，一次過填入辨識文字框做解析／加入
             if !didApplyInitialTranscript {
                 didApplyInitialTranscript = true
                 let trimmed = initialTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -5195,7 +5387,7 @@ struct VoiceShoppingDialog: View {
     private func localeChip(id: String, title: String) -> some View {
         Button {
             localeId = id
-            // v81：語言選擇記住（同主頁語音輸入列共用同一設定）
+            // v82：語言選擇記住（同格價頁語音輸入列共用同一設定）
             VoiceInputLocale.save(id)
         } label: {
             Text(title)
@@ -5843,7 +6035,7 @@ struct AboutDialog: View {
     var body: some View {
         StandardNavDialog(title: l10n.text("關於記住買 RememberBuy", "About RememberBuy"), systemImage: "info.circle.fill", accentColor: RBColor.coralCTA, onDismiss: onDismiss) {
             VStack(alignment: .leading, spacing: 12) {
-                Text(l10n.text("RememberBuy 記住買 iOS (v81.0)", "RememberBuy iOS (v81.0)"))
+                Text(l10n.text("RememberBuy 記住買 iOS (v82.0)", "RememberBuy iOS (v82.0)"))
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(RBColor.warmIvoryText)
                 Text(l10n.text(
