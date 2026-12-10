@@ -151,7 +151,7 @@ enum CouponReminderService {
             let days = CouponReminders.daysUntilExpiry(item.coupon)
             let store = item.coupon.store.trimmingCharacters(in: .whitespacesAndNewlines)
             let head = store.isEmpty ? item.coupon.title : "\(store) \(item.coupon.title)"
-            return "\(head)（\(CouponReminders.daysLabel(days: days)）"
+            return "\(head)（\(CouponReminders.daysLabel(days: days))）"
         }
         await PriceNotificationService.postNotification(
             title: title,

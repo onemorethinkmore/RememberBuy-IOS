@@ -22,6 +22,6 @@ Android v54.44 對齊（GitHub e03548b）。
 
 ## 其他
 
-- 版本：badge／About v86.0 → v87.0；MARKETING_VERSION 維持 1.0.0。
+- 修正：Codemagic build #82 喺 `CouponStore.swift:154` 編譯失敗（`Cannot find ')' to match`／`Unterminated string literal`）— 嗰行字串插值 `\(CouponReminders.daysLabel(days: days)` 漏咗插值本身嘅收括號，補返做 `\(CouponReminders.daysLabel(days: days))`。其餘 v87 改動檔案已用識處理字串插值嘅檢查器逐個掃過，括號／引號全部平衡。
 - 外觀／語言：沿用現有設計語言（錢包紫、⋮ 選單鏡像），暗黑模式＋自訂主色同繁體中文／英文一樣跟返主頁設定。
 - 驗證：靜態檢查（改動檔案括號平衡）；無本地 Swift compiler，編譯靠 Codemagic。
