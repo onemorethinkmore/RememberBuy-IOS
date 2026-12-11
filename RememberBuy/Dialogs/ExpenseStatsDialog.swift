@@ -56,7 +56,11 @@ struct ExpenseStatsDialog: View {
                 .frame(minWidth: 48, minHeight: 48)
                 .accessibilityLabel(l10n.text("關閉", "Close"))
             }
-            .padding(.horizontal, 14)
+            // v92（Android v54.49 對齊）：標題行左邊距 14pt→18pt——v91 拎走返回箭嘴之後，
+            // 紅色圖表 icon 圓圈離頁邊得 14pt，比下面內容卡片（18pt）貼邊；而家對齊內容
+            // 卡片同 StandardNavDialog 標題（18pt）；右邊 X 圓灰底邊距不變，維持 trailing 14pt。
+            .padding(.leading, 18)
+            .padding(.trailing, 14)
             .padding(.vertical, 8)
 
             Divider().overlay(RBColor.darkWarmBorder)

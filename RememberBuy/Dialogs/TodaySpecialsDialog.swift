@@ -75,7 +75,11 @@ struct TodaySpecialsDialog: View {
             title: l10n.text("今日特價", "Today's Specials"),
             systemImage: "tag.fill",
             accentColor: RBColor.coralCTA,
-            onDismiss: onDismiss
+            onDismiss: onDismiss,
+            // v92（Android v54.49 對齊）：底部掣改做「取消」（頂欄 X 本來已經係
+            // 圓灰底、冇返回箭嘴；iOS 呢頁冇 Android 嗰個資料來源註腳，底部
+            // 取消掣經 StandardNavDialog 固定底部行提供，唔跟內容捲）。
+            dismissLabel: l10n.text("取消", "Cancel")
         ) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 8) {
