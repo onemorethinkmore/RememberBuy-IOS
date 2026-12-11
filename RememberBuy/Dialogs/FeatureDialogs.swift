@@ -4537,6 +4537,7 @@ struct AIImageSearchDialog: View {
     @State private var selectedPhotoItem: PhotosPickerItem? = nil
     @State private var selectedPreviewImage: UIImage? = nil
     @State private var showCameraPicker = false
+    @State private var showAlbumPicker = false
     @State private var isAnalyzing = false
     @State private var recognizedProduct: AIRecognizedProduct? = nil
     @State private var editableKeyword = ""
@@ -4831,6 +4832,7 @@ struct AIImageSearchDialog: View {
                 }
             )
         }
+        .photosPicker(isPresented: $showAlbumPicker, selection: $selectedPhotoItem, matching: .images)
         .onChange(of: selectedPhotoItem) { _, item in
             guard let item else { return }
             selectedPhotoItem = nil
@@ -4879,17 +4881,19 @@ struct AIImageSearchDialog: View {
                         showCameraPicker = true
                     } else {
                         errorMessage = l10n.text(
-                            "相機權限未開啟，請前往「設定 → 記住買」開啟相機，或使用「從相簿上載圖片」。",
-                            "Camera permission denied. Enable Camera in Settings or upload from album."
+                            "相機權限未開啟，已自動改為從相簿上載圖片；亦可前往「設定 → 記住買」開啟相機。",
+                            "Camera permission denied. Opening the photo library instead; you can also enable Camera in Settings."
                         )
+                        showAlbumPicker = true
                     }
                 }
             }
         default:
             errorMessage = l10n.text(
-                "相機權限未開啟，請前往「設定 → 記住買」開啟相機，或使用「從相簿上載圖片」。",
-                "Camera permission denied. Enable Camera in Settings or upload from album."
+                "相機權限未開啟，已自動改為從相簿上載圖片；亦可前往「設定 → 記住買」開啟相機。",
+                "Camera permission denied. Opening the photo library instead; you can also enable Camera in Settings."
             )
+            showAlbumPicker = true
         }
     }
 
@@ -6070,7 +6074,7 @@ struct AboutDialog: View {
     var body: some View {
         StandardNavDialog(title: l10n.text("關於記住買 RememberBuy", "About RememberBuy"), systemImage: "info.circle.fill", accentColor: RBColor.coralCTA, onDismiss: onDismiss) {
             VStack(alignment: .leading, spacing: 12) {
-                Text(l10n.text("RememberBuy 記住買 iOS (v87.0)", "RememberBuy iOS (v87.0)"))
+                Text(l10n.text("RememberBuy 記住買 iOS (v88.0)", "RememberBuy iOS (v88.0)"))
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(RBColor.warmIvoryText)
                 Text(l10n.text(

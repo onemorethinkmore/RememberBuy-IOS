@@ -19,6 +19,7 @@ struct ReceiptScanSourceDialog: View {
     @State private var selectedPhotoItem: PhotosPickerItem? = nil
     @State private var selectedPreviewImage: UIImage? = nil
     @State private var showCameraPicker = false
+    @State private var showAlbumPicker = false
     @State private var isAnalyzing = false
     @State private var errorMessage: String? = nil
 
@@ -152,6 +153,7 @@ struct ReceiptScanSourceDialog: View {
                 }
             )
         }
+        .photosPicker(isPresented: $showAlbumPicker, selection: $selectedPhotoItem, matching: .images)
         .onChange(of: selectedPhotoItem) { _, item in
             guard let item else { return }
             selectedPhotoItem = nil
@@ -200,17 +202,19 @@ struct ReceiptScanSourceDialog: View {
                         showCameraPicker = true
                     } else {
                         errorMessage = l10n.text(
-                            "相機權限未開啟，請前往「設定 → 記住買」開啟相機，或使用「由相簿揀收據相」。",
-                            "Camera permission denied. Enable Camera in Settings or pick from album."
+                            "相機權限未開啟，已自動改為由相簿揀收據相；亦可前往「設定 → 記住買」開啟相機。",
+                            "Camera permission denied. Opening the photo library instead; you can also enable Camera in Settings."
                         )
+                        showAlbumPicker = true
                     }
                 }
             }
         default:
             errorMessage = l10n.text(
-                "相機權限未開啟，請前往「設定 → 記住買」開啟相機，或使用「由相簿揀收據相」。",
-                "Camera permission denied. Enable Camera in Settings or pick from album."
+                "相機權限未開啟，已自動改為由相簿揀收據相；亦可前往「設定 → 記住買」開啟相機。",
+                "Camera permission denied. Opening the photo library instead; you can also enable Camera in Settings."
             )
+            showAlbumPicker = true
         }
     }
 
