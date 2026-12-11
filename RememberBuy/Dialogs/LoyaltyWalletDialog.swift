@@ -442,6 +442,14 @@ private struct LoyaltyCardEditSection: View {
     let onBack: () -> Void
 
     @State private var errorText: String? = nil
+    /// v90 編輯預覽用時間戳（動態卡先用；開咗開關嗰陣重新生成一次）
+    @State private var previewTimestampMillis: Int64 = LoyaltyBarcode.currentTimestampMillis()
+
+    /// v90 編輯預覽嘅 QR 內容：動態卡用「卡號;即時時間戳」，其他用返靜態卡號。
+    private var editPreviewQrContent: String? {
+        guard card.isDynamicQr, card.barcodeFormat == .qr else { return nil }
+        return LoyaltyBarcode.dynamicQrContent(number: card.barcodeValue, timestampMillis: previewTimestampMillis)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -564,6 +572,30 @@ private struct LoyaltyCardEditSection: View {
                 }
             }
 
+            // v90 動態二維碼開關（同 Android v54.47 一致）：只喺格式係 QR 嗰陣出現，
+            // 預設關；舊卡／靜態卡（例如 yuu）唔受影響。Code 128／EAN-13 唔顯示。
+            if card.barcodeFormat == .qr {
+                Toggle(isOn: Binding(
+                    get: { card.isDynamicQr },
+                    set: { newValue in
+                        var updated = card
+                        updated.isDynamicQr = newValue
+                        onChange(updated)
+                    }
+                )) {
+                    Text(l10n.text("動態二維碼（加即時時間戳）", "Dynamic QR (with live timestamp)"))
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(RBColor.warmIvoryText)
+                }
+                .tint(LoyaltyWalletDialog.walletPurple)
+                Text(l10n.text(
+                    "開咗之後，每次打開全屏二維碼都會用即時時間戳重新生成（內容係「卡號;時間戳」），亦可以撳「刷新二維碼」再生成。會員號碼本身唔會變。",
+                    "When on, the fullscreen QR is regenerated with a live timestamp each time it opens (content is \"number;timestamp\"); tap \"Refresh QR\" to regenerate. The member number itself never changes."
+                ))
+                .font(.system(size: 12))
+                .foregroundStyle(RBColor.warmSandSubtext)
+            }
+
             // QR／易賞錢／yuu 誠實提示（同 Android v54.34 一致）
             if card.barcodeFormat == .qr {
                 Text(l10n.text(
@@ -623,8 +655,13 @@ private struct LoyaltyCardEditSection: View {
                 .padding(.vertical, 2)
             }
 
-            // 預覽
-            LoyaltyBarcodeView(card: card, height: 90)
+            // 預覽（v90：動態卡預覽用即時時間戳內容，同 Android v54.47 一致）
+            LoyaltyBarcodeView(card: card, height: 90, qrContentOverride: editPreviewQrContent)
+                .onChange(of: card.isDynamicQr) { _, newValue in
+                    if newValue {
+                        previewTimestampMillis = LoyaltyBarcode.currentTimestampMillis()
+                    }
+                }
 
             if let errorText {
                 Text(errorText)
@@ -917,6 +954,14 @@ private struct LoyaltyCardShowView: View {
     let onDismiss: () -> Void
 
     @State private var originalBrightness: CGFloat? = nil
+    /// v90 動態 QR 用時間戳（動態卡先用；每次打開全屏／撳刷新嗰陣重新生成）
+    @State private var dynamicTimestampMillis: Int64 = LoyaltyBarcode.currentTimestampMillis()
+
+    /// v90 全屏 QR 內容：動態卡用「卡號;即時時間戳」，其他用返靜態卡號。
+    private var fullscreenQrContent: String? {
+        guard card.isDynamicQr, card.barcodeFormat == .qr else { return nil }
+        return LoyaltyBarcode.dynamicQrContent(number: card.barcodeValue, timestampMillis: dynamicTimestampMillis)
+    }
 
     var body: some View {
         ZStack {
@@ -936,7 +981,7 @@ private struct LoyaltyCardShowView: View {
 
                 Spacer()
 
-                LoyaltyBarcodeView(card: card, height: card.barcodeFormat == .qr ? 280 : 200)
+                LoyaltyBarcodeView(card: card, height: card.barcodeFormat == .qr ? 280 : 200, qrContentOverride: fullscreenQrContent)
 
                 Text(LoyaltyBarcode.displayNumber(for: card))
                     .font(.system(size: 24, weight: .bold, design: .monospaced))
@@ -949,6 +994,26 @@ private struct LoyaltyCardShowView: View {
                     .font(.system(size: 14))
                     .foregroundStyle(.gray)
                     .multilineTextAlignment(.center)
+
+                // v90 動態卡：刷新二維碼掣（撳一下用新時間戳再生成；靜態會員號碼
+                // 繼續顯示喺上面，掃唔到嗰陣可以俾收銀手動輸入）
+                if card.isDynamicQr, card.barcodeFormat == .qr {
+                    Button {
+                        dynamicTimestampMillis = LoyaltyBarcode.currentTimestampMillis()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 16, weight: .bold))
+                            Text(l10n.text("刷新二維碼", "Refresh QR"))
+                                .font(.system(size: 16, weight: .bold))
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 20)
+                        .frame(minHeight: 46)
+                        .background(card.color, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
 
                 if isMoneyBackCard(card) {
                     Text(l10n.text(
@@ -990,6 +1055,8 @@ private struct LoyaltyCardShowView: View {
             // 顯示條碼期間螢幕最光，離開還原
             originalBrightness = UIScreen.main.brightness
             UIScreen.main.brightness = 1.0
+            // v90：每次打開全屏二維碼，動態卡用新時間戳重新生成
+            dynamicTimestampMillis = LoyaltyBarcode.currentTimestampMillis()
         }
         .onDisappear {
             if let originalBrightness {
@@ -1002,15 +1069,18 @@ private struct LoyaltyCardShowView: View {
 // MARK: - 條碼圖
 
 /// 白底黑條條碼圖（左右靜區）；唔合格式唔畫。
+/// v90：qrContentOverride 有值嗰陣，QR 用嗰個內容畫（動態卡「卡號;時間戳」），
+/// 否則用返卡號；Code 128／EAN-13 唔受影響。
 private struct LoyaltyBarcodeView: View {
     let card: LoyaltyCard
     let height: CGFloat
+    var qrContentOverride: String? = nil
 
     var body: some View {
         Group {
             switch card.barcodeFormat {
             case .qr:
-                if let image = LoyaltyBarcode.qrImage(card.barcodeValue) {
+                if let image = LoyaltyBarcode.qrImage(qrContentOverride ?? card.barcodeValue) {
                     Image(uiImage: image)
                         .resizable()
                         .interpolation(.none)

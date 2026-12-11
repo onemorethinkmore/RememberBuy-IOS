@@ -30,6 +30,10 @@ struct LoyaltyCard: Codable, Identifiable, Equatable {
     var barcodeValue: String = ""
     /// LoyaltyBarcodeFormat.rawValue
     var format: String = LoyaltyBarcodeFormat.code128.rawValue
+    /// v90 動態二維碼（加即時時間戳，同 Android v54.47 一致）：本地 only，
+    /// 只存喺手機 cards.json，唔經 Firestore、唔 log。舊卡檔案冇呢個欄位，
+    /// Codable 用預設值 false，唔會讀唔到。只對 QR 格式有效。
+    var isDynamicQr: Bool = false
     var createdAt: Double = Date().timeIntervalSince1970 * 1000
 
     static let defaultColorHex = "#8B5CF6"
@@ -105,6 +109,18 @@ enum LoyaltyBarcode {
         case .code128:
             return !v.isEmpty && v.unicodeScalars.allSatisfy { (32...126).contains($0.value) }
         }
+    }
+
+    /// v90 動態 QR 內容：「<卡號>;<即時 epoch 毫秒>」（同 Android v54.47 一致，
+    /// 分號分隔；例如 61331049;1796962377444）。
+    static func dynamicQrContent(number: String, timestampMillis: Int64) -> String {
+        let v = number.trimmingCharacters(in: .whitespacesAndNewlines)
+        return v + ";" + String(timestampMillis)
+    }
+
+    /// 即時 epoch 毫秒。
+    static func currentTimestampMillis() -> Int64 {
+        Int64(Date().timeIntervalSince1970 * 1000)
     }
 
     /// EAN-13 完整 13 位（含正確檢查碼）；唔合格式回傳 nil。
