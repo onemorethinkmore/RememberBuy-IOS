@@ -27,18 +27,12 @@ struct ExpenseStatsDialog: View {
     // v78 全屏頁面：自己頂欄（返回＋紅色圖表 icon＋標題＋關閉 X），內容不變；
     // v85 經 NavigationStack push 開獨立新頁（新視窗），系統導覽列已隱藏，呢個自訂頂欄照舊；
     // v86 改為浮動細視窗（ExpenseStatsFloatingWindow），呢個自訂頂欄照舊（返回／關閉都係 onDismiss）。
+    // v91 頂欄跟「掃描收據」頁（Android v54.48 對齊）：刪走返回箭嘴，呢頁本身
+    // 冇粉紅底，右邊 X 本來已經係 34pt 圓灰底（closeCancelButtonBg），唔使改；
+    // 內容下面新增固定底部「取消」掣（唔跟住捲）。
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                Button(action: onDismiss) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(RBColor.warmIvoryText)
-                        .frame(width: 36, height: 36)
-                }
-                .frame(minWidth: 44, minHeight: 44)
-                .accessibilityLabel(l10n.text("返回", "Back"))
-
                 Image(systemName: "chart.bar.fill")
                     .font(.system(size: 19, weight: .semibold))
                     .foregroundStyle(.white)
@@ -72,6 +66,19 @@ struct ExpenseStatsDialog: View {
                     .padding(18)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+
+            Divider().overlay(RBColor.darkWarmBorder)
+
+            // v91：固定底部「取消」掣（同 StandardNavDialog 底部掣一樣款式，
+            // 右邊圓角灰掣；唔跟住內容捲）。
+            HStack(spacing: 12) {
+                Spacer()
+                Button(l10n.text("取消", "Cancel"), action: onDismiss)
+                    .buttonStyle(CloseCancelCapsuleButtonStyle())
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
+            .background(RBColor.darkCardElevated.opacity(0.6))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {

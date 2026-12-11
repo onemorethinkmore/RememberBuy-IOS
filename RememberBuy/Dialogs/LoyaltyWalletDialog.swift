@@ -41,7 +41,11 @@ struct LoyaltyWalletDialog: View {
             title: l10n.text("會員卡錢包", "Membership Card Wallet"),
             systemImage: "creditcard.fill",
             accentColor: Self.walletPurple,
-            onDismiss: onDismiss
+            onDismiss: onDismiss,
+            // v91：底部「關閉」改做「取消」（Android v54.48 對齊；會員卡／優惠券
+            // 兩個分頁共用同一個對話框，一次改晒；頂欄 X 本來已經係圓灰底、
+            // 冇粉紅底、冇返回箭嘴，唔使改；卡片展示／編輯內頁唔改）。
+            dismissLabel: l10n.text("取消", "Cancel")
         ) {
             VStack(alignment: .leading, spacing: 12) {
                 // v87：會員卡／優惠券分頁

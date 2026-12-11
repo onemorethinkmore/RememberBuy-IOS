@@ -329,159 +329,169 @@ struct ReceiptScanResultSheet: View {
         editableLines.contains { $0.checked && (Double($0.priceText) != nil || Double($0.totalText) != nil) }
     }
 
+    // v91 底部掣固定＋安全區（Android v54.48 對齊）：之前成頁（包括最底
+    // 「全部加入清單／關閉」）係一個撐到內容咁高嘅 VStack，底部只係固定
+    // 14pt padding，冇留安全區高度，細機／多行收據嗰陣兩個掣俾手勢
+    // 導覽列／Home indicator 遮住一半。而家改做：頂部固定，中間內容
+    // （收據行＋合計＋四個動作掣＋提示）全部放喺一個可捲 ScrollView 入面，
+    // 底部兩個掣固定喺下面唔跟住捲，下面留返安全區高度；成張 sheet
+    // 最高 92% 屏幕高。行項目、合計、動作掣、提示、掣功能全部不變。
     var body: some View {
-        ZStack(alignment: .bottom) {
-            Color.black.opacity(0.45)
-                .ignoresSafeArea()
-                .onTapGesture { onDismiss() }
+        GeometryReader { proxy in
+            ZStack(alignment: .bottom) {
+                Color.black.opacity(0.45)
+                    .ignoresSafeArea()
+                    .onTapGesture { onDismiss() }
 
-            VStack(alignment: .leading, spacing: 0) {
-                Capsule()
-                    .fill(RBColor.darkWarmBorder)
-                    .frame(width: 40, height: 4)
-                    .frame(maxWidth: .infinity, alignment: .center)
+                VStack(alignment: .leading, spacing: 0) {
+                    Capsule()
+                        .fill(RBColor.darkWarmBorder)
+                        .frame(width: 40, height: 4)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(.top, 12)
+
+                    HStack {
+                        Text(l10n.text(
+                            "掃描結果 — \(receipt.storeName.isEmpty ? l10n.text("未知店舖", "Unknown store") : receipt.storeName)",
+                            "Scan Result — \(receipt.storeName.isEmpty ? "Unknown store" : receipt.storeName)"
+                        ))
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(RBColor.warmIvoryText)
+                        Spacer()
+                        Button(action: onDismiss) {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundStyle(RBColor.warmSandSubtext)
+                                .frame(width: 30, height: 30)
+                                .background(RBColor.darkCardElevated, in: Circle())
+                        }
+                    }
                     .padding(.top, 12)
 
-                HStack {
                     Text(l10n.text(
-                        "掃描結果 — \(receipt.storeName.isEmpty ? l10n.text("未知店舖", "Unknown store") : receipt.storeName)",
-                        "Scan Result — \(receipt.storeName.isEmpty ? "Unknown store" : receipt.storeName)"
+                        "請核對以下商品，可逐行修改或刪除；「待覆核」嘅行請補填價錢。",
+                        "Please check each item — edit or delete rows as needed; fill in the price for rows marked for review."
                     ))
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(RBColor.warmIvoryText)
-                    Spacer()
-                    Button(action: onDismiss) {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(RBColor.warmSandSubtext)
-                            .frame(width: 30, height: 30)
-                            .background(RBColor.darkCardElevated, in: Circle())
-                    }
-                }
-                .padding(.top, 12)
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(RBColor.warmSandSubtext)
+                    .padding(.top, 4)
 
-                Text(l10n.text(
-                    "請核對以下商品，可逐行修改或刪除；「待覆核」嘅行請補填價錢。",
-                    "Please check each item — edit or delete rows as needed; fill in the price for rows marked for review."
-                ))
-                .font(.system(size: 13.5))
-                .foregroundStyle(RBColor.warmSandSubtext)
-                .padding(.top, 4)
-
-                if editableLines.isEmpty {
-                    Text(l10n.text("未有可加入嘅商品行", "No items to add"))
-                        .font(.system(size: 16))
-                        .foregroundStyle(RBColor.warmSandSubtext)
-                        .padding(.top, 12)
-                } else {
                     ScrollView {
-                        VStack(spacing: 8) {
-                            ForEach($editableLines) { $line in
-                                ReceiptLineEditorRow(
-                                    line: $line,
-                                    onDelete: { editableLines.removeAll { $0.id == line.id } }
-                                )
+                        VStack(alignment: .leading, spacing: 0) {
+                            if editableLines.isEmpty {
+                                Text(l10n.text("未有可加入嘅商品行", "No items to add"))
+                                    .font(.system(size: 16))
+                                    .foregroundStyle(RBColor.warmSandSubtext)
+                                    .padding(.top, 12)
+                            } else {
+                                VStack(spacing: 8) {
+                                    ForEach($editableLines) { $line in
+                                        ReceiptLineEditorRow(
+                                            line: $line,
+                                            onDelete: { editableLines.removeAll { $0.id == line.id } }
+                                        )
+                                    }
+                                }
+                                .padding(.top, 12)
+                            }
+
+                            HStack {
+                                Text(l10n.text("合計", "Total"))
+                                    .font(.system(size: 17, weight: .bold))
+                                    .foregroundStyle(RBColor.warmIvoryText)
+                                Spacer()
+                                Text(hasPricedChecked ? String(format: "$%.2f", checkedTotal) : "—")
+                                    .font(.system(size: 20, weight: .bold))
+                                    .foregroundStyle(RBColor.coralCTA)
+                                    .monospacedDigit()
+                            }
+                            .padding(.top, 12)
+
+                            HStack(spacing: 8) {
+                                ReceiptSheetActionButton(
+                                    systemImage: "arrow.down.to.line",
+                                    label: l10n.text("儲存到手機", "Save to Phone"),
+                                    isDisabled: isBusy
+                                ) { saveToPhone() }
+                                ReceiptSheetActionButton(
+                                    systemImage: "icloud.and.arrow.up",
+                                    label: l10n.text("雲端備份", "Cloud Backup"),
+                                    isDisabled: isBusy
+                                ) { backupToDrive() }
+                                ReceiptSheetActionButton(
+                                    systemImage: "doc.text",
+                                    label: l10n.text("輸出 PDF", "Export PDF"),
+                                    isDisabled: isBusy
+                                ) { exportPDF() }
+                                ReceiptSheetActionButton(
+                                    systemImage: "square.and.arrow.up",
+                                    label: l10n.text("分享", "Share"),
+                                    isDisabled: isBusy
+                                ) { sharePDF() }
+                            }
+                            .padding(.top, 12)
+
+                            if let statusMessage {
+                                Text(statusMessage)
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(RBColor.warmIvoryText)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 8)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(RBColor.coralCTA.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+                                    .padding(.top, 10)
+                            } else {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "info.circle")
+                                        .font(.system(size: 13))
+                                    Text(l10n.text("價錢已記錄為實付價錢", "Prices are recorded as the actual paid prices"))
+                                        .font(.system(size: 13.5))
+                                }
+                                .foregroundStyle(RBColor.coralCTA)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(RBColor.coralCTA.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+                                .padding(.top, 10)
                             }
                         }
-                        .padding(.top, 12)
                     }
-                    .frame(maxHeight: 320)
-                }
 
-                HStack {
-                    Text(l10n.text("合計", "Total"))
-                        .font(.system(size: 17, weight: .bold))
-                        .foregroundStyle(RBColor.warmIvoryText)
-                    Spacer()
-                    Text(hasPricedChecked ? String(format: "$%.2f", checkedTotal) : "—")
-                        .font(.system(size: 20, weight: .bold))
-                        .foregroundStyle(RBColor.coralCTA)
-                        .monospacedDigit()
-                }
-                .padding(.top, 12)
-
-                HStack(spacing: 8) {
-                    ReceiptSheetActionButton(
-                        systemImage: "arrow.down.to.line",
-                        label: l10n.text("儲存到手機", "Save to Phone"),
-                        isDisabled: isBusy
-                    ) { saveToPhone() }
-                    ReceiptSheetActionButton(
-                        systemImage: "icloud.and.arrow.up",
-                        label: l10n.text("雲端備份", "Cloud Backup"),
-                        isDisabled: isBusy
-                    ) { backupToDrive() }
-                    ReceiptSheetActionButton(
-                        systemImage: "doc.text",
-                        label: l10n.text("輸出 PDF", "Export PDF"),
-                        isDisabled: isBusy
-                    ) { exportPDF() }
-                    ReceiptSheetActionButton(
-                        systemImage: "square.and.arrow.up",
-                        label: l10n.text("分享", "Share"),
-                        isDisabled: isBusy
-                    ) { sharePDF() }
-                }
-                .padding(.top, 12)
-
-                if let statusMessage {
-                    Text(statusMessage)
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(RBColor.warmIvoryText)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RBColor.coralCTA.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
-                        .padding(.top, 10)
-                } else {
-                    HStack(spacing: 6) {
-                        Image(systemName: "info.circle")
-                            .font(.system(size: 13))
-                        Text(l10n.text("價錢已記錄為實付價錢", "Prices are recorded as the actual paid prices"))
-                            .font(.system(size: 13.5))
+                    // 固定底部掣：唔跟住內容捲，下面留返安全區高度。
+                    HStack(spacing: 10) {
+                        Button {
+                            addAllToList()
+                        } label: {
+                            Text(l10n.text("全部加入清單", "Add All to List"))
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .background(RBColor.coralCTA, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        Button {
+                            onDismiss()
+                        } label: {
+                            Text(l10n.text("關閉", "Close"))
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundStyle(RBColor.warmIvoryText)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .background(RBColor.darkCardElevated, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .foregroundStyle(RBColor.coralCTA)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RBColor.coralCTA.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
-                    .padding(.top, 10)
+                    .padding(.top, 12)
+                    .padding(.bottom, 6 + proxy.safeAreaInsets.bottom)
                 }
-
-                HStack(spacing: 10) {
-
-                    Button {
-                        addAllToList()
-                    } label: {
-                        Text(l10n.text("全部加入清單", "Add All to List"))
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .background(RBColor.coralCTA, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    Button {
-                        onDismiss()
-                    } label: {
-                        Text(l10n.text("關閉", "Close"))
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(RBColor.warmIvoryText)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .background(RBColor.darkCardElevated, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                }
-                .padding(.top, 12)
-                .padding(.bottom, 6)
+                .padding(.horizontal, 18)
+                .frame(maxHeight: proxy.size.height * 0.92, alignment: .top)
+                .background(
+                    .white,
+                    in: UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24)
+                )
             }
-            .padding(.horizontal, 18)
-            .padding(.bottom, 14)
-            .background(
-                .white,
-                in: UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24)
-            )
         }
         .ignoresSafeArea(.keyboard)
         .fileExporter(

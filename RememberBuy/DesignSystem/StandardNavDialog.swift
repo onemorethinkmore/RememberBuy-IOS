@@ -20,6 +20,9 @@ struct StandardNavDialog<Content: View, FooterActions: View>: View {
     let systemImage: String
     let accentColor: Color
     let onDismiss: () -> Void
+    /// v91：底部掣標籤（預設「關閉」；關鍵字特價／會員卡傳入「取消」，
+    /// 同 Android v54.48 一致；其他用呢個對話框嘅頁唔改）。
+    let dismissLabel: String?
     @ViewBuilder let content: () -> Content
     @ViewBuilder let footerActions: () -> FooterActions
 
@@ -28,6 +31,7 @@ struct StandardNavDialog<Content: View, FooterActions: View>: View {
         systemImage: String,
         accentColor: Color = RBColor.coralCTA,
         onDismiss: @escaping () -> Void,
+        dismissLabel: String? = nil,
         @ViewBuilder content: @escaping () -> Content,
         @ViewBuilder footerActions: @escaping () -> FooterActions = { EmptyView() }
     ) {
@@ -35,6 +39,7 @@ struct StandardNavDialog<Content: View, FooterActions: View>: View {
         self.systemImage = systemImage
         self.accentColor = accentColor
         self.onDismiss = onDismiss
+        self.dismissLabel = dismissLabel
         self.content = content
         self.footerActions = footerActions
     }
@@ -96,10 +101,11 @@ struct StandardNavDialog<Content: View, FooterActions: View>: View {
                     Divider().overlay(RBColor.darkWarmBorder)
 
                     // Footer Row with Mandatory #4B5563 Close Button
+                    // (v91: dismissLabel 有值就用佢，否則「關閉」)
                     HStack(spacing: 12) {
                         footerActions()
                         Spacer()
-                        Button(l10n.text("關閉", "Close"), action: onDismiss)
+                        Button(dismissLabel ?? l10n.text("關閉", "Close"), action: onDismiss)
                             .buttonStyle(CloseCancelCapsuleButtonStyle())
                     }
                     .padding(.horizontal, 18)

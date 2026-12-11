@@ -326,12 +326,16 @@ struct TodaySpecialsDialog: View {
                         .monospacedDigit()
                         .lineLimit(1)
                 }
+                // v91 優惠牌唔再截斷（Android v54.48 對齊）：之前 lineLimit(1)＋後面
+                // Spacer 夾窄，長優惠（例如「買2件$14.00」）截到得「買…」。
+                // 而家最多兩行＋layoutPriority(1)，優惠牌優先攞位，+掣不變。
                 if !special.offerText.isEmpty {
                     Text(special.offerText)
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(.white)
-                        .lineLimit(1)
+                        .lineLimit(2)
                         .minimumScaleFactor(0.8)
+                        .layoutPriority(1)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 2)
                         .background(RBColor.coralCTA, in: Capsule())
