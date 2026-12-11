@@ -691,7 +691,7 @@ struct MainShoppingView: View {
                             Text(l10n.text("關於", "About"))
                                 .font(.system(size: 17, weight: .medium))
                                 .foregroundStyle(RBColor.warmIvoryText)
-                            Text("v88.0")
+                            Text("v89.0")
                                 .font(.system(size: 13, weight: .bold))
                                 .foregroundStyle(RBColor.coralCTA)
                                 .padding(.horizontal, 7)

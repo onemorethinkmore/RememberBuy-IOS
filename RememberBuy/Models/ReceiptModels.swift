@@ -71,6 +71,10 @@ struct ScannedReceipt: Codable, Hashable, Identifiable {
     var imageFileName: String? = nil
     /// 建立時間（毫秒 epoch，同 Android 一致）。
     var createdAtMillis: Int64 = 0
+    /// v89 收據分類（本地 only，同 Android v54.46 一致）：食品雜貨／日用品／
+    /// 個人護理／藥品／其他或手打；舊收據冇呢個欄位就預設 ""（顯示「未分類」）。
+    /// 只存喺本地收據 JSON，唔經 Firestore，唔做分類統計。
+    var category: String = ""
 
     var createdAt: Date { Date(timeIntervalSince1970: TimeInterval(createdAtMillis) / 1000) }
 
@@ -90,7 +94,7 @@ struct ScannedReceipt: Codable, Hashable, Identifiable {
     func displayTotal() -> Double? { total ?? computedTotal() }
 
     enum CodingKeys: String, CodingKey {
-        case id, storeName, dateText, total, lines, imageFileName, createdAtMillis
+        case id, storeName, dateText, total, lines, imageFileName, createdAtMillis, category
     }
 
     init(
@@ -100,7 +104,8 @@ struct ScannedReceipt: Codable, Hashable, Identifiable {
         total: Double? = nil,
         lines: [ReceiptLineItem] = [],
         imageFileName: String? = nil,
-        createdAtMillis: Int64 = 0
+        createdAtMillis: Int64 = 0,
+        category: String = ""
     ) {
         self.id = id
         self.storeName = storeName
@@ -109,6 +114,7 @@ struct ScannedReceipt: Codable, Hashable, Identifiable {
         self.lines = lines
         self.imageFileName = imageFileName
         self.createdAtMillis = createdAtMillis
+        self.category = category
     }
 
     init(from decoder: Decoder) throws {
@@ -120,5 +126,6 @@ struct ScannedReceipt: Codable, Hashable, Identifiable {
         lines = (try? c.decodeIfPresent([ReceiptLineItem].self, forKey: .lines)) ?? []
         imageFileName = try? c.decodeIfPresent(String.self, forKey: .imageFileName)
         createdAtMillis = (try? c.decodeIfPresent(Int64.self, forKey: .createdAtMillis)) ?? 0
+        category = (try? c.decodeIfPresent(String.self, forKey: .category)) ?? ""
     }
 }
