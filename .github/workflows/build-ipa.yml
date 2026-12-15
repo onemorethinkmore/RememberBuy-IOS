@@ -77,4 +77,4 @@ jobs:
         with:
           name: RememberBuy-Unsigned-IPA
           path: build/RememberBuy-Unsigned.ipa
-          retention-days: 30
+          retention-days: 3
