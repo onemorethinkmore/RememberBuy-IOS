@@ -35,6 +35,16 @@ jobs:
             grep -o "<key>PROJECT_ID</key>[[:space:]]*<string>[^<]*</string>" RememberBuy/Resources/GoogleService-Info.plist || true
           fi
 
+      # v94：IG 幻彩漸變 app icon。PNG 二進制入唔到 snapshot push，
+      # 以 base64 文字存喺 icon-src/，build 前解碼入 asset catalog，
+      # 再用 sips 衍生 256px 關於頁 icon（同 Android v54.61/v54.62 對齊）。
+      - name: Decode gradient app icon
+        run: |
+          base64 -D -i icon-src/AppIcon-1024.png.b64 -o RememberBuy/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png
+          mkdir -p RememberBuy/Resources/Assets.xcassets/AboutIcon.imageset
+          sips -z 256 256 RememberBuy/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png --out RememberBuy/Resources/Assets.xcassets/AboutIcon.imageset/AboutIcon.png
+          ls -la RememberBuy/Resources/Assets.xcassets/AppIcon.appiconset/ RememberBuy/Resources/Assets.xcassets/AboutIcon.imageset/
+
       - name: Generate Xcode project with XcodeGen
         run: xcodegen generate
 
@@ -65,12 +75,39 @@ jobs:
             fi
           done
 
-      - name: Package Unsigned IPA
+      # v94：同 codemagic.yaml 一致 — package 前 ad-hoc 簽 nested frameworks、
+      # widget extension 同 app 並嵌入 entitlements，等 SideStore／AltStore
+      # 知要 provision App Group（主頁小工具先攞到數據）。Archive 本身照舊
+      # 完全唔簽名；ad-hoc 簽名係俾 sideload 工具重簽嘅，唔影響安裝流程。
+      - name: Package Unsigned IPA (ad-hoc sign app + widget with entitlements)
         run: |
+          set -e
           mkdir -p build/Payload
           cp -R build/RememberBuy.xcarchive/Products/Applications/RememberBuy.app build/Payload/
+          APP="build/Payload/RememberBuy.app"
+          if [ -d "$APP/Frameworks" ]; then
+            for fw in "$APP"/Frameworks/*.framework "$APP"/Frameworks/*.dylib; do
+              [ -e "$fw" ] || continue
+              echo "Ad-hoc signing nested code: $fw"
+              codesign --force --sign - "$fw"
+            done
+          fi
+          echo "Ad-hoc signing widget extension with entitlements"
+          codesign --force --sign - \
+            --entitlements RememberBuyWidget/RememberBuyWidget.entitlements \
+            "$APP/PlugIns/RememberBuyWidget.appex"
+          echo "Ad-hoc signing app with entitlements"
+          codesign --force --sign - \
+            --entitlements RememberBuy/App/RememberBuy.entitlements \
+            "$APP"
+          echo "Verifying signatures"
+          codesign --verify --verbose "$APP/PlugIns/RememberBuyWidget.appex"
+          codesign --verify --verbose "$APP"
+          echo "Embedded app entitlements:"
+          codesign -d --entitlements :- "$APP" || true
           cd build
           zip -qry RememberBuy-Unsigned.ipa Payload
+          echo "Packaged RememberBuy-Unsigned.ipa"
 
       - name: Upload Unsigned IPA Artifact
         uses: actions/upload-artifact@v4
