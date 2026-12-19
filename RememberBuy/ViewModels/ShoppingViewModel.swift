@@ -2289,7 +2289,8 @@ final class ShoppingViewModel {
     var receiptHistory: [ScannedReceipt] = []
 
     func refreshReceiptHistory() {
-        receiptHistory = ReceiptStore.loadRecords()
+        // v96：手動開支唔係收據，收據記錄頁濾走（Android v54.64 對齊）。
+        receiptHistory = ReceiptStore.loadRecords().filter { !$0.isManual }
     }
 
     /// 將收據行加入而家嘅清單：同名行先合併（數量相加，價錢用第一個有價錢嘅）；

@@ -1047,7 +1047,9 @@ struct MainShoppingView: View {
             .padding(.bottom, 24)
         }
         .onAppear {
+            // v96：最近收據濾走手動開支（Android v54.64 對齊）。
             recentReceipts = Array(ReceiptStore.loadRecords()
+                .filter { !$0.isManual }
                 .sorted { $0.createdAtMillis > $1.createdAtMillis }
                 .prefix(5))
         }
@@ -1233,7 +1235,7 @@ struct MainShoppingView: View {
                     entryDivider
                     entryRow(symbol: "info.circle.fill", color: RBColor.coralCTA,
                              zh: "關於", en: "About",
-                             subZh: "記住買 iOS v95.0", subEn: "RememberBuy iOS v95.0") {
+                             subZh: "記住買 iOS v96.0", subEn: "RememberBuy iOS v96.0") {
                         activeDialog = .about
                     }
                 }

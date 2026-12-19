@@ -75,6 +75,12 @@ struct ScannedReceipt: Codable, Hashable, Identifiable {
     /// 個人護理／藥品／其他或手打；舊收據冇呢個欄位就預設 ""（顯示「未分類」）。
     /// 只存喺本地收據 JSON，唔經 Firestore，唔做分類統計。
     var category: String = ""
+    /// v96 手動開支（Android v54.64 對齊）：true = 用家喺開支統計手動輸入嘅
+    /// 一筆開支，唔係掃描收據；同收據存同一個 ReceiptStore，月結自然係
+    /// 收據＋手動。冇相、冇逐行明細；收據記錄頁同最近收據會濾走。
+    var isManual: Bool = false
+    /// v96 手動開支嘅商品／項目名稱（isManual 先有值）。
+    var itemName: String = ""
 
     var createdAt: Date { Date(timeIntervalSince1970: TimeInterval(createdAtMillis) / 1000) }
 
@@ -94,7 +100,7 @@ struct ScannedReceipt: Codable, Hashable, Identifiable {
     func displayTotal() -> Double? { total ?? computedTotal() }
 
     enum CodingKeys: String, CodingKey {
-        case id, storeName, dateText, total, lines, imageFileName, createdAtMillis, category
+        case id, storeName, dateText, total, lines, imageFileName, createdAtMillis, category, isManual, itemName
     }
 
     init(
@@ -105,7 +111,9 @@ struct ScannedReceipt: Codable, Hashable, Identifiable {
         lines: [ReceiptLineItem] = [],
         imageFileName: String? = nil,
         createdAtMillis: Int64 = 0,
-        category: String = ""
+        category: String = "",
+        isManual: Bool = false,
+        itemName: String = ""
     ) {
         self.id = id
         self.storeName = storeName
@@ -115,6 +123,8 @@ struct ScannedReceipt: Codable, Hashable, Identifiable {
         self.imageFileName = imageFileName
         self.createdAtMillis = createdAtMillis
         self.category = category
+        self.isManual = isManual
+        self.itemName = itemName
     }
 
     init(from decoder: Decoder) throws {
@@ -127,5 +137,7 @@ struct ScannedReceipt: Codable, Hashable, Identifiable {
         imageFileName = try? c.decodeIfPresent(String.self, forKey: .imageFileName)
         createdAtMillis = (try? c.decodeIfPresent(Int64.self, forKey: .createdAtMillis)) ?? 0
         category = (try? c.decodeIfPresent(String.self, forKey: .category)) ?? ""
+        isManual = (try? c.decodeIfPresent(Bool.self, forKey: .isManual)) ?? false
+        itemName = (try? c.decodeIfPresent(String.self, forKey: .itemName)) ?? ""
     }
 }

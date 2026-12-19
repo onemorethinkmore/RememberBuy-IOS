@@ -8,6 +8,7 @@ import SwiftUI
 /// 冇總額又冇行價嘅收據唔計，並喺來源說明講明。收據行冇分類，
 /// 所以唔做分類 breakdown。
 struct ExpenseStatsDialog: View {
+    @Environment(ShoppingViewModel.self) private var vm
     @Environment(LocalizationManager.self) private var l10n
     let onScanReceipt: () -> Void
     let onDismiss: () -> Void
@@ -18,6 +19,9 @@ struct ExpenseStatsDialog: View {
     /// v89：撳鉛筆改緊嘅收據（開編輯 sheet）、撳垃圾桶等緊確認刪除嘅收據。
     @State private var editingReceipt: ScannedReceipt? = nil
     @State private var deletingReceipt: ScannedReceipt? = nil
+    /// v96 手動開支（Android v54.64 對齊）：新增／修改手動開支 sheet。
+    @State private var showAddManual = false
+    @State private var editingManual: ScannedReceipt? = nil
     /// v95 每月預算（Android v54.58）：本地儲存，開支統計最頂顯示。
     @State private var monthlyBudget: Double? = MonthlyBudgetStore.loadBudget()
     @State private var showBudgetEdit = false
@@ -26,6 +30,17 @@ struct ExpenseStatsDialog: View {
 
     /// v89：改完／刪完即刻由 ReceiptStore 重新讀，上面嘅統計（總額／對比／柱圖／超市比例）即刻重新計。
     private func reloadReceipts() { receipts = ReceiptStore.loadRecords() }
+
+    /// v96：儲存收據修改／手動開支（新增或修改）後重新讀取，
+    /// 並檢查每月預算 80%／100% 通知（手動開支跨門檻一樣通知）。
+    private func saveEntry(_ entry: ScannedReceipt) {
+        let before = receipts
+        if ReceiptStore.saveRecord(entry) {
+            reloadReceipts()
+            let after = receipts
+            Task { await MonthlyBudgetNotifier.checkAfterReceiptChange(before: before, after: after) }
+        }
+    }
 
     // v78 全屏頁面：自己頂欄（返回＋紅色圖表 icon＋標題＋關閉 X），內容不變；
     // v85 經 NavigationStack push 開獨立新頁（新視窗），系統導覽列已隱藏，呢個自訂頂欄照舊；
@@ -94,17 +109,34 @@ struct ExpenseStatsDialog: View {
         }
         .task { receipts = ReceiptStore.loadRecords() }
         .sheet(item: $editingReceipt) { receipt in
-            EditReceiptSheet(receipt: receipt) { updated in
-                let before = receipts
-                if ReceiptStore.saveRecord(updated) {
-                    reloadReceipts()
-                    let after = receipts
-                    Task { await MonthlyBudgetNotifier.checkAfterReceiptChange(before: before, after: after) }
-                }
+            ExpenseEntrySheet(existing: receipt, isManual: false) { updated in
+                saveEntry(updated)
                 editingReceipt = nil
             } onCancel: {
                 editingReceipt = nil
             }
+            .environment(vm)
+            .environment(l10n)
+        }
+        .sheet(isPresented: $showAddManual) {
+            ExpenseEntrySheet(existing: nil, isManual: true) { entry in
+                saveEntry(entry)
+                showAddManual = false
+            } onCancel: {
+                showAddManual = false
+            }
+            .environment(vm)
+            .environment(l10n)
+        }
+        .sheet(item: $editingManual) { entry in
+            ExpenseEntrySheet(existing: entry, isManual: true) { updated in
+                saveEntry(updated)
+                editingManual = nil
+            } onCancel: {
+                editingManual = nil
+            }
+            .environment(vm)
+            .environment(l10n)
         }
         .sheet(isPresented: $showBudgetEdit) {
             MonthlyBudgetEditSheet(currentBudget: monthlyBudget) { amount in
@@ -116,7 +148,9 @@ struct ExpenseStatsDialog: View {
             }
         }
         .alert(
-            l10n.text("刪除收據", "Delete Receipt"),
+            deletingReceipt?.isManual == true
+                ? l10n.text("刪除手動開支", "Delete Manual Entry")
+                : l10n.text("刪除收據", "Delete Receipt"),
             isPresented: Binding(
                 get: { deletingReceipt != nil },
                 set: { if !$0 { deletingReceipt = nil } }
@@ -139,6 +173,13 @@ struct ExpenseStatsDialog: View {
 
     /// v89：刪除確認對話框顯示商戶・日期・總額（同 Android v54.46 一致）。
     private func deleteConfirmMessage(_ receipt: ScannedReceipt) -> String {
+        if receipt.isManual {
+            let total = receipt.displayTotal().map { String(format: "$%.2f", $0) } ?? "—"
+            return l10n.text(
+                "刪除「\(receipt.itemName)」\(total)？刪除後唔再計入開支統計。",
+                "Delete '\(receipt.itemName)' \(total)? It will no longer count in spending stats."
+            )
+        }
         let store = receipt.storeName.isEmpty
             ? l10n.text("未指定店舖", "No store")
             : receipt.storeName
@@ -155,7 +196,39 @@ struct ExpenseStatsDialog: View {
             VStack(alignment: .leading, spacing: 16) {
                 monthlyBudgetCard(spentThisMonth: s.currentMonthTotal)
 
-                if s.countedReceipts == 0 {
+                // v96（Android v54.64/v54.66 對齊）：預算卡下面「新增開支」
+                // （珊瑚）＋「掃描單據」（藍）各佔一半闊；空狀態都見到，
+                // 未掃過收據都可以先手動入第一筆。
+                HStack(spacing: 10) {
+                    Button {
+                        showAddManual = true
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "plus")
+                            Text(l10n.text("新增開支", "Add Expense"))
+                                .font(.system(size: 16, weight: .bold))
+                        }
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, minHeight: 46)
+                        .background(RBColor.coralCTA, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    Button {
+                        onScanReceipt()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "camera.fill")
+                            Text(l10n.text("掃描單據", "Scan Receipt"))
+                                .font(.system(size: 16, weight: .bold))
+                        }
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, minHeight: 46)
+                        .background(RBColor.oceanBlueSolid, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if s.countedReceipts == 0 && s.countedManual == 0 {
                     VStack(alignment: .leading, spacing: 12) {
                         Text(l10n.text(
                             "暫時未有收據記錄。掃描收據之後，呢度會自動統計每月買餸開支。",
@@ -188,6 +261,18 @@ struct ExpenseStatsDialog: View {
                             .font(.system(size: 34, weight: .bold))
                             .foregroundStyle(RBColor.wellcomeRed)
                             .monospacedDigit()
+                        // v96：有手動開支嗰陣顯示拆分，兩個加埋等於月結總數。
+                        if s.currentMonthManualTotal > 0 {
+                            Text(l10n.text(
+                                "收據 " + String(format: "$%.2f", s.currentMonthReceiptTotal)
+                                    + " ＋ 手動 " + String(format: "$%.2f", s.currentMonthManualTotal),
+                                "Receipts " + String(format: "$%.2f", s.currentMonthReceiptTotal)
+                                    + " + Manual " + String(format: "$%.2f", s.currentMonthManualTotal)
+                            ))
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(RBColor.warmSandSubtext)
+                            .monospacedDigit()
+                        }
                         if let pct = s.vsLastMonthPercent {
                             Text(l10n.text(
                                 String(format: "比上月%@ %.0f%%", pct >= 0 ? "多" : "少", abs(pct)),
@@ -406,20 +491,17 @@ struct ExpenseStatsDialog: View {
     private var receiptRecordsSection: some View {
         let groups = ExpenseStats.groupReceiptsByMonth(receipts: receipts)
         return VStack(alignment: .leading, spacing: 12) {
-            Text(l10n.text("收據記錄", "Receipt Records"))
+            Text(l10n.text("開支記錄", "Expense Records"))
                 .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(RBColor.warmIvoryText)
             if groups.isEmpty {
-                Text(l10n.text("最近 6 個月冇收據記錄。", "No receipts in the last 6 months."))
+                Text(l10n.text("最近 6 個月冇開支記錄。", "No expense records in the last 6 months."))
                     .font(.system(size: 14))
                     .foregroundStyle(RBColor.warmSandSubtext)
             } else {
                 ForEach(groups) { group in
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(l10n.text(
-                            "\(group.year)年\(group.month)月 · \(group.totalText) · \(group.receipts.count)張",
-                            "\(group.year)/\(group.month) · \(group.totalText) · \(group.receipts.count)"
-                        ))
+                        Text(groupHeaderText(group))
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(RBColor.warmIvoryText)
                         ForEach(group.receipts) { receipt in
@@ -431,6 +513,18 @@ struct ExpenseStatsDialog: View {
         }
     }
 
+    /// v96：組標題「2026年12月 · $433 · 1張收據 · 2筆手動」（冇嗰類唔顯示）。
+    private func groupHeaderText(_ group: ReceiptMonthGroup) -> String {
+        var parts = [l10n.text("\(group.year)年\(group.month)月", "\(group.year)/\(group.month)"), group.totalText]
+        if group.receiptCount > 0 {
+            parts.append(l10n.text("\(group.receiptCount)張收據", "\(group.receiptCount) receipts"))
+        }
+        if group.manualCount > 0 {
+            parts.append(l10n.text("\(group.manualCount)筆手動", "\(group.manualCount) manual"))
+        }
+        return parts.joined(separator: " · ")
+    }
+
     /// v89：收據記錄每行 — 日期、商戶名、分類（有先顯示）、總額，右邊鉛筆改＋垃圾桶刪。
     private func receiptRecordRow(_ receipt: ScannedReceipt) -> some View {
         HStack(spacing: 10) {
@@ -440,7 +534,9 @@ struct ExpenseStatsDialog: View {
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(RBColor.warmIvoryText)
                         .monospacedDigit()
-                    Text(receipt.storeName.isEmpty ? l10n.text("未指定店舖", "No store") : receipt.storeName)
+                    Text(receipt.isManual
+                        ? receipt.itemName
+                        : (receipt.storeName.isEmpty ? l10n.text("未指定店舖", "No store") : receipt.storeName))
                         .font(.system(size: 14))
                         .foregroundStyle(RBColor.warmIvoryText)
                         .lineLimit(1)
@@ -454,7 +550,13 @@ struct ExpenseStatsDialog: View {
                             .lineLimit(1)
                     }
                 }
-                if receipt.dateText.isEmpty {
+                if receipt.isManual {
+                    // v96：手動行副行「手動 · 店舖 · 分類」（有先顯示）。
+                    Text(manualSubtitle(receipt))
+                        .font(.system(size: 12))
+                        .foregroundStyle(RBColor.warmSandSubtext)
+                        .lineLimit(1)
+                } else if receipt.dateText.isEmpty {
                     Text(l10n.text("冇日期", "No date"))
                         .font(.system(size: 12))
                         .foregroundStyle(RBColor.warmSandSubtext)
@@ -465,7 +567,9 @@ struct ExpenseStatsDialog: View {
                 .font(.system(size: 15, weight: .bold))
                 .foregroundStyle(RBColor.warmIvoryText)
                 .monospacedDigit()
-            Button { editingReceipt = receipt } label: {
+            Button {
+                if receipt.isManual { editingManual = receipt } else { editingReceipt = receipt }
+            } label: {
                 Image(systemName: "pencil")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(RBColor.parknshopBlue)
@@ -473,7 +577,9 @@ struct ExpenseStatsDialog: View {
                     .background(RBColor.darkCardSurface, in: Circle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(l10n.text("修改收據", "Edit Receipt"))
+            .accessibilityLabel(receipt.isManual
+                ? l10n.text("修改手動開支", "Edit Manual Entry")
+                : l10n.text("修改收據", "Edit Receipt"))
             Button { deletingReceipt = receipt } label: {
                 Image(systemName: "trash")
                     .font(.system(size: 15, weight: .semibold))
@@ -482,9 +588,18 @@ struct ExpenseStatsDialog: View {
                     .background(RBColor.darkCardSurface, in: Circle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(l10n.text("刪除收據", "Delete Receipt"))
+            .accessibilityLabel(receipt.isManual
+                ? l10n.text("刪除手動開支", "Delete Manual Entry")
+                : l10n.text("刪除收據", "Delete Receipt"))
         }
         .padding(.vertical, 4)
+    }
+
+    private func manualSubtitle(_ receipt: ScannedReceipt) -> String {
+        var parts = [l10n.text("手動", "Manual")]
+        if !receipt.storeName.isEmpty { parts.append(receipt.storeName) }
+        if !receipt.category.isEmpty { parts.append(receipt.category) }
+        return parts.joined(separator: " · ")
     }
 
     private func sourceNote(_ s: ExpenseSummary) -> String {
@@ -492,6 +607,12 @@ struct ExpenseStatsDialog: View {
             "根據 \(s.countedReceipts) 張本地收據記錄統計（月份用收據日期，冇日期就用儲存時間）。",
             "Based on \(s.countedReceipts) local receipt record(s) (month from receipt date, else save time)."
         )
+        if s.countedManual > 0 {
+            note += l10n.text(
+                "另有 \(s.countedManual) 筆手動開支一齊計入。",
+                " \(s.countedManual) manual entr\(s.countedManual == 1 ? "y is" : "ies are") included."
+            )
+        }
         if s.skippedReceipts > 0 {
             note += l10n.text(
                 "另有 \(s.skippedReceipts) 張收據冇總額又冇行價，冇計入。",
@@ -502,91 +623,212 @@ struct ExpenseStatsDialog: View {
     }
 }
 
-/// v89 修改收據對話框（Android v54.46 對齊）：改總額（必填、大過 0）、
-/// 日期（圖形日曆選擇器）、商戶（快選＋手打）、分類（快選＋手打，最多 20 字）。
-/// 改完嘅總額直接取代原本總額（原本由各行加出嚟嘅，改完以手動總額為準）；
-/// 改日期會搬去另一個月，統計即刻跟住變。逐行貨品明細唔喺度改。
-struct EditReceiptSheet: View {
+/// v96 開支輸入對話框：新增／修改手動開支（Android v54.64–v54.66 對齊）
+/// 同修改收據（Android v54.67 對齊）共用同一套商店／分類選擇。
+/// - 手動：商品名（必填）＋價錢（必填、大過 0）＋日期＋「各商店」＋「各分類」，
+///   標題珊瑚圓底收據 icon。
+/// - 修改收據：總額（必填、大過 0）＋日期＋「全部商店」＋「全部分類」，
+///   標題藍色圓底鉛筆 icon。
+/// 商店跟 app 內全部商店清單（storeTags 品牌實色）、分類跟全部種類
+/// （內置＋自訂，種類實色），白字；揀咗加白邊＋剔號＋粗體，再撳一次取消。
+/// 「新增商店」／「新增分類」開管理頁（疊喺對話框上面），新增完自動揀返。
+/// 手打欄保留，舊值（例如錢大媽／食品雜貨）唔喺清單都照顯示、照儲存。
+/// 底部「儲存」珊瑚實色底、「關閉」灰底放最右邊。
+struct ExpenseEntrySheet: View {
+    @Environment(ShoppingViewModel.self) private var vm
     @Environment(LocalizationManager.self) private var l10n
-    let receipt: ScannedReceipt
+    /// nil = 新增手動開支；有值 = 修改（手動或收據由 isManual 分）。
+    let existing: ScannedReceipt?
+    let isManual: Bool
     let onSave: (ScannedReceipt) -> Void
     let onCancel: () -> Void
 
+    @State private var nameText: String = ""
     @State private var amountText: String = ""
     @State private var selectedDate: Date = Date()
     @State private var storeText: String = ""
     @State private var categoryText: String = ""
     @State private var showError: Bool = false
+    @State private var showStoreManager = false
+    @State private var showCategoryManager = false
+    @State private var storeNamesBefore: [String] = []
+    @State private var categoryNamesBefore: [String] = []
 
-    private let storePicks = ["惠康", "百佳", "萬寧", "屈臣氏", "759阿信屋"]
-    private let categoryPicks = ["食品雜貨", "日用品", "個人護理", "藥品", "其他"]
+    private var title: String {
+        if !isManual { return l10n.text("修改收據", "Edit Receipt") }
+        return existing == nil
+            ? l10n.text("新增開支", "Add Expense")
+            : l10n.text("修改手動開支", "Edit Manual Entry")
+    }
 
-    /// 金額驗證：一定要係有限、大過 0 嘅數字（同 Android parseReceiptAmount 一致）。
+    /// 全部種類清單（內置＋自訂，同首頁一致）。
+    private var allCategories: [String] {
+        let baseCats = ["蔬菜", "生果", "肉品", "海鮮", "飲料", "零食", "乾貨", "調味料", "日常用品", "冷凍", "其他"]
+        let customNames = vm.customCategories.map(\.name).filter { !baseCats.contains($0) }
+        return baseCats + customNames
+    }
+
+    /// 金額驗證：一定要係有限、大過 0 嘅數字。
     private var parsedAmount: Double? {
         guard let value = Double(amountText.trimmingCharacters(in: .whitespaces)) else { return nil }
         return (value.isFinite && value > 0) ? value : nil
     }
 
+    private var nameIsValid: Bool {
+        !isManual || !nameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    // 總額
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(l10n.text("總額", "Total"))
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(RBColor.warmIvoryText)
-                        TextField(l10n.text("例如 123.50", "e.g. 123.50"), text: $amountText)
-                            .keyboardType(.decimalPad)
-                            .font(.system(size: 17))
-                            .foregroundStyle(RBColor.warmIvoryText)
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 44)
-                            .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 10))
-                        if showError && parsedAmount == nil {
-                            Text(l10n.text("請輸入大過 0 嘅金額", "Please enter an amount greater than 0"))
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(RBColor.wellcomeRed)
+        ZStack {
+            VStack(spacing: 0) {
+                // 標題：圓底 icon＋標題＋右邊 X 圓灰底
+                HStack(spacing: 12) {
+                    Image(systemName: isManual ? "receipt" : "pencil")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 36, height: 36)
+                        .background(isManual ? RBColor.coralCTA : RBColor.oceanBlueSolid, in: Circle())
+                    Text(title)
+                        .font(.system(size: 21, weight: .bold))
+                        .foregroundStyle(RBColor.warmIvoryText)
+                        .lineLimit(1)
+                    Spacer()
+                    Button(action: onCancel) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(RBColor.onCloseCancelButton)
+                            .frame(width: 34, height: 34)
+                            .background(RBColor.closeCancelButtonBg, in: Circle())
+                    }
+                    .frame(minWidth: 48, minHeight: 48)
+                    .accessibilityLabel(l10n.text("關閉", "Close"))
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 10)
+
+                Divider().overlay(RBColor.darkWarmBorder)
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        if isManual {
+                            // 商品／項目名稱（必填）
+                            VStack(alignment: .leading, spacing: 6) {
+                                fieldLabel(l10n.text("商品／項目名稱", "Item Name"))
+                                TextField(l10n.text("例如 牛奶", "e.g. Milk"), text: $nameText)
+                                    .font(.system(size: 17))
+                                    .foregroundStyle(RBColor.warmIvoryText)
+                                    .padding(.horizontal, 12)
+                                    .frame(minHeight: 44)
+                                    .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 10))
+                                if showError && !nameIsValid {
+                                    errorText(l10n.text("請輸入商品／項目名稱", "Please enter an item name"))
+                                }
+                            }
                         }
-                    }
 
-                    // 日期
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(l10n.text("日期", "Date"))
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(RBColor.warmIvoryText)
-                        DatePicker(
-                            "",
-                            selection: $selectedDate,
-                            displayedComponents: .date
-                        )
-                        .datePickerStyle(.graphical)
-                        .tint(RBColor.wellcomeRed)
-                        .padding(8)
-                        .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 10))
-                    }
+                        // 價錢（手動）／總額（收據）
+                        VStack(alignment: .leading, spacing: 6) {
+                            fieldLabel(isManual
+                                ? l10n.text("價錢", "Price")
+                                : l10n.text("總額", "Total"))
+                            TextField(l10n.text("例如 123.50", "e.g. 123.50"), text: $amountText)
+                                .keyboardType(.decimalPad)
+                                .font(.system(size: 17))
+                                .foregroundStyle(RBColor.warmIvoryText)
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 44)
+                                .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 10))
+                            if showError && parsedAmount == nil {
+                                errorText(l10n.text("請輸入大過 0 嘅金額", "Please enter an amount greater than 0"))
+                            }
+                        }
 
-                    // 商戶
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(l10n.text("商戶", "Store"))
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(RBColor.warmIvoryText)
-                        quickPickChips(picks: storePicks, selection: $storeText)
-                        TextField(l10n.text("商戶名稱", "Store name"), text: $storeText)
+                        // 日期
+                        VStack(alignment: .leading, spacing: 6) {
+                            fieldLabel(l10n.text("日期", "Date"))
+                            DatePicker("", selection: $selectedDate, displayedComponents: .date)
+                                .datePickerStyle(.graphical)
+                                .tint(RBColor.wellcomeRed)
+                                .padding(8)
+                                .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 10))
+                        }
+
+                        // 商店：各商店（手動）／全部商店（收據）
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                fieldLabel(isManual
+                                    ? l10n.text("各商店", "Stores")
+                                    : l10n.text("全部商店", "All Stores"))
+                                Spacer()
+                                Button {
+                                    storeNamesBefore = vm.storeTags.map(\.name)
+                                    showStoreManager = true
+                                } label: {
+                                    Label(l10n.text("新增商店", "Add Store"), systemImage: "plus")
+                                        .font(.system(size: 14, weight: .bold))
+                                        .foregroundStyle(RBColor.oceanBlueSolid)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            FlowLayout(spacing: 8) {
+                                ForEach(vm.storeTags) { tag in
+                                    solidChip(
+                                        name: tag.name,
+                                        color: Color(hex: tag.displayColorHex),
+                                        isSelected: storeText == tag.name
+                                    ) {
+                                        storeText = storeText == tag.name ? "" : tag.name
+                                    }
+                                }
+                            }
+                            TextField(
+                                isManual
+                                    ? l10n.text("各商店（可手打或留空）", "Store (type or leave blank)")
+                                    : l10n.text("全部商店（可手打或留空）", "Store (type or leave blank)"),
+                                text: $storeText
+                            )
                             .font(.system(size: 17))
                             .foregroundStyle(RBColor.warmIvoryText)
                             .padding(.horizontal, 12)
                             .frame(minHeight: 44)
                             .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 10))
-                    }
+                        }
 
-                    // 分類
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(l10n.text("分類", "Category"))
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(RBColor.warmIvoryText)
-                        quickPickChips(picks: categoryPicks, selection: $categoryText)
-                        TextField(l10n.text("分類（最多 20 字）", "Category (max 20 chars)"), text: $categoryText)
+                        // 分類：各分類（手動）／全部分類（收據）
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                fieldLabel(isManual
+                                    ? l10n.text("各分類", "Categories")
+                                    : l10n.text("全部分類", "All Categories"))
+                                Spacer()
+                                Button {
+                                    categoryNamesBefore = allCategories
+                                    showCategoryManager = true
+                                } label: {
+                                    Label(l10n.text("新增分類", "Add Category"), systemImage: "plus")
+                                        .font(.system(size: 14, weight: .bold))
+                                        .foregroundStyle(RBColor.plumSolid)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            FlowLayout(spacing: 8) {
+                                ForEach(allCategories, id: \.self) { category in
+                                    solidChip(
+                                        name: category,
+                                        color: CategoryPalette.builtIn[category]?.solidDeep
+                                            ?? CategoryPalette.colors(for: category).solidDeep,
+                                        isSelected: categoryText == category
+                                    ) {
+                                        categoryText = categoryText == category ? "" : category
+                                    }
+                                }
+                            }
+                            TextField(
+                                isManual
+                                    ? l10n.text("各分類（可手打或留空）", "Category (type or leave blank)")
+                                    : l10n.text("全部分類（可手打或留空，最多 20 字）", "Category (type or leave blank, max 20 chars)"),
+                                text: $categoryText
+                            )
                             .font(.system(size: 17))
                             .foregroundStyle(RBColor.warmIvoryText)
                             .padding(.horizontal, 12)
@@ -595,67 +837,123 @@ struct EditReceiptSheet: View {
                             .onChange(of: categoryText) { _, newValue in
                                 if newValue.count > 20 { categoryText = String(newValue.prefix(20)) }
                             }
+                        }
                     }
+                    .padding(18)
                 }
-                .padding(18)
+
+                Divider().overlay(RBColor.darkWarmBorder)
+
+                // 底部：儲存珊瑚實色底，關閉灰底放最右邊
+                HStack(spacing: 12) {
+                    Spacer()
+                    Button {
+                        save()
+                    } label: {
+                        Text(l10n.text("儲存", "Save"))
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 26)
+                            .frame(minHeight: 46)
+                            .background(RBColor.coralCTA, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    Button(l10n.text("關閉", "Close"), action: onCancel)
+                        .buttonStyle(CloseCancelCapsuleButtonStyle())
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 12)
+                .background(RBColor.darkCardElevated.opacity(0.6))
             }
             .background(RBColor.darkEspressoBg)
-            .navigationTitle(l10n.text("修改收據", "Edit Receipt"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(l10n.text("關閉", "Close"), action: onCancel)
+
+            // 管理頁疊喺對話框上面；新增完自動揀返新商店／分類
+            if showStoreManager {
+                StoreManagerDialog {
+                    showStoreManager = false
+                    if let added = vm.storeTags.map(\.name).first(where: { !storeNamesBefore.contains($0) }) {
+                        storeText = added
+                    }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(l10n.text("儲存", "Save")) { save() }
-                        .fontWeight(.bold)
-                        .disabled(parsedAmount == nil)
+                .environment(vm)
+                .environment(l10n)
+            }
+            if showCategoryManager {
+                CustomCategoriesDialog {
+                    showCategoryManager = false
+                    if let added = allCategories.first(where: { !categoryNamesBefore.contains($0) }) {
+                        categoryText = added
+                    }
                 }
+                .environment(vm)
+                .environment(l10n)
             }
         }
         .onAppear {
-            amountText = EditReceiptSheet.formatAmountInput(receipt.displayTotal())
-            selectedDate = EditReceiptSheet.dateOrFallback(receipt)
-            storeText = receipt.storeName
-            categoryText = receipt.category
-        }
-    }
-
-    /// 快選 chips：撳完即填入對應輸入框（已選中嘅用紅底白字）。
-    private func quickPickChips(picks: [String], selection: Binding<String>) -> some View {
-        FlowLayout(spacing: 8) {
-            ForEach(picks, id: \.self) { pick in
-                Button {
-                    selection.wrappedValue = pick
-                } label: {
-                    Text(pick)
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(selection.wrappedValue == pick ? .white : RBColor.warmIvoryText)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
-                        .background(
-                            selection.wrappedValue == pick
-                                ? RBColor.wellcomeRed
-                                : RBColor.darkCardSurface,
-                            in: Capsule()
-                        )
-                }
-                .buttonStyle(.plain)
+            if let existing {
+                nameText = existing.itemName
+                amountText = ExpenseEntrySheet.formatAmountInput(existing.displayTotal())
+                selectedDate = ExpenseEntrySheet.dateOrFallback(existing)
+                storeText = existing.storeName
+                categoryText = existing.category
+            } else {
+                selectedDate = Date()
             }
         }
     }
 
+    private func fieldLabel(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 15, weight: .bold))
+            .foregroundStyle(RBColor.warmIvoryText)
+    }
+
+    private func errorText(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(RBColor.wellcomeRed)
+    }
+
+    /// 實色底白字 chip；揀咗加白邊＋剔號＋粗體。
+    private func solidChip(name: String, color: Color, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 12, weight: .bold))
+                }
+                Text(name)
+                    .font(.system(size: 14, weight: isSelected ? .bold : .semibold))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(color, in: Capsule())
+            .overlay(Capsule().stroke(Color.white, lineWidth: isSelected ? 2.5 : 0))
+        }
+        .buttonStyle(.plain)
+    }
+
     private func save() {
-        guard let amount = parsedAmount else {
+        guard nameIsValid, let amount = parsedAmount else {
             showError = true
             return
         }
-        var updated = receipt
-        updated.total = amount
-        updated.dateText = EditReceiptSheet.formatDate(selectedDate)
-        updated.storeName = storeText.trimmingCharacters(in: .whitespaces)
-        updated.category = categoryText.trimmingCharacters(in: .whitespaces)
-        onSave(updated)
+        var entry = existing ?? ScannedReceipt(
+            id: UUID().uuidString,
+            createdAtMillis: Int64(Date().timeIntervalSince1970 * 1000),
+            isManual: true
+        )
+        entry.total = amount
+        entry.dateText = ExpenseEntrySheet.formatDate(selectedDate)
+        entry.storeName = storeText.trimmingCharacters(in: .whitespaces)
+        entry.category = categoryText.trimmingCharacters(in: .whitespaces)
+        if isManual {
+            entry.isManual = true
+            entry.itemName = nameText.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        onSave(entry)
     }
 
     /// 金額填入編輯框用嘅純數字（唔帶 $ 號）：整數唔寫小數點。
@@ -788,7 +1086,7 @@ private struct MonthlyBudgetEditSheet: View {
         .presentationDetents([.medium])
         .onAppear {
             if let currentBudget {
-                amountText = EditReceiptSheet.formatAmountInput(currentBudget)
+                amountText = ExpenseEntrySheet.formatAmountInput(currentBudget)
             }
         }
     }
@@ -813,6 +1111,10 @@ struct ExpenseSummary {
     var storeShares: [ExpenseStoreShare] = []
     var countedReceipts: Int = 0
     var skippedReceipts: Int = 0
+    /// v96 手動開支（Android v54.64 對齊）：今個月拆分＋手動筆數。
+    var currentMonthReceiptTotal: Double = 0
+    var currentMonthManualTotal: Double = 0
+    var countedManual: Int = 0
 }
 
 enum ExpenseStats {
@@ -865,11 +1167,16 @@ enum ExpenseStats {
                 summary.skippedReceipts += 1
                 continue
             }
-            summary.countedReceipts += 1
+            if receipt.isManual { summary.countedManual += 1 } else { summary.countedReceipts += 1 }
             let ym = receiptYearMonth(receipt, calendar: calendar)
             totals["\(ym.year)-\(ym.month)", default: 0] += total
             if ym.year == currentYear && ym.month == currentMonth {
                 storeAmounts[storeKind(of: receipt.storeName), default: 0] += total
+                if receipt.isManual {
+                    summary.currentMonthManualTotal += total
+                } else {
+                    summary.currentMonthReceiptTotal += total
+                }
             }
         }
 
@@ -948,6 +1255,9 @@ struct ReceiptMonthGroup: Identifiable {
     let year: Int
     let month: Int
     let receipts: [ScannedReceipt]
+
+    var receiptCount: Int { receipts.filter { !$0.isManual }.count }
+    var manualCount: Int { receipts.filter(\.isManual).count }
 
     /// 組內各收據總額加總（冇總額嘅當 0）。
     var total: Double {

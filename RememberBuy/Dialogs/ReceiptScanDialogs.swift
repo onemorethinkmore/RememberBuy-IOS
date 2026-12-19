@@ -416,8 +416,8 @@ struct ReceiptScanResultSheet: View {
                                         .font(.system(size: 15, weight: .bold))
                                         .foregroundStyle(RBColor.warmIvoryText)
                                     Text(l10n.text(
-                                        "撳「全部加入清單」或「儲存到手機」時，剔咗嘅商品同時入存貨；到期日係估計，可喺存貨頁修改。同一張收據只入一次。",
-                                        "Checked items also go into storage when you add all or save. Expiry dates are estimated and editable in Storage. Each receipt imports once."
+                                        "撳「全部加入清單」、「加入收據紀錄」或「儲存到手機」時，剔咗嘅商品同時入存貨；到期日係估計，可喺存貨頁修改。同一張收據只入一次。",
+                                        "Checked items also go into storage when you add all, add to records, or save. Expiry dates are estimated and editable in Storage. Each receipt imports once."
                                     ))
                                     .font(.system(size: 12))
                                     .foregroundStyle(RBColor.warmSandSubtext)
@@ -481,30 +481,50 @@ struct ReceiptScanResultSheet: View {
                     }
 
                     // 固定底部掣：唔跟住內容捲，下面留返安全區高度。
-                    HStack(spacing: 10) {
-                        Button {
-                            addAllToList()
-                        } label: {
-                            Text(l10n.text("全部加入清單", "Add All to List"))
-                                .font(.system(size: 16, weight: .bold))
-                                .foregroundStyle(.white)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 12)
-                                .background(RBColor.coralCTA, in: Capsule())
+                    // v96（Android v54.66 對齊）：第一行「全部加入清單」隔籬
+                    // 加綠色「加入收據紀錄」（只記錄開支，唔入清單），
+                    // 「關閉」移去下一行最右邊。
+                    VStack(spacing: 10) {
+                        HStack(spacing: 10) {
+                            Button {
+                                addAllToList()
+                            } label: {
+                                Text(l10n.text("全部加入清單", "Add All to List"))
+                                    .font(.system(size: 16, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 12)
+                                    .background(RBColor.coralCTA, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            Button {
+                                addToReceiptRecord()
+                            } label: {
+                                Text(l10n.text("加入收據紀錄", "Add to Records"))
+                                    .font(.system(size: 16, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 12)
+                                    .background(RBColor.emeraldSolid, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isBusy)
                         }
-                        .buttonStyle(.plain)
-                        Button {
-                            onDismiss()
-                        } label: {
-                            // v94：關閉掣深灰底白字（Android v54.56 對齊）
-                            Text(l10n.text("關閉", "Close"))
-                                .font(.system(size: 16, weight: .bold))
-                                .foregroundStyle(RBColor.onCloseCancelButton)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 12)
-                                .background(RBColor.closeCancelButtonBg, in: Capsule())
+                        HStack {
+                            Spacer()
+                            Button {
+                                onDismiss()
+                            } label: {
+                                // v94：關閉掣深灰底白字（Android v54.56 對齊）
+                                Text(l10n.text("關閉", "Close"))
+                                    .font(.system(size: 16, weight: .bold))
+                                    .foregroundStyle(RBColor.onCloseCancelButton)
+                                    .padding(.horizontal, 28)
+                                    .padding(.vertical, 12)
+                                    .background(RBColor.closeCancelButtonBg, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
                     .padding(.top, 12)
                     .padding(.bottom, 6 + proxy.safeAreaInsets.bottom)
@@ -622,6 +642,27 @@ struct ReceiptScanResultSheet: View {
         } catch {
             statusMessage = l10n.text("分享失敗，請再試一次", "Share failed, please try again")
         }
+    }
+
+    /// v96（Android v54.66 對齊）：只將收據存入收據紀錄／開支記錄計入
+    /// 每月開支，唔將商品加入購物清單。記錄以收據 id 寫檔覆寫同一筆，
+    /// 之後再撳「全部加入清單」都唔會重複計數；「同時加入存貨」開咗
+    /// 一齊入存貨（同一張收據只入一次嘅去重不變）。sheet 唔閂。
+    private func addToReceiptRecord() {
+        isBusy = true
+        let record = currentReceipt()
+        guard vm.saveReceiptRecord(record, image: image) != nil else {
+            isBusy = false
+            statusMessage = l10n.text("儲存失敗，請再試一次", "Save failed, please try again")
+            return
+        }
+        let storageNote = alsoAddToStorage ? importCheckedToStorage() : ""
+        let base = l10n.text(
+            "已加入收據紀錄，計入每月開支",
+            "Added to receipt records and counted in monthly spending"
+        )
+        statusMessage = storageNote.isEmpty ? base : base + " " + storageNote
+        isBusy = false
     }
 
     private func addAllToList() {

@@ -23,8 +23,8 @@ struct KeywordSubscriptionsDialog: View {
             // 已經係圓灰底、冇粉紅底、冇返回箭嘴，唔使改）。
             // v93：標題 Bell icon 加藍色圓底（Android v54.51 對齊）；
             // v94：底部掣改返「關閉」（Android v54.54 對齊）
-            circularTitleIcon: true
-        ) {
+            circularTitleIcon: true,
+            content: {
             VStack(alignment: .leading, spacing: 14) {
                 Text(l10n.text(
                     "訂閱關鍵字（例如奶粉、尿片、咖啡），今日特價一有配對就會置頂顯示，背景查價時仲會通知你。",
@@ -33,39 +33,20 @@ struct KeywordSubscriptionsDialog: View {
                 .font(.system(size: 15))
                 .foregroundStyle(RBColor.warmSandSubtext)
 
-                HStack(spacing: 8) {
-                    TextField(
-                        l10n.text("輸入關鍵字（最少 2 個字）", "Keyword (min. 2 characters)"),
-                        text: $newKeyword
-                    )
-                    .font(.system(size: 16))
-                    .foregroundStyle(RBColor.warmIvoryText)
-                    .autocorrectionDisabled()
-                    .submitLabel(.done)
-                    .onSubmit { addKeyword() }
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 44)
-                    .background(RBColor.darkCardElevated.opacity(0.6), in: Capsule())
-                    .overlay(Capsule().stroke(RBColor.darkWarmBorder, lineWidth: 1))
-
-                    Button {
-                        addKeyword()
-                    } label: {
-                        Text(l10n.text("訂閱", "Subscribe"))
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 18)
-                            .frame(minHeight: 44)
-                            .background(
-                                newKeyword.trimmingCharacters(in: .whitespacesAndNewlines).count >= 2
-                                    ? RBColor.oceanBlueSolid
-                                    : RBColor.warmSandSubtext,
-                                in: Capsule()
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(newKeyword.trimmingCharacters(in: .whitespacesAndNewlines).count < 2)
-                }
+                // v96：輸入框全闊，「訂閱」搬到底行「關閉」左邊（Android v54.65 對齊）
+                TextField(
+                    l10n.text("輸入關鍵字（最少 2 個字）", "Keyword (min. 2 characters)"),
+                    text: $newKeyword
+                )
+                .font(.system(size: 16))
+                .foregroundStyle(RBColor.warmIvoryText)
+                .autocorrectionDisabled()
+                .submitLabel(.done)
+                .onSubmit { addKeyword() }
+                .padding(.horizontal, 14)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(RBColor.darkCardElevated.opacity(0.6), in: Capsule())
+                .overlay(Capsule().stroke(RBColor.darkWarmBorder, lineWidth: 1))
 
                 if keywords.isEmpty {
                     Text(l10n.text(
@@ -91,7 +72,31 @@ struct KeywordSubscriptionsDialog: View {
                     }
                 }
             }
-        }
+            },
+            footerActions: {
+                HStack {
+                    Spacer()
+                    Button {
+                        addKeyword()
+                    } label: {
+                        Text(l10n.text("訂閱", "Subscribe"))
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 22)
+                            .frame(minHeight: 48)
+                            .background(
+                                newKeyword.trimmingCharacters(in: .whitespacesAndNewlines).count >= 2
+                                    ? RBColor.oceanBlueSolid
+                                    : RBColor.warmSandSubtext,
+                                in: Capsule()
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(newKeyword.trimmingCharacters(in: .whitespacesAndNewlines).count < 2)
+                }
+                .frame(maxWidth: .infinity)
+            }
+        )
         .task { await refreshCounts() }
     }
 

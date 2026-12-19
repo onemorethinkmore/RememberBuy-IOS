@@ -3905,13 +3905,14 @@ struct QuickPresetsDialog: View {
         let activeListName = (l10n.language == .en && (rawListName == "日常購物" || rawListName == "日常買餸清單" || rawListName == "購物清單"))
             ? "Daily Groceries"
             : rawListName
-        StandardNavDialog(title: l10n.text("一鍵常備快捷", "One-Tap Quick Presets"), systemImage: "bolt.fill", accentColor: Color(hex: "#E84C8E"), onDismiss: onDismiss) {
+        // v96：標題 icon 44pt 圓底對齊第 3 頁工具格（Android v54.65 對齊）
+        StandardNavDialog(title: l10n.text("一鍵常備快捷", "One-Tap Quick Presets"), systemImage: "bolt.fill", accentColor: Color(hex: "#E84C8E"), onDismiss: onDismiss, titleIconDiameter: 44) {
             VStack(alignment: .leading, spacing: 14) {
+                Text(l10n.text("點選品項即可加入記住買", "Tap items to add to list"))
+                    .font(.system(size: 15.5))
+                    .foregroundStyle(RBColor.warmSandSubtext)
+                // v96：「自訂快捷」搬落下一行（Android v54.65 對齊）
                 HStack {
-                    Text(l10n.text("點選品項即可加入記住買", "Tap items to add to list"))
-                        .font(.system(size: 15.5))
-                        .foregroundStyle(RBColor.warmSandSubtext)
-                    Spacer()
                     Button {
                         showManagePresets = true
                     } label: {
@@ -4029,7 +4030,7 @@ struct ManagePresetsSheet: View {
                         HStack(spacing: 5) {
                             Image(systemName: "arrow.counterclockwise")
                                 .font(.system(size: 16, weight: .bold))
-                            Text(l10n.text("恢復預設快捷", "Reset to Default"))
+                            Text(l10n.text("恢復", "Restore"))
                                 .font(.system(size: 17, weight: .bold))
                         }
                         .foregroundStyle(.white)
@@ -4053,7 +4054,7 @@ struct ManagePresetsSheet: View {
                 }
             }
         }
-        .alert(l10n.text("恢復預設快捷", "Reset to Default"), isPresented: $showRestoreConfirm) {
+        .alert(l10n.text("恢復", "Restore"), isPresented: $showRestoreConfirm) {
             Button(l10n.text("確定", "Confirm")) {
                 vm.restoreDefaultPresets()
             }
@@ -6121,9 +6122,11 @@ struct CustomCategoriesDialog: View {
                         .padding(12)
                         .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 12))
                         .overlay(RoundedRectangle(cornerRadius: 12).stroke(RBColor.inputLightGrayBorder, lineWidth: 1))
-                    Button(l10n.text("新增", "Add")) {
+                    Button {
                         vm.addCustomCategory(name: catName)
                         catName = ""
+                    } label: {
+                        Label(l10n.text("新增", "Add"), systemImage: "plus")
                     }
                     .font(.system(size: 17, weight: .bold))
                     .foregroundStyle(.white)
@@ -6219,7 +6222,7 @@ struct AboutDialog: View {
                         .scaledToFit()
                         .frame(width: 72, height: 72)
                         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    Text(l10n.text("RememberBuy 記住買 iOS (v95.0)", "RememberBuy iOS (v95.0)"))
+                    Text(l10n.text("RememberBuy 記住買 iOS (v96.0)", "RememberBuy iOS (v96.0)"))
                         .font(.system(size: 20, weight: .bold))
                         .foregroundStyle(RBColor.warmIvoryText)
                 }
@@ -6438,7 +6441,7 @@ struct StoreManagerDialog: View {
                         }
                     }
                     HStack(spacing: 8) {
-                        Button(editingOldName == nil ? l10n.text("新增", "Add") : l10n.text("儲存修改", "Save")) {
+                        Button {
                             let trimmed = nameInput.trimmingCharacters(in: .whitespacesAndNewlines)
                             guard !trimmed.isEmpty else { return }
                             if let old = editingOldName {
@@ -6448,6 +6451,13 @@ struct StoreManagerDialog: View {
                             }
                             editingOldName = nil
                             nameInput = ""
+                        } label: {
+                            // v96：新增掣加「+」icon（Android v54.65 對齊）
+                            if editingOldName == nil {
+                                Label(l10n.text("新增", "Add"), systemImage: "plus")
+                            } else {
+                                Text(l10n.text("儲存修改", "Save"))
+                            }
                         }
                         .font(.system(size: 17, weight: .bold))
                         .foregroundStyle(.white)

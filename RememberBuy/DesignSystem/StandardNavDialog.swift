@@ -26,6 +26,9 @@ struct StandardNavDialog<Content: View, FooterActions: View>: View {
     /// v93：標題 icon 用圓底（34pt，Android v54.51 關鍵字特價訂閱對齊）。
     /// v94：預設圓底（Android v54.52–v54.54 各對話框標題 icon 一律圓底對齊）。
     let circularTitleIcon: Bool
+    /// v96：標題圓底直徑（預設 34pt；一鍵常備快捷用 44pt 對齊工具格，
+    /// Android v54.65 對齊）。
+    let titleIconDiameter: CGFloat
     @ViewBuilder let content: () -> Content
     @ViewBuilder let footerActions: () -> FooterActions
 
@@ -36,6 +39,7 @@ struct StandardNavDialog<Content: View, FooterActions: View>: View {
         onDismiss: @escaping () -> Void,
         dismissLabel: String? = nil,
         circularTitleIcon: Bool = true,
+        titleIconDiameter: CGFloat = 34,
         @ViewBuilder content: @escaping () -> Content,
         @ViewBuilder footerActions: @escaping () -> FooterActions = { EmptyView() }
     ) {
@@ -45,6 +49,7 @@ struct StandardNavDialog<Content: View, FooterActions: View>: View {
         self.onDismiss = onDismiss
         self.dismissLabel = dismissLabel
         self.circularTitleIcon = circularTitleIcon
+        self.titleIconDiameter = titleIconDiameter
         self.content = content
         self.footerActions = footerActions
     }
@@ -69,9 +74,9 @@ struct StandardNavDialog<Content: View, FooterActions: View>: View {
                     // Header Row: Icon + Title + 34pt #4B5563 Circular X Button
                     HStack(spacing: 12) {
                         Image(systemName: systemImage)
-                            .font(.system(size: circularTitleIcon ? 17 : 21, weight: .semibold))
+                            .font(.system(size: circularTitleIcon ? titleIconDiameter / 2 : 21, weight: .semibold))
                             .foregroundStyle(.white)
-                            .frame(width: circularTitleIcon ? 34 : 36, height: circularTitleIcon ? 34 : 36)
+                            .frame(width: circularTitleIcon ? titleIconDiameter : 36, height: circularTitleIcon ? titleIconDiameter : 36)
                             .background(accentColor, in: circularTitleIcon ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: 10, style: .continuous)))
 
                         Text(title)
