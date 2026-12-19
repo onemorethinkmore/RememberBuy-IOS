@@ -28,12 +28,11 @@ struct LoyaltyWalletDialog: View {
     var body: some View {
         StandardNavDialog(
             title: l10n.text("會員卡錢包", "Membership Card Wallet"),
-            systemImage: "creditcard.fill",
+            // v94：標題 icon 紫色圓底＋錢包圖（Android v54.52 對齊），
+            // 底部掣改返「關閉」（Android v54.54 對齊）。
+            systemImage: "wallet.pass.fill",
             accentColor: Self.walletPurple,
-            onDismiss: onDismiss,
-            // v91：底部「關閉」改做「取消」（Android v54.48 對齊；頂欄 X 本來
-            // 已經係圓灰底、冇粉紅底、冇返回箭嘴，唔使改；卡片展示／編輯內頁唔改）。
-            dismissLabel: l10n.text("取消", "Cancel")
+            onDismiss: onDismiss
         ) {
             VStack(alignment: .leading, spacing: 12) {
                 // v93：優惠券分拆做獨立視窗（CouponsDialog，Android v54.51 對齊），
@@ -212,11 +211,12 @@ struct CouponsDialog: View {
 
     var body: some View {
         StandardNavDialog(
+            // v94：標題 icon 紫色圓底＋票券圖（Android v54.54 對齊），
+            // 底部掣改返「關閉」。
             title: l10n.text("優惠券", "Coupons"),
-            systemImage: "tag.fill",
+            systemImage: "ticket.fill",
             accentColor: LoyaltyWalletDialog.walletPurple,
-            onDismiss: onDismiss,
-            dismissLabel: l10n.text("取消", "Cancel")
+            onDismiss: onDismiss
         ) {
             VStack(alignment: .leading, spacing: 12) {
                 if let editCoupon = editingCoupon {

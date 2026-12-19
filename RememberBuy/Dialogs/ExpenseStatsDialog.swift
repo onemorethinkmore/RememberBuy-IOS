@@ -77,7 +77,7 @@ struct ExpenseStatsDialog: View {
             // 右邊圓角灰掣；唔跟住內容捲）。
             HStack(spacing: 12) {
                 Spacer()
-                Button(l10n.text("取消", "Cancel"), action: onDismiss)
+                Button(l10n.text("關閉", "Close"), action: onDismiss) // v94：改返「關閉」（Android v54.54 對齊）
                     .buttonStyle(CloseCancelCapsuleButtonStyle())
             }
             .padding(.horizontal, 18)

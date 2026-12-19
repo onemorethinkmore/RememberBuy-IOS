@@ -473,12 +473,13 @@ struct ReceiptScanResultSheet: View {
                         Button {
                             onDismiss()
                         } label: {
+                            // v94：關閉掣深灰底白字（Android v54.56 對齊）
                             Text(l10n.text("關閉", "Close"))
                                 .font(.system(size: 16, weight: .bold))
-                                .foregroundStyle(RBColor.warmIvoryText)
+                                .foregroundStyle(RBColor.onCloseCancelButton)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 12)
-                                .background(RBColor.darkCardElevated, in: Capsule())
+                                .background(RBColor.closeCancelButtonBg, in: Capsule())
                         }
                         .buttonStyle(.plain)
                     }
@@ -487,8 +488,10 @@ struct ReceiptScanResultSheet: View {
                 }
                 .padding(.horizontal, 18)
                 .frame(maxHeight: proxy.size.height * 0.92, alignment: .top)
+                // v94：sheet 底色跟淺色／暗黑切換（之前寫死白色，暗黑模式
+                // 淺色字喺白底上面睇唔到，同 Android v54.52 灰白 bug 同類）
                 .background(
-                    .white,
+                    RBColor.darkCardSurface,
                     in: UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24)
                 )
             }
@@ -715,9 +718,10 @@ struct ReceiptHistoryDialog: View {
 
     var body: some View {
         StandardNavDialog(
+            // v94：標題 icon 紫色圓底＋收據圖（Android v54.52/v54.54 對齊）
             title: l10n.text("收據記錄", "Receipt History"),
             systemImage: "receipt",
-            accentColor: Color(hex: "#E84C8E"),
+            accentColor: RBColor.plumSolid,
             onDismiss: onDismiss
         ) {
             if vm.receiptHistory.isEmpty {

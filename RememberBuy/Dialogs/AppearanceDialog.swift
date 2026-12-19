@@ -11,7 +11,8 @@ struct AppearanceDialog: View {
     var body: some View {
         StandardNavDialog(
             title: l10n.text("外觀設定", "Appearance"),
-            systemImage: "paintpalette.fill",
+            // v94：標題 icon 閃爍圖＋珊瑚圓底（Android v54.52 對齊）
+            systemImage: "sparkles",
             accentColor: RBColor.coralCTA,
             onDismiss: onDismiss
         ) {

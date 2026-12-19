@@ -22,6 +22,12 @@ workflows:
           else
             echo "Using repo GoogleService-Info.plist."
           fi
+      # v94：IG 幻彩漸變 app icon（base64 存 icon-src/，同 GitHub Actions 一致）
+      - name: Decode gradient app icon
+        script: |
+          base64 -D -i icon-src/AppIcon-1024.png.b64 -o RememberBuy/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png
+          mkdir -p RememberBuy/Resources/Assets.xcassets/AboutIcon.imageset
+          sips -z 256 256 RememberBuy/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png --out RememberBuy/Resources/Assets.xcassets/AboutIcon.imageset/AboutIcon.png
       - name: Generate Xcode project
         script: |
           xcodegen generate

@@ -23,7 +23,8 @@ struct StandardNavDialog<Content: View, FooterActions: View>: View {
     /// v91：底部掣標籤（預設「關閉」；關鍵字特價／會員卡傳入「取消」，
     /// 同 Android v54.48 一致；其他用呢個對話框嘅頁唔改）。
     let dismissLabel: String?
-    /// v93：標題 icon 用圓底（34pt，Android v54.51 關鍵字特價訂閱對齊）；預設圓角方形。
+    /// v93：標題 icon 用圓底（34pt，Android v54.51 關鍵字特價訂閱對齊）。
+    /// v94：預設圓底（Android v54.52–v54.54 各對話框標題 icon 一律圓底對齊）。
     let circularTitleIcon: Bool
     @ViewBuilder let content: () -> Content
     @ViewBuilder let footerActions: () -> FooterActions
@@ -34,7 +35,7 @@ struct StandardNavDialog<Content: View, FooterActions: View>: View {
         accentColor: Color = RBColor.coralCTA,
         onDismiss: @escaping () -> Void,
         dismissLabel: String? = nil,
-        circularTitleIcon: Bool = false,
+        circularTitleIcon: Bool = true,
         @ViewBuilder content: @escaping () -> Content,
         @ViewBuilder footerActions: @escaping () -> FooterActions = { EmptyView() }
     ) {

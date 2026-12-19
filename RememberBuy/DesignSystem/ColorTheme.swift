@@ -144,6 +144,7 @@ enum RBColor {
     static let manningsOrange       = Color(hex: "#FF8300") // 萬寧 (v84 地圖藥房)
     static let watsonsTeal          = Color(hex: "#00A0B0") // 屈臣氏 (v84 地圖藥房)
     static let lungFungRed          = Color(hex: "#C8102E") // 龍豐 (v84 地圖藥房)
+    static let purchasedGrey        = Color(hex: "#868E96") // v94 已購買全灰（Android v54.56）
 }
 
 struct CategoryColorSet: Hashable {

@@ -31,10 +31,8 @@ struct PriceTrendDialog: View {
             title: l10n.text("價錢走勢", "Price Trend"),
             systemImage: "chart.line.uptrend.xyaxis",
             accentColor: RBColor.crimsonSolid,
-            onDismiss: onDismiss,
-            // v92（Android v54.49 對齊）：底部掣改做「取消」（StandardNavDialog
-            // 本身已經冇返回箭嘴、右邊 X 已經係圓灰底、底部掣固定唔跟內容捲）。
-            dismissLabel: l10n.text("取消", "Cancel")
+            // v94：底部掣改返「關閉」（Android v54.54 對齊）
+            onDismiss: onDismiss
         ) {
             VStack(alignment: .leading, spacing: 14) {
                 productHeader

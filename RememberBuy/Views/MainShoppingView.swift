@@ -687,9 +687,12 @@ struct MainShoppingView: View {
                 }
             }
         } footerActions: {
-            Button(l10n.text("新增自訂分類", "Add Category")) {
+            // v94：「管理/新增分類」＋鉛筆 icon（Android v54.63 對齊）
+            Button {
                 showCategoryPicker = false
                 activeDialog = .customCategories
+            } label: {
+                Label(l10n.text("管理/新增分類", "Manage/Add Categories"), systemImage: "pencil")
             }
             .font(.system(size: 16, weight: .bold))
             .foregroundStyle(.white)
@@ -749,7 +752,7 @@ struct MainShoppingView: View {
                 }
             }
         } footerActions: {
-            Button(l10n.text("管理店舖", "Manage Stores")) {
+            Button(l10n.text("管理/新增商店", "Manage/Add Stores")) {
                 showStorePicker = false
                 showStoreManager = true
             }
@@ -1153,7 +1156,7 @@ struct MainShoppingView: View {
                     }
                     entryDivider
                     entryRow(symbol: "bookmark.fill", color: RBColor.plumSolid,
-                             zh: "管理/新增分類", en: "Manage Categories",
+                             zh: "管理/新增分類", en: "Manage/Add Categories",
                              subZh: "自訂商品分類", subEn: "Custom categories") {
                         activeDialog = .customCategories
                     }
@@ -1165,14 +1168,14 @@ struct MainShoppingView: View {
                     }
                     entryDivider
                     entryRow(symbol: "bag.fill", color: RBColor.oceanBlueSolid,
-                             zh: "管理/新增清單", en: "Manage Lists",
+                             zh: "管理/新增清單", en: "Manage/Add Lists",
                              subZh: "改名、刪除、多人協力", subEn: "Rename, delete, share") {
                         showManageLists = true
                     }
                     entryDivider
                     entryRow(symbol: "info.circle.fill", color: RBColor.coralCTA,
                              zh: "關於", en: "About",
-                             subZh: "記住買 iOS v93.0", subEn: "RememberBuy iOS v93.0") {
+                             subZh: "記住買 iOS v94.0", subEn: "RememberBuy iOS v94.0") {
                         activeDialog = .about
                     }
                 }
@@ -1258,7 +1261,7 @@ struct MainShoppingView: View {
     // MARK: - 管理/新增清單視窗
     private var manageListsDialog: some View {
         StandardNavDialog(
-            title: l10n.text("管理/新增清單", "Manage Lists"),
+            title: l10n.text("管理/新增清單", "Manage/Add Lists"),
             systemImage: "bag.fill",
             accentColor: RBColor.oceanBlueSolid,
             onDismiss: { showManageLists = false }
@@ -1969,6 +1972,8 @@ struct MainShoppingView: View {
                 let palette = CategoryPalette.colors(for: group.category)
                 let isCollapsed = vm.collapsedCategories.contains(group.category)
                 let doneInGroup = group.items.filter(\.isPurchased).count
+                // v94：成個分類買晒，標題列／邊框／icon 全灰（Android v54.56 對齊）
+                let allDoneInGroup = !group.items.isEmpty && doneInGroup == group.items.count
 
                 VStack(spacing: 0) {
                     Button {
@@ -1978,7 +1983,7 @@ struct MainShoppingView: View {
                             Capsule().fill(.white).frame(width: 3, height: 18)
                             Image(systemName: palette.sfSymbol)
                                 .font(.system(size: 17, weight: .semibold))
-                                .foregroundStyle(palette.accent)
+                                .foregroundStyle(allDoneInGroup ? RBColor.purchasedGrey : palette.accent)
                                 .frame(width: 30, height: 30)
                                 .background(.white, in: RoundedRectangle(cornerRadius: 9))
                             Text(l10n.category(group.category))
@@ -1998,7 +2003,7 @@ struct MainShoppingView: View {
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
-                        .background(palette.accent)
+                        .background(allDoneInGroup ? RBColor.purchasedGrey : palette.accent)
                     }
 
                     if !isCollapsed {
@@ -2014,7 +2019,7 @@ struct MainShoppingView: View {
                                     } label: {
                                         Image(systemName: item.isPurchased ? "checkmark.circle.fill" : "circle")
                                             .font(.system(size: 27))
-                                            .foregroundStyle(item.isPurchased ? RBColor.emeraldSolid : palette.accent)
+                                            .foregroundStyle(item.isPurchased ? RBColor.purchasedGrey : palette.accent)
                                     }
 
                                     Text(item.name)
@@ -2152,13 +2157,14 @@ struct MainShoppingView: View {
                                         } label: {
                                             Image(systemName: "minus")
                                                 .font(.system(size: 14, weight: .bold))
-                                                .foregroundStyle(RBColor.onDarkButtonNeutral)
+                                                .foregroundStyle(item.isPurchased ? Color.white : RBColor.onDarkButtonNeutral)
                                                 .frame(width: 26, height: 26)
-                                                .background(RBColor.darkButtonNeutral, in: Circle())
+                                                .background(item.isPurchased ? RBColor.purchasedGrey : RBColor.darkButtonNeutral, in: Circle())
                                         }
                                         .buttonStyle(.borderless)
                                         Text("\(item.quantity)")
                                             .font(.system(size: 16, weight: .bold))
+                                            .foregroundStyle(item.isPurchased ? RBColor.purchasedGrey : RBColor.warmIvoryText)
                                             .monospacedDigit()
                                         Button {
                                             withAnimation(.easeOut(duration: 0.15)) {
@@ -2169,7 +2175,7 @@ struct MainShoppingView: View {
                                                 .font(.system(size: 14, weight: .bold))
                                                 .foregroundStyle(.white)
                                                 .frame(width: 26, height: 26)
-                                                .background(palette.accent, in: Circle())
+                                                .background(item.isPurchased ? RBColor.purchasedGrey : palette.accent, in: Circle())
                                         }
                                         .buttonStyle(.borderless)
                                     }
@@ -2186,7 +2192,7 @@ struct MainShoppingView: View {
                                                 .font(.system(size: 14))
                                                 .foregroundStyle(.white)
                                                 .frame(width: 28, height: 28)
-                                                .background(RBColor.oceanBlueSolid, in: Circle())
+                                                .background(item.isPurchased ? RBColor.purchasedGrey : RBColor.oceanBlueSolid, in: Circle())
                                         }
                                         .buttonStyle(.borderless)
 
@@ -2197,7 +2203,7 @@ struct MainShoppingView: View {
                                                 .font(.system(size: 14))
                                                 .foregroundStyle(.white)
                                                 .frame(width: 28, height: 28)
-                                                .background(RBColor.plumSolid, in: Circle())
+                                                .background(item.isPurchased ? RBColor.purchasedGrey : RBColor.plumSolid, in: Circle())
                                         }
                                         .buttonStyle(.borderless)
 
@@ -2210,7 +2216,7 @@ struct MainShoppingView: View {
                                                 .font(.system(size: 14))
                                                 .foregroundStyle(.white)
                                                 .frame(width: 28, height: 28)
-                                                .background(RBColor.crimsonSolid, in: Circle())
+                                                .background(item.isPurchased ? RBColor.purchasedGrey : RBColor.crimsonSolid, in: Circle())
                                         }
                                         .buttonStyle(.borderless)
                                     }
@@ -2228,7 +2234,7 @@ struct MainShoppingView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .stroke(palette.border, lineWidth: 1.5)
+                        .stroke(allDoneInGroup ? RBColor.purchasedGrey : palette.border, lineWidth: 1.5)
                 )
             }
         }
@@ -2405,7 +2411,13 @@ struct MainShoppingView: View {
                 }
 
             VStack(spacing: 0) {
-                HStack {
+                HStack(spacing: 12) {
+                    // v94：標題前購物車紅色圓底 icon（Android v54.54 對齊，新增／編輯共用）
+                    Image(systemName: "cart.fill")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 34, height: 34)
+                        .background(RBColor.vividRedCTA, in: Circle())
                     Text(isEditing ? l10n.text("編輯購物項目", "Edit Shopping Item") : l10n.text("新增購物項目", "Add Shopping Item"))
                         .font(.system(size: 24, weight: .medium))
                         .foregroundStyle(RBColor.warmIvoryText)
@@ -2445,7 +2457,8 @@ struct MainShoppingView: View {
                                     .font(.system(size: 17, weight: .semibold))
                                     .foregroundStyle(.white)
                                     .frame(width: 34, height: 34)
-                                    .background(RBColor.oceanBlueSolid, in: Circle())
+                                    // v94：語音 icon 紫色底（Android v54.54 對齊）
+                                    .background(RBColor.plumSolid, in: Circle())
                             }
                         }
                         .padding(.leading, 14)
@@ -2676,7 +2689,7 @@ struct MainShoppingView: View {
                                     .font(.system(size: 16, weight: .semibold))
                                     .foregroundStyle(RBColor.warmSandSubtext)
                                 Spacer()
-                                Button(l10n.text("管理店舖", "Manage Stores")) {
+                                Button(l10n.text("管理/新增商店", "Manage/Add Stores")) {
                                     showStoreManager = true
                                 }
                                 .font(.system(size: 15, weight: .bold))

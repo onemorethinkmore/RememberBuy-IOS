@@ -2911,8 +2911,9 @@ struct SharedListsDialog: View {
                 // Header matching Reference Screenshot
                 HStack(alignment: .center, spacing: 12) {
                     ZStack {
+                        // v94：多人協力 icon／掣一律藍底白圖（Android v54.54 對齊）
                         Circle()
-                            .fill(RBColor.coralCTA)
+                            .fill(RBColor.oceanBlueSolid)
                             .frame(width: 46, height: 46)
                         Image(systemName: "person.2")
                             .font(.system(size: 22, weight: .bold))
@@ -3126,7 +3127,7 @@ struct SharedListsDialog: View {
                                         .foregroundStyle(.white)
                                         .padding(.horizontal, 16)
                                         .frame(maxWidth: .infinity, minHeight: 50)
-                                        .background(Color(hex: 0x8347F2), in: Capsule())
+                                        .background(RBColor.oceanBlueSolid, in: Capsule())
                                 }
                                 .disabled(isWorking)
                                 .alert(item: $confirmAction) { action in
@@ -3270,7 +3271,7 @@ struct SharedListsDialog: View {
                                     .padding(.horizontal, 16)
                                     .padding(.vertical, 13)
                                     .frame(maxWidth: .infinity, minHeight: 50)
-                                    .background(Color(hex: 0x8347F2), in: Capsule())
+                                    .background(RBColor.oceanBlueSolid, in: Capsule())
                                 }
                                 .disabled(isWorking)
                             }
@@ -3325,7 +3326,7 @@ struct SharedListsDialog: View {
                                 .foregroundStyle(canJoin ? .white : Color(hex: 0x8B94A1))
                                 .padding(.horizontal, 18)
                                 .frame(minHeight: 50)
-                                .background(canJoin ? Color(hex: 0x8347F2) : RBColor.disabledWash, in: Capsule())
+                                .background(canJoin ? RBColor.oceanBlueSolid : RBColor.disabledWash, in: Capsule())
                                 .fixedSize(horizontal: true, vertical: false)
                                 .disabled(!canJoin)
                             }
@@ -3864,7 +3865,7 @@ struct ManagePresetsSheet: View {
     }
 
     var body: some View {
-        StandardNavDialog(title: l10n.text("自訂常備快捷商品", "Customize Quick Presets"), systemImage: "slider.horizontal.3", accentColor: RBColor.plumSolid, onDismiss: onDismiss) {
+        StandardNavDialog(title: l10n.text("自訂常備快捷商品", "Customize Quick Presets"), systemImage: "slider.horizontal.3", accentColor: RBColor.oceanBlueSolid, onDismiss: onDismiss) {
             VStack(alignment: .leading, spacing: 14) {
                 Text(l10n.text("點擊上方快捷可直接加入購物單。您可在下方編輯、刪除或新增您常買的商品。", "Tap a preset to add it to your list. Edit, delete or add your regular items below."))
                     .font(.system(size: 15.5))
@@ -5977,7 +5978,7 @@ struct CustomCategoriesDialog: View {
     @State private var catName = ""
 
     var body: some View {
-        StandardNavDialog(title: l10n.text("管理自訂分類", "Custom Categories"), systemImage: "bookmark.fill", accentColor: RBColor.plumSolid, onDismiss: onDismiss) {
+        StandardNavDialog(title: l10n.text("管理/新增分類", "Manage/Add Categories"), systemImage: "bookmark.fill", accentColor: RBColor.plumSolid, onDismiss: onDismiss) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 8) {
                     TextField(l10n.text("新增自訂分類名稱（如：寵物、母嬰）", "New category name (e.g. Pets, Baby)"), text: $catName)
@@ -6074,9 +6075,18 @@ struct AboutDialog: View {
     var body: some View {
         StandardNavDialog(title: l10n.text("關於記住買 RememberBuy", "About RememberBuy"), systemImage: "info.circle.fill", accentColor: RBColor.coralCTA, onDismiss: onDismiss) {
             VStack(alignment: .leading, spacing: 12) {
-                Text(l10n.text("RememberBuy 記住買 iOS (v93.0)", "RememberBuy iOS (v93.0)"))
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(RBColor.warmIvoryText)
+                // v94：關於頁顯示 IG 幻彩漸變 icon（Android v54.61/v54.62 對齊；
+                // 圖由 icon-src base64 喺 build 時解碼入 asset catalog）
+                HStack(spacing: 14) {
+                    Image("AboutIcon")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 72, height: 72)
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    Text(l10n.text("RememberBuy 記住買 iOS (v94.0)", "RememberBuy iOS (v94.0)"))
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(RBColor.warmIvoryText)
+                }
                 Text(l10n.text(
                     "專為香港家庭與超市購物打造的智能買餸管家，支援惠康／百佳即時格價、全港分店地圖、價格降價追蹤、語音輸入、條碼掃描、AI 拍照識貨、收據掃描入單、價錢走勢圖、存貨到期提醒、存貨低水位提醒、今日特價及離線／雲端雙備份。",
                     "Your smart Hong Kong grocery companion featuring live Wellcome & PARKnSHOP price comparison, HK store map, price drop tracker, voice entry, barcode scanner, AI photo recognition, receipt scanning, price trend charts, storage expiry and low-stock reminders, today's specials, and local/cloud backup."
@@ -6230,7 +6240,7 @@ struct StoreBrowseDialog: View {
                 }
             }
         } footerActions: {
-            Button(l10n.text("管理店舖", "Manage Stores")) {
+            Button(l10n.text("管理/新增商店", "Manage/Add Stores")) {
                 showManager = true
             }
             .font(.system(size: 18, weight: .bold))
@@ -6263,7 +6273,7 @@ struct StoreManagerDialog: View {
     @State private var colorInput = StoreTag.colorChoices[0]
 
     var body: some View {
-        StandardNavDialog(title: l10n.text("管理店舖", "Manage Stores"), systemImage: "tag.fill", accentColor: RBColor.oceanBlueSolid, onDismiss: onDismiss) {
+        StandardNavDialog(title: l10n.text("管理/新增商店", "Manage/Add Stores"), systemImage: "tag.fill", accentColor: RBColor.oceanBlueSolid, onDismiss: onDismiss) {
             VStack(alignment: .leading, spacing: 14) {
                 // 新增／修改表單
                 VStack(alignment: .leading, spacing: 8) {
