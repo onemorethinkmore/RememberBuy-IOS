@@ -15,6 +15,37 @@ struct Coupon: Codable, Identifiable, Equatable {
     var notes: String = ""
     var used: Bool = false
     var createdAt: Double = Date().timeIntervalSince1970 * 1000
+    /// v95 優惠券掃碼（Android v54.58）：條碼／QR 內容同格式，只存本地 JSON。
+    /// codeFormat 空白代表未指定，顯示時按內容推斷。
+    var codeValue: String = ""
+    var codeFormat: String = ""
+
+    enum CodingKeys: String, CodingKey {
+        case id, store, title, expiryDateMillis, notes, used, createdAt, codeValue, codeFormat
+    }
+
+    init() {}
+
+    /// 舊版 coupons.json 冇 codeValue/codeFormat 都要讀到；合成 Decodable
+    /// 對缺 key 會 throw，唔可以只靠 property default。
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
+        store = try c.decodeIfPresent(String.self, forKey: .store) ?? ""
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        expiryDateMillis = try c.decodeIfPresent(Int64.self, forKey: .expiryDateMillis) ?? 0
+        notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
+        used = try c.decodeIfPresent(Bool.self, forKey: .used) ?? false
+        createdAt = try c.decodeIfPresent(Double.self, forKey: .createdAt) ?? Date().timeIntervalSince1970 * 1000
+        codeValue = try c.decodeIfPresent(String.self, forKey: .codeValue) ?? ""
+        codeFormat = try c.decodeIfPresent(String.self, forKey: .codeFormat) ?? ""
+    }
+
+    /// 顯示條碼用格式：有儲存格式就用儲存，冇就按內容推斷
+    /// （12/13 位數字 EAN-13，其餘 Code 128；同 LoyaltyBarcode 一致）。
+    var barcodeFormat: LoyaltyBarcodeFormat {
+        LoyaltyBarcodeFormat(rawValue: codeFormat) ?? LoyaltyBarcode.detectFormat(codeValue)
+    }
 
     var expiryDate: Date? {
         expiryDateMillis > 0 ? Date(timeIntervalSince1970: Double(expiryDateMillis) / 1000) : nil

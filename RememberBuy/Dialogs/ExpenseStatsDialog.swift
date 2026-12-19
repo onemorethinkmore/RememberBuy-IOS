@@ -18,6 +18,9 @@ struct ExpenseStatsDialog: View {
     /// v89：撳鉛筆改緊嘅收據（開編輯 sheet）、撳垃圾桶等緊確認刪除嘅收據。
     @State private var editingReceipt: ScannedReceipt? = nil
     @State private var deletingReceipt: ScannedReceipt? = nil
+    /// v95 每月預算（Android v54.58）：本地儲存，開支統計最頂顯示。
+    @State private var monthlyBudget: Double? = MonthlyBudgetStore.loadBudget()
+    @State private var showBudgetEdit = false
 
     private var summary: ExpenseSummary { ExpenseStats.summarize(receipts: receipts) }
 
@@ -92,10 +95,24 @@ struct ExpenseStatsDialog: View {
         .task { receipts = ReceiptStore.loadRecords() }
         .sheet(item: $editingReceipt) { receipt in
             EditReceiptSheet(receipt: receipt) { updated in
-                if ReceiptStore.saveRecord(updated) { reloadReceipts() }
+                let before = receipts
+                if ReceiptStore.saveRecord(updated) {
+                    reloadReceipts()
+                    let after = receipts
+                    Task { await MonthlyBudgetNotifier.checkAfterReceiptChange(before: before, after: after) }
+                }
                 editingReceipt = nil
             } onCancel: {
                 editingReceipt = nil
+            }
+        }
+        .sheet(isPresented: $showBudgetEdit) {
+            MonthlyBudgetEditSheet(currentBudget: monthlyBudget) { amount in
+                MonthlyBudgetStore.saveBudget(amount)
+                monthlyBudget = MonthlyBudgetStore.loadBudget()
+                showBudgetEdit = false
+            } onCancel: {
+                showBudgetEdit = false
             }
         }
         .alert(
@@ -107,9 +124,12 @@ struct ExpenseStatsDialog: View {
             presenting: deletingReceipt
         ) { receipt in
             Button(l10n.text("刪除", "Delete"), role: .destructive) {
+                let before = receipts
                 _ = ReceiptStore.deleteRecord(id: receipt.id)
                 deletingReceipt = nil
                 reloadReceipts()
+                let after = receipts
+                Task { await MonthlyBudgetNotifier.checkAfterReceiptChange(before: before, after: after) }
             }
             Button(l10n.text("關閉", "Close"), role: .cancel) { deletingReceipt = nil }
         } message: { receipt in
@@ -133,6 +153,8 @@ struct ExpenseStatsDialog: View {
     private var content: some View {
             let s = summary
             VStack(alignment: .leading, spacing: 16) {
+                monthlyBudgetCard(spentThisMonth: s.currentMonthTotal)
+
                 if s.countedReceipts == 0 {
                     VStack(alignment: .leading, spacing: 12) {
                         Text(l10n.text(
@@ -235,6 +257,8 @@ struct ExpenseStatsDialog: View {
                         }
                     }
 
+                    categoryExpenseCard(summary: s)
+
                     Text(sourceNote(s))
                         .font(.system(size: 13))
                         .foregroundStyle(RBColor.warmSandSubtext)
@@ -246,6 +270,136 @@ struct ExpenseStatsDialog: View {
                     receiptRecordsSection
                 }
             }
+    }
+
+
+    /// v95 每月預算卡：未設定顯示設定入口；設定咗顯示已使／預算、
+    /// 進度條（<80% 綠、>=80% 琥珀、超支紅）、仲剩／超支，可修改／清除。
+    private func monthlyBudgetCard(spentThisMonth: Double) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(l10n.text("每月預算", "Monthly Budget"))
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(RBColor.warmIvoryText)
+                Spacer()
+                Button(monthlyBudget == nil
+                    ? l10n.text("設定每月預算", "Set a monthly budget")
+                    : l10n.text("修改預算", "Edit budget")) {
+                    showBudgetEdit = true
+                }
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(RBColor.oceanBlueSolid)
+            }
+            if let budget = monthlyBudget {
+                let level = MonthlyBudgetLogic.level(spent: spentThisMonth, budget: budget)
+                let barColor: Color = level == .over
+                    ? RBColor.wellcomeRed
+                    : (level == .near ? Color(hex: "#F08A17") : Color(hex: "#18B26B"))
+                Text(l10n.text(
+                    "已使 HK$" + Self.moneyText(spentThisMonth) + "／預算 HK$" + Self.moneyText(budget),
+                    "Spent HK$" + Self.moneyText(spentThisMonth) + " of HK$" + Self.moneyText(budget)
+                ))
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(RBColor.warmIvoryText)
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(RBColor.darkWarmBorder.opacity(0.5))
+                        Capsule()
+                            .fill(barColor)
+                            .frame(width: geo.size.width * min(1, max(0, MonthlyBudgetLogic.progressFraction(spent: spentThisMonth, budget: budget))))
+                    }
+                }
+                .frame(height: 12)
+                let remaining = budget - spentThisMonth
+                Text(remaining >= 0
+                    ? l10n.text("今個月仲剩 HK$" + Self.moneyText(remaining), "HK$" + Self.moneyText(remaining) + " left this month")
+                    : l10n.text("已超支 HK$" + Self.moneyText(-remaining), "HK$" + Self.moneyText(-remaining) + " over budget"))
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(barColor)
+            } else {
+                Text(l10n.text(
+                    "設定每月上限，去到 80% 同超支嗰陣會提醒你。",
+                    "Set a monthly cap and we'll warn you at 80% and when you go over."
+                ))
+                .font(.system(size: 14))
+                .foregroundStyle(RBColor.warmSandSubtext)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(RBColor.darkWarmBorder, lineWidth: 1))
+    }
+
+    static func moneyText(_ amount: Double) -> String {
+        if amount == amount.rounded() { return String(Int(amount)) }
+        return String(format: "%.1f", amount)
+    }
+
+    /// v95 開支分類統計：donut＋圖例，未分類灰色自成一格。
+    @ViewBuilder
+    private func categoryExpenseCard(summary s: ExpenseSummary) -> some View {
+        let entries = ExpenseCategoryStats.summarize(receipts: receipts)
+        if s.currentMonthTotal > 0, !entries.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(l10n.text("今個月開支分類", "Spending by Category"))
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(RBColor.warmIvoryText)
+                HStack(alignment: .center, spacing: 16) {
+                    ZStack {
+                        ForEach(Array(entries.enumerated()), id: \.offset) { index, entry in
+                            let before = entries.prefix(index).reduce(0) { $0 + $1.total }
+                            let start = before / s.currentMonthTotal
+                            let end = min(1, (before + entry.total) / s.currentMonthTotal)
+                            Circle()
+                                .trim(from: CGFloat(start), to: CGFloat(max(start, end)))
+                                .stroke(
+                                    ExpenseCategoryStats.color(category: entry.category, index: index),
+                                    style: StrokeStyle(lineWidth: 30, lineCap: .butt)
+                                )
+                                .rotationEffect(.degrees(-90))
+                        }
+                        VStack(spacing: 1) {
+                            Text("$" + Self.moneyText(s.currentMonthTotal))
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundStyle(RBColor.warmIvoryText)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                            Text(l10n.text("今個月", "This month"))
+                                .font(.system(size: 11))
+                                .foregroundStyle(RBColor.warmSandSubtext)
+                        }
+                        .padding(.horizontal, 34)
+                    }
+                    .frame(width: 132, height: 132)
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(Array(entries.enumerated()), id: \.offset) { index, entry in
+                            HStack(spacing: 8) {
+                                Circle()
+                                    .fill(ExpenseCategoryStats.color(category: entry.category, index: index))
+                                    .frame(width: 10, height: 10)
+                                Text(entry.category.isEmpty ? l10n.text("未分類", "Uncategorised") : entry.category)
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(RBColor.warmIvoryText)
+                                    .lineLimit(1)
+                                Spacer()
+                                let pct = Int((entry.total / s.currentMonthTotal * 100).rounded())
+                                Text("$" + Self.moneyText(entry.total) + " · " + String(pct) + "%")
+                                    .font(.system(size: 14, weight: .bold))
+                                    .foregroundStyle(RBColor.warmIvoryText)
+                                    .monospacedDigit()
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(RBColor.darkWarmBorder, lineWidth: 1))
+        }
     }
 
     /// v89：最近 6 個月收據按月分組（由新到舊），每組標題「2026年12月 · $500 · 3張」。
@@ -563,6 +717,79 @@ struct ExpenseStatsFloatingWindow: View {
                 .shadow(color: .black.opacity(0.35), radius: 24, x: 0, y: 12)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
+
+/// v95 每月預算編輯：金額大過 0 先儲存；已有預算可以清除。
+private struct MonthlyBudgetEditSheet: View {
+    @Environment(LocalizationManager.self) private var l10n
+    let currentBudget: Double?
+    let onSave: (Double?) -> Void
+    let onCancel: () -> Void
+
+    @State private var amountText: String = ""
+    @State private var showError = false
+
+    private var parsedAmount: Double? {
+        guard let value = Double(amountText.trimmingCharacters(in: .whitespaces)) else { return nil }
+        return (value.isFinite && value > 0) ? value : nil
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(l10n.text("每月預算（HK$）", "Monthly budget (HK$)"))
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(RBColor.warmIvoryText)
+                TextField(l10n.text("例如 3000", "e.g. 3000"), text: $amountText)
+                    .keyboardType(.decimalPad)
+                    .font(.system(size: 17))
+                    .foregroundStyle(RBColor.warmIvoryText)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 48)
+                    .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(showError ? RBColor.wellcomeRed : RBColor.darkWarmBorder, lineWidth: 1))
+                    .onChange(of: amountText) { _, _ in showError = false }
+                if showError {
+                    Text(l10n.text("請輸入大過 0 嘅金額", "Enter an amount greater than 0"))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(RBColor.wellcomeRed)
+                }
+                if currentBudget != nil {
+                    Button(l10n.text("清除預算", "Clear budget"), role: .destructive) {
+                        onSave(nil)
+                    }
+                    .font(.system(size: 15, weight: .bold))
+                }
+                Spacer()
+            }
+            .padding(18)
+            .background(RBColor.darkEspressoBg)
+            .navigationTitle(l10n.text("每月預算", "Monthly Budget"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(l10n.text("關閉", "Close"), action: onCancel)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(l10n.text("儲存", "Save")) {
+                        if let amount = parsedAmount {
+                            onSave(amount)
+                        } else {
+                            showError = true
+                        }
+                    }
+                    .fontWeight(.bold)
+                }
+            }
+        }
+        .presentationDetents([.medium])
+        .onAppear {
+            if let currentBudget {
+                amountText = EditReceiptSheet.formatAmountInput(currentBudget)
+            }
         }
     }
 }

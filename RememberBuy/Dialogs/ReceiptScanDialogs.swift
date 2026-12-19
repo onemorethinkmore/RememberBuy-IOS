@@ -292,6 +292,8 @@ struct ReceiptScanResultSheet: View {
     @State private var pdfDocument: ReceiptPDFDocument? = nil
     @State private var shareItems: [Any]? = nil
     @State private var showShareSheet = false
+    /// v95 掃收據自動入存貨（Android v54.58）：預設關，開咗先入存貨。
+    @State private var alsoAddToStorage = false
 
     init(receipt: ScannedReceipt, image: UIImage?, onDismiss: @escaping () -> Void) {
         self.receipt = receipt
@@ -312,7 +314,8 @@ struct ReceiptScanResultSheet: View {
             total: receipt.total,
             lines: lines,
             imageFileName: receipt.imageFileName,
-            createdAtMillis: receipt.createdAtMillis
+            createdAtMillis: receipt.createdAtMillis,
+            category: receipt.category
         )
     }
 
@@ -405,6 +408,26 @@ struct ReceiptScanResultSheet: View {
                                     .foregroundStyle(RBColor.coralCTA)
                                     .monospacedDigit()
                             }
+                            .padding(.top, 12)
+
+                            Toggle(isOn: $alsoAddToStorage) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(l10n.text("同時加入存貨", "Also add to storage"))
+                                        .font(.system(size: 15, weight: .bold))
+                                        .foregroundStyle(RBColor.warmIvoryText)
+                                    Text(l10n.text(
+                                        "撳「全部加入清單」或「儲存到手機」時，剔咗嘅商品同時入存貨；到期日係估計，可喺存貨頁修改。同一張收據只入一次。",
+                                        "Checked items also go into storage when you add all or save. Expiry dates are estimated and editable in Storage. Each receipt imports once."
+                                    ))
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(RBColor.warmSandSubtext)
+                                }
+                            }
+                            .tint(RBColor.emeraldSolid)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 12))
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(RBColor.darkWarmBorder, lineWidth: 1))
                             .padding(.top, 12)
 
                             HStack(spacing: 8) {
@@ -518,20 +541,39 @@ struct ReceiptScanResultSheet: View {
             statusMessage = l10n.text("儲存失敗，請再試一次", "Save failed, please try again")
             return
         }
+        let storageNote = alsoAddToStorage ? importCheckedToStorage() : ""
         if let image {
             Task {
                 let photosOK = await vm.saveReceiptImageToPhotos(image)
                 await MainActor.run {
-                    statusMessage = photosOK
+                    let base = photosOK
                         ? l10n.text("已儲存到手機", "Saved to phone")
                         : l10n.text("收據記錄已儲存，相片未能存入相簿", "Receipt saved; photo could not be added to Photos")
+                    statusMessage = storageNote.isEmpty ? base : base + " " + storageNote
                     isBusy = false
                 }
             }
         } else {
-            statusMessage = l10n.text("已儲存到手機", "Saved to phone")
+            let base = l10n.text("已儲存到手機", "Saved to phone")
+            statusMessage = storageNote.isEmpty ? base : base + " " + storageNote
             isBusy = false
         }
+    }
+
+    /// v95：剔咗嘅收據行入存貨，回傳狀態文字（到期日估計提示一併講明）。
+    private func importCheckedToStorage() -> String {
+        let checked = currentReceipt(checkedOnly: true)
+        let result = vm.addReceiptLinesToStorage(receipt: checked, lines: checked.lines)
+        if result.alreadyDone {
+            return l10n.text("呢張收據之前已經入過存貨，唔會重複加入。", "This receipt was already added to storage.")
+        }
+        if result.added == 0 && result.updated == 0 {
+            return l10n.text("冇剔選商品，未加入存貨。", "No checked items were added to storage.")
+        }
+        return l10n.text(
+            "已加入存貨：新增 " + String(result.added) + " 項、更新數量 " + String(result.updated) + " 項；到期日係估計，可喺存貨頁修改。",
+            "Storage updated: " + String(result.added) + " added, " + String(result.updated) + " quantity updated. Expiry dates are estimated and editable in Storage."
+        )
     }
 
     private func backupToDrive() {
@@ -593,6 +635,11 @@ struct ReceiptScanResultSheet: View {
         )
         if let error = result.error {
             statusMessage = error
+            return
+        }
+        if alsoAddToStorage {
+            // 入咗存貨就唔即刻閂，等用家睇到新增／更新同估計到期日提示。
+            statusMessage = importCheckedToStorage()
             return
         }
         onDismiss()

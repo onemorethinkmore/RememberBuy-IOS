@@ -16,6 +16,7 @@ struct LoyaltyWalletDialog: View {
     let onDismiss: () -> Void
 
     static let walletPurple = Color(hex: "#8B5CF6")
+    static let walletPurpleHex = "#8B5CF6"
 
     @State private var cards: [LoyaltyCard] = LoyaltyCardStore.load()
     @State private var editing: LoyaltyCard? = nil
@@ -208,6 +209,9 @@ struct CouponsDialog: View {
     @State private var editingCoupon: Coupon? = nil
     @State private var isNewCoupon = false
     @State private var deletingCoupon: Coupon? = nil
+    /// v95 優惠券掃碼：全屏顯示條碼／掃碼加入。
+    @State private var showingCoupon: Coupon? = nil
+    @State private var showCouponScanner = false
 
     var body: some View {
         StandardNavDialog(
@@ -223,6 +227,7 @@ struct CouponsDialog: View {
                     CouponEditSection(
                         coupon: editCoupon,
                         isNew: isNewCoupon,
+                        onScan: { showCouponScanner = true },
                         onChange: { editingCoupon = $0 },
                         onSave: { saved in
                             if coupons.contains(where: { $0.id == saved.id }) {
@@ -238,6 +243,25 @@ struct CouponsDialog: View {
                 } else {
                     couponListSection
                 }
+            }
+        }
+        .fullScreenCover(item: $showingCoupon) { coupon in
+            var card = LoyaltyCard()
+            card.name = coupon.title
+            card.barcodeValue = coupon.codeValue
+            card.format = coupon.barcodeFormat.rawValue
+            card.colorHex = LoyaltyWalletDialog.walletPurpleHex
+            return LoyaltyCardShowView(card: card) { showingCoupon = nil }
+        }
+        .fullScreenCover(isPresented: $showCouponScanner) {
+            LoyaltyCardScannerView { value, format in
+                showCouponScanner = false
+                var coupon = editingCoupon ?? Coupon()
+                coupon.codeValue = value
+                coupon.codeFormat = format.rawValue
+                editingCoupon = coupon
+            } onDismiss: {
+                showCouponScanner = false
             }
         }
     }
@@ -373,6 +397,14 @@ struct CouponsDialog: View {
                             .padding(.vertical, 2)
                             .background(Color(hex: "#00A651"), in: Capsule())
                     }
+                    if !coupon.codeValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text(l10n.text("有條碼", "Barcode"))
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2)
+                            .background(LoyaltyWalletDialog.walletPurple, in: Capsule())
+                    }
                 }
                 if !coupon.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Text(coupon.notes)
@@ -382,6 +414,18 @@ struct CouponsDialog: View {
                 }
             }
             Spacer()
+            if !coupon.codeValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Button {
+                    showingCoupon = coupon
+                } label: {
+                    Image(systemName: "barcode.viewfinder")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(LoyaltyWalletDialog.walletPurple)
+                        .frame(width: 36, height: 36)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(l10n.text("顯示優惠券條碼", "Show Coupon Barcode"))
+            }
             Button {
                 isNewCoupon = false
                 editingCoupon = coupon
@@ -760,6 +804,7 @@ private struct CouponEditSection: View {
     @Environment(LocalizationManager.self) private var l10n
     let coupon: Coupon
     let isNew: Bool
+    let onScan: () -> Void
     let onChange: (Coupon) -> Void
     let onSave: (Coupon) -> Void
     let onDelete: (() -> Void)?
@@ -768,9 +813,10 @@ private struct CouponEditSection: View {
     @State private var errorText: String? = nil
     @State private var expiryDate: Date
 
-    init(coupon: Coupon, isNew: Bool, onChange: @escaping (Coupon) -> Void, onSave: @escaping (Coupon) -> Void, onDelete: (() -> Void)?, onBack: @escaping () -> Void) {
+    init(coupon: Coupon, isNew: Bool, onScan: @escaping () -> Void, onChange: @escaping (Coupon) -> Void, onSave: @escaping (Coupon) -> Void, onDelete: (() -> Void)?, onBack: @escaping () -> Void) {
         self.coupon = coupon
         self.isNew = isNew
+        self.onScan = onScan
         self.onChange = onChange
         self.onSave = onSave
         self.onDelete = onDelete
@@ -889,6 +935,38 @@ private struct CouponEditSection: View {
             .background(RBColor.darkCardElevated.opacity(0.6), in: RoundedRectangle(cornerRadius: 14))
             .overlay(RoundedRectangle(cornerRadius: 14).stroke(RBColor.darkWarmBorder, lineWidth: 1))
 
+            // v95 優惠券條碼／QR（可唔填）：掃碼或手打，顯示時全屏俾收銀掃。
+            Text(l10n.text("條碼／QR（可唔填）", "Barcode / QR (optional)"))
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(RBColor.warmSandSubtext)
+            HStack(spacing: 8) {
+                TextField(
+                    l10n.text("掃碼或手打條碼內容", "Scan or type the code"),
+                    text: Binding(
+                        get: { coupon.codeValue },
+                        set: { var updated = coupon; updated.codeValue = $0; updated.codeFormat = ""; onChange(updated) }
+                    )
+                )
+                .font(.system(size: 16, design: .monospaced))
+                .foregroundStyle(RBColor.warmIvoryText)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 48)
+                .background(RBColor.darkCardElevated.opacity(0.6), in: RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(RBColor.darkWarmBorder, lineWidth: 1))
+
+                Button(action: onScan) {
+                    Label(l10n.text("掃碼", "Scan"), systemImage: "barcode.viewfinder")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 48)
+                        .background(LoyaltyWalletDialog.walletPurple, in: RoundedRectangle(cornerRadius: 14))
+                }
+                .buttonStyle(.plain)
+            }
+
             Text(l10n.text(
                 "到期前 3 日同到期當日會發通知提醒你；標示「已使用」嘅券唔再提醒。",
                 "You'll get a reminder 3 days before and on the expiry day. Coupons marked as used won't remind again."
@@ -950,6 +1028,12 @@ private struct CouponEditSection: View {
             saved.title = title
             saved.store = coupon.store.trimmingCharacters(in: .whitespacesAndNewlines)
             saved.notes = coupon.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+            saved.codeValue = coupon.codeValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if saved.codeValue.isEmpty {
+                saved.codeFormat = ""
+            } else if LoyaltyBarcodeFormat(rawValue: saved.codeFormat) == nil {
+                saved.codeFormat = LoyaltyBarcode.detectFormat(saved.codeValue).rawValue
+            }
             // 到期日必填：未設定過就用而家揀嘅日子（預設 +7 日）
             if saved.expiryDateMillis <= 0 {
                 saved.expiryDateMillis = Int64(CouponReminders.startOfDay(expiryDate).timeIntervalSince1970 * 1000)

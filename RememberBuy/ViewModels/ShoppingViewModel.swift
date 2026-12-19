@@ -875,6 +875,63 @@ final class ShoppingViewModel {
         }
     }
 
+
+    /// v95 掃收據自動入存貨（Android v54.58）：同一張收據只入一次；
+    /// 同名收據行先合併，存貨已有同名就加數量（唔覆寫到期日／分類／單位），
+    /// 新存貨用估計分類同到期日（用戶可喺存貨頁改）。
+    func addReceiptLinesToStorage(receipt: ScannedReceipt, lines: [ReceiptLineItem]) -> (added: Int, updated: Int, alreadyDone: Bool) {
+        let receiptId = receipt.id.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !receiptId.isEmpty, ReceiptStorageImportStore.hasImported(receiptId: receiptId) {
+            return (0, 0, true)
+        }
+        // 同名收據行先合併數量（大小寫／空白唔計），先入存貨。
+        var merged: [ReceiptLineItem] = []
+        var mergedIndexByKey: [String: Int] = [:]
+        for line in lines {
+            let name = line.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            if name.isEmpty { continue }
+            let key = name.lowercased()
+            if let idx = mergedIndexByKey[key] {
+                merged[idx].quantity += max(1, line.quantity)
+            } else {
+                var copy = line
+                copy.name = name
+                copy.quantity = max(1, line.quantity)
+                mergedIndexByKey[key] = merged.count
+                merged.append(copy)
+            }
+        }
+        guard !merged.isEmpty else { return (0, 0, false) }
+        var added = 0
+        var updated = 0
+        for line in merged {
+            let key = line.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if let idx = storageItems.firstIndex(where: {
+                $0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == key
+            }) {
+                storageItems[idx].quantity = max(0, storageItems[idx].quantity + line.quantity)
+                storageItems[idx].updatedAt = Date()
+                persistStorageItems()
+                checkLowStockAutoAdd()
+                updated += 1
+            } else {
+                let category = ReceiptToStorageLogic.guessCategory(itemName: line.name)
+                addStorageItem(
+                    name: line.name,
+                    category: category,
+                    quantity: line.quantity,
+                    unit: "個",
+                    expiryDate: ReceiptToStorageLogic.estimatedExpiryDate(category: category)
+                )
+                added += 1
+            }
+        }
+        if !receiptId.isEmpty {
+            ReceiptStorageImportStore.markImported(receiptId: receiptId)
+        }
+        return (added, updated, false)
+    }
+
     /// v68 設定／清除存放商品到期日（本地 only，唔同步）
     func setStorageExpiry(itemId: String, expiryDate: Date?) {
         if let expiryDate {
@@ -2309,6 +2366,7 @@ final class ShoppingViewModel {
     /// 成功回傳已儲存嘅記錄（已補上相片檔名），失敗回傳 nil。
     @discardableResult
     func saveReceiptRecord(_ receipt: ScannedReceipt, image: UIImage?) -> ScannedReceipt? {
+        let receiptsBefore = ReceiptStore.loadRecords()
         var record = receipt
         if let image {
             if let fileName = ReceiptStore.saveImage(image, receiptId: receipt.id) {
@@ -2317,6 +2375,11 @@ final class ShoppingViewModel {
         }
         let ok = ReceiptStore.saveRecord(record)
         refreshReceiptHistory()
+        if ok {
+            // v95：儲存收據後檢查每月預算 80%／100% 本地通知（每門檻每月一次）。
+            let receiptsAfter = ReceiptStore.loadRecords()
+            Task { await MonthlyBudgetNotifier.checkAfterReceiptChange(before: receiptsBefore, after: receiptsAfter) }
+        }
         return ok ? record : nil
     }
 

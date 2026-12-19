@@ -97,6 +97,8 @@ actor SupermarketPriceService {
         let parknshopOffer: String?
         let itemCode: String
         let categoryTop: String
+        let categoryMid: String
+        let categoryLeaf: String
     }
 
     private var opwIndexedCache: [IndexedOpwRow]?
@@ -159,6 +161,100 @@ actor SupermarketPriceService {
             if $0.category != $1.category { return $0.category < $1.category }
             if $0.displayName != $1.displayName { return $0.displayName < $1.displayName }
             return $0.chain == .parknshop && $1.chain != .parknshop
+        }
+    }
+
+
+    /// v95 類似商品（Android v54.57）：只用已載入 OPW 目錄，唔加新來源。
+    /// iOS 格價結果本身冇 itemCode／品牌／分類欄，所以用頭 3 件結果名
+    /// 喺 OPW 索引配返種子行（品牌＋貨名／貨名正規化比對）；配唔到就用
+    /// 結果名做無分類種子，靠關鍵字規則入圍。候選要有惠康／百佳價或優惠。
+    func findSimilarProducts(resultNames: [String], limit: Int = 10) async -> [SimilarProduct] {
+        let cleanNames = resultNames
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard !cleanNames.isEmpty, limit > 0 else { return [] }
+        let indexed = await fetchOpwIndexed()
+        guard !indexed.isEmpty else { return [] }
+
+        func rowDisplayKey(_ row: IndexedOpwRow) -> String {
+            SimilarProductMatcher.nameKey(brandName: row.brandName, productName: row.productName)
+        }
+        func rowNameKey(_ row: IndexedOpwRow) -> String {
+            SimilarProductMatcher.normalize(row.productName)
+        }
+
+        let seeds: [SimilarProductSeed] = cleanNames.prefix(3).map { resultName in
+            let resultKey = SimilarProductMatcher.normalize(resultName)
+            let matched = indexed.first { row in
+                rowDisplayKey(row) == resultKey || rowNameKey(row) == resultKey
+            } ?? indexed.first { row in
+                let displayKey = rowDisplayKey(row)
+                return !displayKey.isEmpty && (resultKey.contains(displayKey) || displayKey.contains(resultKey))
+            }
+            if let matched {
+                return SimilarProductSeed(
+                    itemCode: matched.itemCode,
+                    productName: matched.productName,
+                    brandName: matched.brandName,
+                    cat1: matched.categoryTop,
+                    cat2: matched.categoryMid,
+                    cat3: matched.categoryLeaf
+                )
+            }
+            return SimilarProductSeed(
+                itemCode: "",
+                productName: resultName,
+                brandName: "",
+                cat1: "",
+                cat2: "",
+                cat3: ""
+            )
+        }
+
+        var candidates: [SimilarProductCandidate] = []
+        var rowsByCode: [String: IndexedOpwRow] = [:]
+        for row in indexed {
+            guard !row.itemCode.isEmpty else { continue }
+            guard row.wellcomePrice != nil || row.parknshopPrice != nil
+                || row.wellcomeOffer != nil || row.parknshopOffer != nil else { continue }
+            rowsByCode[row.itemCode] = row
+            let prices = [row.wellcomePrice, row.parknshopPrice].compactMap { $0 }
+            candidates.append(SimilarProductCandidate(
+                itemCode: row.itemCode,
+                productName: row.productName,
+                brandName: row.brandName,
+                cat1: row.categoryTop,
+                cat2: row.categoryMid,
+                cat3: row.categoryLeaf,
+                lowestPrice: prices.min()
+            ))
+        }
+
+        let excludeCodes = Set(seeds.map(\.itemCode).filter { !$0.isEmpty })
+        let excludeNameKeys = Set(cleanNames.map { SimilarProductMatcher.normalize($0) })
+        let ranked = SimilarProductMatcher.rank(
+            seeds: seeds,
+            candidates: candidates,
+            excludeCodes: excludeCodes,
+            excludeNameKeys: excludeNameKeys,
+            limit: limit
+        )
+        return ranked.compactMap { candidate in
+            guard let row = rowsByCode[candidate.itemCode] else { return nil }
+            let wellcomePrice = Self.effectivePrice(current: row.wellcomePrice, offer: row.wellcomeOffer)
+            let parknshopPrice = Self.effectivePrice(current: row.parknshopPrice, offer: row.parknshopOffer)
+            guard wellcomePrice != nil || parknshopPrice != nil else { return nil }
+            return SimilarProduct(
+                itemCode: row.itemCode,
+                productName: row.productName,
+                brandName: row.brandName,
+                categoryName: row.categoryLeaf.isEmpty ? row.categoryMid : row.categoryLeaf,
+                wellcomePrice: wellcomePrice,
+                wellcomeOffer: row.wellcomeOffer,
+                parknshopPrice: parknshopPrice,
+                parknshopOffer: row.parknshopOffer
+            )
         }
     }
 
@@ -325,6 +421,7 @@ actor SupermarketPriceService {
         let brand = row["brand"] as? [String: Any]
         let name = row["name"] as? [String: Any]
         let cat3 = row["cat3Name"] as? [String: Any]
+        let cat2 = row["cat2Name"] as? [String: Any]
         let cat1 = row["cat1Name"] as? [String: Any]
         let brandZhHant = normalizeText(langText(brand, "zh-Hant"))
         let brandZhHans = normalizeText(langText(brand, "zh-Hans"))
@@ -369,7 +466,9 @@ actor SupermarketPriceService {
             wellcomeOffer: wellcomeOffer,
             parknshopOffer: parknshopOffer,
             itemCode: (row["code"] as? String) ?? "",
-            categoryTop: bestText(cat1)
+            categoryTop: bestText(cat1),
+            categoryMid: bestText(cat2),
+            categoryLeaf: bestText(cat3)
         )
     }
 

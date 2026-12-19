@@ -34,6 +34,13 @@ struct MainShoppingView: View {
     @State private var showCategoryPicker = false
     @State private var showStorePicker = false
     @State private var showManageLists = false
+    /// v95 清單範本：獨立 overlay，排喺 activeDialog 之前，
+    /// 等管理／新增清單可以蓋住佢、返嚟範本頁唔會唔見。
+    @State private var showListTemplates = false
+    /// v95 清單分享做圖片
+    @State private var shareImage: UIImage? = nil
+    @State private var showShareImageSheet = false
+    @State private var shareAlertMessage: String? = nil
     @State private var recentReceipts: [ScannedReceipt] = []
     @State private var quickAddText = ""
     @State private var watchCarouselIndex = 0
@@ -156,6 +163,14 @@ struct MainShoppingView: View {
                 }
             }
             .overlay {
+                if showListTemplates {
+                    ListTemplatesDialog(
+                        onManageLists: { showManageLists = true },
+                        onDismiss: { showListTemplates = false }
+                    )
+                }
+            }
+            .overlay {
                 if let dialog = activeDialog {
                     dialogOverlay(for: dialog)
                 }
@@ -270,6 +285,22 @@ struct MainShoppingView: View {
             }
         }
         .ignoresSafeArea(.keyboard)
+        .sheet(isPresented: $showShareImageSheet) {
+            if let shareImage {
+                ActivityShareSheet(activityItems: [shareImage])
+            }
+        }
+        .alert(
+            l10n.text("分享清單", "Share List"),
+            isPresented: Binding(
+                get: { shareAlertMessage != nil },
+                set: { if !$0 { shareAlertMessage = nil } }
+            )
+        ) {
+            Button(l10n.text("關閉", "Close"), role: .cancel) { shareAlertMessage = nil }
+        } message: {
+            Text(shareAlertMessage ?? "")
+        }
         // 通知 deep link：撳跌價通知開價格追蹤；撳優惠券提醒通知開優惠券視窗
         .onReceive(NotificationCenter.default.publisher(for: .rbOpenPriceMonitor)) { _ in
             activeDialog = .priceMonitor
@@ -510,6 +541,31 @@ struct MainShoppingView: View {
         .overlay(Capsule().stroke(RBColor.darkWarmBorder, lineWidth: 1))
     }
 
+
+    /// v95 清單分享做圖片：成張目前清單（唔受搜尋／篩選影響）畫成圖，
+    /// 開系統分享頁；空清單只提示，唔開分享頁。
+    private func shareCurrentListAsImage() {
+        guard let list = vm.activeList, let listId = list.id else {
+            shareAlertMessage = l10n.text("目前清單係空嘅，冇嘢可以分享。", "This list is empty — nothing to share.")
+            return
+        }
+        let listItems = vm.items.filter { $0.listId == listId }
+        guard !listItems.isEmpty else {
+            shareAlertMessage = l10n.text("目前清單係空嘅，冇嘢可以分享。", "This list is empty — nothing to share.")
+            return
+        }
+        guard let image = ListShareImageRenderer.render(
+            listName: list.name,
+            items: listItems,
+            isEnglish: l10n.language == .en
+        ) else {
+            shareAlertMessage = l10n.text("整唔到分享圖片，請再試一次。", "Could not create the share image. Please try again.")
+            return
+        }
+        shareImage = image
+        showShareImageSheet = true
+    }
+
     /// 清單列：只顯示清單 pills ＋ 粉紅分享掣 ＋ 藍色「+」（開管理/新增清單）
     private var listChipsRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -540,9 +596,9 @@ struct MainShoppingView: View {
                     }
                 }
 
-                // 分享清單（粉紅圓掣；分享做圖片係 Stage C，而家開現有文字分享）
+                // 分享清單做圖片（粉紅圓掣，v95 Android v54.59 對齊）
                 Button {
-                    activeDialog = .shareText
+                    shareCurrentListAsImage()
                 } label: {
                     Image(systemName: "square.and.arrow.up")
                         .font(.system(size: 16, weight: .bold))
@@ -920,6 +976,8 @@ struct MainShoppingView: View {
                              zh: "一鍵常備快捷", en: "Quick Presets") { activeDialog = .presets }
                     toolCell(symbol: "clock.fill", color: RBColor.amberSolid,
                              zh: "到期提醒", en: "Expiry Alerts") { showExpiryList = true }
+                    toolCell(symbol: "bookmark.fill", color: RBColor.emeraldSolid,
+                             zh: "清單範本", en: "List Templates") { showListTemplates = true }
                 }
 
                 expiryReminderBanner
@@ -1175,7 +1233,7 @@ struct MainShoppingView: View {
                     entryDivider
                     entryRow(symbol: "info.circle.fill", color: RBColor.coralCTA,
                              zh: "關於", en: "About",
-                             subZh: "記住買 iOS v94.0", subEn: "RememberBuy iOS v94.0") {
+                             subZh: "記住買 iOS v95.0", subEn: "RememberBuy iOS v95.0") {
                         activeDialog = .about
                     }
                 }
@@ -2916,4 +2974,15 @@ struct MainShoppingView: View {
             }
         }
     }
+}
+
+/// v95 系統分享頁包裝（清單分享圖片用）。
+private struct ActivityShareSheet: UIViewControllerRepresentable {
+    let activityItems: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: activityItems, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }

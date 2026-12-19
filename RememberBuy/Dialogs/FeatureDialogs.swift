@@ -809,6 +809,9 @@ struct SupermarketPriceDialog: View {
 
     @State private var keyword = ""
     @State private var comparisons: [SupermarketProductComparison] = []
+    /// v95 類似商品（Android v54.57）：結果下面一欄，冇就成欄唔顯示。
+    @State private var similarProducts: [SimilarProduct] = []
+    @State private var searchGeneration = 0
     @State private var isLoading = false
     @State private var hasSearched = false
     @State private var didApplyInitial = false
@@ -1169,8 +1172,146 @@ struct SupermarketPriceDialog: View {
                     .background(RBColor.darkCardElevated, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(RBColor.darkWarmBorder, lineWidth: 1))
                 }
+
+                similarProductsSection
             }
         }
+    }
+
+    /// v95 類似商品欄：藍圓底 sparkles＋標題／副題，下面逐件全寬貨名、
+    /// 品牌・分類、惠康紅／百佳藍價錢牌；撳牌同正常結果一樣套用。
+    @ViewBuilder
+    private var similarProductsSection: some View {
+        if !similarProducts.isEmpty {
+            HStack(spacing: 8) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 34, height: 34)
+                    .background(RBColor.oceanBlueSolid, in: Circle())
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(l10n.text("類似商品", "Similar Products"))
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(RBColor.warmIvoryText)
+                    Text(l10n.text("同類替代選擇 · 消委會格價數據", "Similar alternatives · Consumer Council OPW data"))
+                        .font(.system(size: 12))
+                        .foregroundStyle(RBColor.warmSandSubtext)
+                }
+                Spacer()
+            }
+            .padding(.top, 6)
+
+            ForEach(similarProducts) { item in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(item.productName)
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(RBColor.warmIvoryText)
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    let subtitle = [item.brandName, item.categoryName]
+                        .filter { !$0.isEmpty }
+                        .joined(separator: " • ")
+                    if !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.system(size: 12))
+                            .foregroundStyle(RBColor.warmSandSubtext)
+                            .lineLimit(1)
+                    }
+                    HStack(spacing: 8) {
+                        similarPriceTag(
+                            chainName: l10n.text("惠康", "Wellcome"),
+                            color: RBColor.wellcomeRed,
+                            price: item.wellcomePrice,
+                            offer: item.wellcomeOffer,
+                            productName: item.productName,
+                            storeName: "惠康"
+                        )
+                        similarPriceTag(
+                            chainName: l10n.text("百佳", "PARKnSHOP"),
+                            color: RBColor.parknshopBlue,
+                            price: item.parknshopPrice,
+                            offer: item.parknshopOffer,
+                            productName: item.productName,
+                            storeName: "百佳"
+                        )
+                    }
+                }
+                .padding(12)
+                .background(RBColor.darkCardElevated, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(RBColor.darkWarmBorder, lineWidth: 1))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func similarPriceTag(chainName: String, color: Color, price: Double?, offer: String?, productName: String, storeName: String) -> some View {
+        if let price {
+            Button {
+                applyPrice(price: price, productName: productName, storeName: storeName)
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(chainName)
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(.white)
+                    Text("HK$ " + String(format: "%.2f", price))
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .monospacedDigit()
+                    if let offer, !offer.isEmpty {
+                        Text(offer)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.9))
+                            .lineLimit(1)
+                    }
+                    Text(l10n.text("套用此價", "Apply price"))
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.9))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(color, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+            .buttonStyle(.plain)
+        } else {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(chainName)
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(RBColor.warmSandSubtext)
+                Text(l10n.text("暫無報價", "No price"))
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(RBColor.warmSandSubtext)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(RBColor.darkCardSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(RBColor.darkWarmBorder, lineWidth: 1))
+        }
+    }
+
+    /// 套用價錢：有目標商品就更新價錢＋店舖牌，冇就新增；正常結果同
+    /// 類似商品共用（Android v54.40/v54.57 行為）。
+    private func applyPrice(price: Double, productName: String, storeName: String) {
+        if let target = targetItem, let targetId = target.id {
+            vm.updateItem(
+                id: targetId,
+                name: target.name,
+                category: target.category,
+                quantity: target.quantity,
+                unit: target.unit ?? "個",
+                price: price,
+                notes: target.notes,
+                storeName: storeName,
+                isPurchased: target.isPurchased,
+                createdAt: target.createdAt ?? Date(),
+                expiryDate: target.expiryDate
+            )
+        } else {
+            vm.addItem(name: productName, category: "其他", price: price, storeName: storeName)
+        }
+        onDismiss()
     }
 
     @ViewBuilder
@@ -1210,26 +1351,7 @@ struct SupermarketPriceDialog: View {
                         .monospacedDigit()
                     Spacer()
                     Button {
-                        // v83：套用邊間超市嘅價，就將嗰間店舖名寫入商品 storeName（新加或更新都一樣；
-                        // 已有其他店舖牌就由新套用嘅一間取代）。storeName 係已同步欄位，重開／同步後留得住。
-                        if let target = targetItem, let targetId = target.id {
-                            vm.updateItem(
-                                id: targetId,
-                                name: target.name,
-                                category: target.category,
-                                quantity: target.quantity,
-                                unit: target.unit ?? "個",
-                                price: quote.price,
-                                notes: target.notes,
-                                storeName: storeName,
-                                isPurchased: target.isPurchased,
-                                createdAt: target.createdAt ?? Date(),
-                                expiryDate: target.expiryDate
-                            )
-                        } else {
-                            vm.addItem(name: productName, category: "其他", price: quote.price, storeName: storeName)
-                        }
-                        onDismiss()
+                        applyPrice(price: quote.price, productName: productName, storeName: storeName)
                     } label: {
                         Label(l10n.text("套用並加入清單", "Apply & Add"), systemImage: "checkmark")
                             .font(.system(size: 15, weight: .bold))
@@ -1255,6 +1377,9 @@ struct SupermarketPriceDialog: View {
 
     @MainActor
     private func executeSearch() async {
+        searchGeneration += 1
+        let generation = searchGeneration
+        similarProducts = []
         isLoading = true
         hasSearched = true
         let rawQuotes = await SupermarketPriceService.shared.searchPrices(keyword: encodedQuery)
@@ -1296,6 +1421,17 @@ struct SupermarketPriceDialog: View {
         }
         comparisons = built
         isLoading = false
+        // v95：結果出咗之後先載入類似商品（OPW 共用快取，唔阻搜尋顯示）；
+        // generation 對唔上即係已經做咗新搜尋，唔好俾舊結果覆蓋。
+        if !built.isEmpty {
+            let resultNames = built.map(\.productName)
+            Task { @MainActor in
+                let similar = await SupermarketPriceService.shared.findSimilarProducts(resultNames: resultNames)
+                if generation == searchGeneration {
+                    similarProducts = similar
+                }
+            }
+        }
     }
 }
 
@@ -6083,7 +6219,7 @@ struct AboutDialog: View {
                         .scaledToFit()
                         .frame(width: 72, height: 72)
                         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    Text(l10n.text("RememberBuy 記住買 iOS (v94.0)", "RememberBuy iOS (v94.0)"))
+                    Text(l10n.text("RememberBuy 記住買 iOS (v95.0)", "RememberBuy iOS (v95.0)"))
                         .font(.system(size: 20, weight: .bold))
                         .foregroundStyle(RBColor.warmIvoryText)
                 }
