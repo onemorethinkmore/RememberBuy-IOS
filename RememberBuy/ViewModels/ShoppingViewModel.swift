@@ -126,6 +126,8 @@ final class ShoppingViewModel {
     var accountDisplayName: String? { firestore.currentUser?.displayName }
     /// ⋮ 選單帳戶列用：Google 帳戶 email（無則 nil）
     var accountEmail: String? { firestore.currentUser?.email }
+    /// v93：「我的資料」帳戶卡 Google 頭像（Android v54.61 對齊，Stage A 先做）
+    var accountPhotoURL: URL? { firestore.currentUser?.photoURL }
 
     // MARK: - 「附近邊間最平」(v65, 由 Android v54.16 移植)
     /// 最平價錢用嘅定位＋分店表（獨立實例，地圖對話框有自己嗰個）。

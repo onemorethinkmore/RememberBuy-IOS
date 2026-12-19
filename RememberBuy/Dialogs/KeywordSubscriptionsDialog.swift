@@ -21,7 +21,9 @@ struct KeywordSubscriptionsDialog: View {
             onDismiss: onDismiss,
             // v91：底部「關閉」改做「取消」（Android v54.48 對齊；頂欄 X 本來
             // 已經係圓灰底、冇粉紅底、冇返回箭嘴，唔使改）。
-            dismissLabel: l10n.text("取消", "Cancel")
+            dismissLabel: l10n.text("取消", "Cancel"),
+            // v93：標題 Bell icon 加藍色圓底（Android v54.51 對齊）
+            circularTitleIcon: true
         ) {
             VStack(alignment: .leading, spacing: 14) {
                 Text(l10n.text(

@@ -7,17 +7,16 @@ import UIKit
 /// （顯示期間螢幕最光）。卡資料只存手機本地，唔同步。
 /// iOS 版條碼生成：Code 128／QR 用 CoreImage（真 QR，Android 版
 /// 畫唔到），EAN-13 自己畫模組。
-/// v87：新增「優惠券」分頁（Android v54.44 對齊）— 手動加入優惠券，
-/// 到期前 3 日同到期當日發本地提醒；券資料同樣只存手機本地。
+/// v87：新增「優惠券」（Android v54.44 對齊）。
+/// v93：優惠券分拆做獨立視窗 CouponsDialog（Android v54.51 對齊），
+/// 錢包只係會員卡；券資料同樣只存手機本地。
 struct LoyaltyWalletDialog: View {
-    enum Tab: Hashable { case cards, coupons }
 
     @Environment(LocalizationManager.self) private var l10n
     let onDismiss: () -> Void
 
     static let walletPurple = Color(hex: "#8B5CF6")
 
-    @State private var selectedTab: Tab
     @State private var cards: [LoyaltyCard] = LoyaltyCardStore.load()
     @State private var editing: LoyaltyCard? = nil
     @State private var isNewCard = false
@@ -25,16 +24,6 @@ struct LoyaltyWalletDialog: View {
     @State private var deleting: LoyaltyCard? = nil
     @State private var showScanner = false
 
-    /// v87 優惠券
-    @State private var coupons: [Coupon] = CouponStore.load()
-    @State private var editingCoupon: Coupon? = nil
-    @State private var isNewCoupon = false
-    @State private var deletingCoupon: Coupon? = nil
-
-    init(initialTab: Tab = .cards, onDismiss: @escaping () -> Void) {
-        self.onDismiss = onDismiss
-        _selectedTab = State(initialValue: initialTab)
-    }
 
     var body: some View {
         StandardNavDialog(
@@ -42,60 +31,32 @@ struct LoyaltyWalletDialog: View {
             systemImage: "creditcard.fill",
             accentColor: Self.walletPurple,
             onDismiss: onDismiss,
-            // v91：底部「關閉」改做「取消」（Android v54.48 對齊；會員卡／優惠券
-            // 兩個分頁共用同一個對話框，一次改晒；頂欄 X 本來已經係圓灰底、
-            // 冇粉紅底、冇返回箭嘴，唔使改；卡片展示／編輯內頁唔改）。
+            // v91：底部「關閉」改做「取消」（Android v54.48 對齊；頂欄 X 本來
+            // 已經係圓灰底、冇粉紅底、冇返回箭嘴，唔使改；卡片展示／編輯內頁唔改）。
             dismissLabel: l10n.text("取消", "Cancel")
         ) {
             VStack(alignment: .leading, spacing: 12) {
-                // v87：會員卡／優惠券分頁
-                Picker("", selection: $selectedTab) {
-                    Text(l10n.text("會員卡", "Cards")).tag(Tab.cards)
-                    Text(l10n.text("優惠券", "Coupons")).tag(Tab.coupons)
-                }
-                .pickerStyle(.segmented)
-
-                if selectedTab == .cards {
-                    if let editCard = editing {
-                        LoyaltyCardEditSection(
-                            card: editCard,
-                            isNew: isNewCard,
-                            onScan: { showScanner = true },
-                            onChange: { editing = $0 },
-                            onSave: { saved in
-                                if cards.contains(where: { $0.id == saved.id }) {
-                                    persist(cards.map { $0.id == saved.id ? saved : $0 })
-                                } else {
-                                    persist(cards + [saved])
-                                }
-                                editing = nil
-                            },
-                            onDelete: isNewCard ? nil : { deleting = editCard },
-                            onBack: { editing = nil }
-                        )
-                    } else {
-                        listSection
-                    }
+                // v93：優惠券分拆做獨立視窗（CouponsDialog，Android v54.51 對齊），
+                // 錢包只剩會員卡。
+                if let editCard = editing {
+                    LoyaltyCardEditSection(
+                        card: editCard,
+                        isNew: isNewCard,
+                        onScan: { showScanner = true },
+                        onChange: { editing = $0 },
+                        onSave: { saved in
+                            if cards.contains(where: { $0.id == saved.id }) {
+                                persist(cards.map { $0.id == saved.id ? saved : $0 })
+                            } else {
+                                persist(cards + [saved])
+                            }
+                            editing = nil
+                        },
+                        onDelete: isNewCard ? nil : { deleting = editCard },
+                        onBack: { editing = nil }
+                    )
                 } else {
-                    if let editCoupon = editingCoupon {
-                        CouponEditSection(
-                            coupon: editCoupon,
-                            isNew: isNewCoupon,
-                            onChange: { editingCoupon = $0 },
-                            onSave: { saved in
-                                if coupons.contains(where: { $0.id == saved.id }) {
-                                    persistCoupons(coupons.map { $0.id == saved.id ? saved : $0 })
-                                } else {
-                                    persistCoupons(coupons + [saved])
-                                }
-                                editingCoupon = nil
-                            },
-                            onDelete: isNewCoupon ? nil : { deletingCoupon = editCoupon },
-                            onBack: { editingCoupon = nil }
-                        )
-                    } else {
-                        couponListSection
-                    }
+                    listSection
                 }
             }
         }
@@ -141,178 +102,6 @@ struct LoyaltyWalletDialog: View {
     private func persist(_ updated: [LoyaltyCard]) {
         cards = updated
         LoyaltyCardStore.save(updated)
-    }
-
-    // MARK: - v87 優惠券
-
-    private func persistCoupons(_ updated: [Coupon]) {
-        coupons = updated
-        CouponStore.save(updated)
-        CouponReminderService.scheduleNextCheckIfNeeded()
-    }
-
-    /// 有效券按到期日由近到遠排；已過期嘅排最後、灰色顯示。
-    private var sortedCoupons: [Coupon] {
-        let now = Date()
-        return coupons.sorted { a, b in
-            let aDays = CouponReminders.daysUntilExpiry(a, now: now) ?? Int.max
-            let bDays = CouponReminders.daysUntilExpiry(b, now: now) ?? Int.max
-            let aExpired = aDays < 0
-            let bExpired = bDays < 0
-            if aExpired != bExpired { return !aExpired }
-            return a.expiryDateMillis < b.expiryDateMillis
-        }
-    }
-
-    private var couponListSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(l10n.text(
-                "手動加入優惠券，到期前 3 日同到期當日會發通知提醒你。券資料只存喺呢部手機。",
-                "Add coupons manually — you'll get a reminder 3 days before and on the day a coupon expires. Coupons are stored only on this phone."
-            ))
-            .font(.system(size: 14))
-            .foregroundStyle(RBColor.warmSandSubtext)
-
-            if coupons.isEmpty {
-                Text(l10n.text("未有優惠券，喺下面加入第一張啦。", "No coupons yet. Add your first coupon below."))
-                    .font(.system(size: 15))
-                    .foregroundStyle(RBColor.warmSandSubtext)
-                    .padding(.vertical, 10)
-            } else {
-                ForEach(sortedCoupons) { coupon in
-                    couponRow(coupon)
-                }
-            }
-
-            Button {
-                isNewCoupon = true
-                editingCoupon = Coupon()
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 16, weight: .bold))
-                    Text(l10n.text("加入優惠券", "Add Coupon"))
-                        .font(.system(size: 16, weight: .bold))
-                }
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity, minHeight: 48)
-                .background(Self.walletPurple, in: Capsule())
-            }
-            .buttonStyle(.plain)
-        }
-        .alert(
-            l10n.text("刪除", "Delete"),
-            isPresented: Binding(
-                get: { deletingCoupon != nil },
-                set: { if !$0 { deletingCoupon = nil } }
-            )
-        ) {
-            Button(l10n.text("刪除", "Delete"), role: .destructive) {
-                if let coupon = deletingCoupon {
-                    persistCoupons(coupons.filter { $0.id != coupon.id })
-                    if editingCoupon?.id == coupon.id { editingCoupon = nil }
-                }
-                deletingCoupon = nil
-            }
-            Button(l10n.text("關閉", "Close"), role: .cancel) { deletingCoupon = nil }
-        } message: {
-            Text(l10n.text(
-                "確定刪除優惠券「\(deletingCoupon?.title ?? "")」？",
-                "Delete coupon \"\(deletingCoupon?.title ?? "")\"?"
-            ))
-        }
-    }
-
-    private func couponRow(_ coupon: Coupon) -> some View {
-        let days = CouponReminders.daysUntilExpiry(coupon)
-        let expired = (days ?? 0) < 0
-        let dateText = coupon.expiryDate.map {
-            DateFormatter.couponDate.string(from: $0)
-        } ?? ""
-        return HStack(spacing: 10) {
-            // 撳剔標示已使用（再撳取消）；已使用嘅券唔再提醒
-            Button {
-                var updated = coupon
-                updated.used.toggle()
-                persistCoupons(coupons.map { $0.id == coupon.id ? updated : $0 })
-            } label: {
-                Image(systemName: coupon.used ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 24, weight: .semibold))
-                    .foregroundStyle(coupon.used ? Color(hex: "#00A651") : RBColor.warmSandSubtext)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(l10n.text(coupon.used ? "取消已使用" : "標示已使用", coupon.used ? "Mark as unused" : "Mark as used"))
-
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    if !coupon.store.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Text(coupon.store)
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 2)
-                            .background(Self.walletPurple.opacity(0.85), in: Capsule())
-                    }
-                    Text(coupon.title)
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(RBColor.warmIvoryText)
-                        .lineLimit(1)
-                        .strikethrough(coupon.used)
-                }
-                HStack(spacing: 6) {
-                    Text(dateText)
-                        .font(.system(size: 13))
-                        .foregroundStyle(RBColor.warmSandSubtext)
-                    Text(CouponReminders.daysLabel(days: days))
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(expired ? RBColor.warmSandSubtext : (days == 0 ? Color(hex: "#E31837") : Color(hex: "#F08A17")))
-                    if coupon.used {
-                        Text(l10n.text("已使用", "Used"))
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 2)
-                            .background(Color(hex: "#00A651"), in: Capsule())
-                    }
-                }
-                if !coupon.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Text(coupon.notes)
-                        .font(.system(size: 13))
-                        .foregroundStyle(RBColor.warmSandSubtext)
-                        .lineLimit(2)
-                }
-            }
-            Spacer()
-            Button {
-                isNewCoupon = false
-                editingCoupon = coupon
-            } label: {
-                Image(systemName: "pencil")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(RBColor.warmSandSubtext)
-                    .frame(width: 36, height: 36)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(l10n.text("編輯優惠券", "Edit Coupon"))
-            Button {
-                deletingCoupon = coupon
-            } label: {
-                Image(systemName: "trash")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(RBColor.warmSandSubtext)
-                    .frame(width: 36, height: 36)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(l10n.text("刪除優惠券", "Delete Coupon"))
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .background(
-            RBColor.darkCardElevated.opacity(expired ? 0.35 : 0.6),
-            in: RoundedRectangle(cornerRadius: 14)
-        )
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(RBColor.darkWarmBorder, lineWidth: 1))
-        .opacity(expired ? 0.65 : 1)
     }
 
     private var listSection: some View {
@@ -407,6 +196,226 @@ private struct CardPreset {
 }
 
 /// 易賞錢卡（按卡名認，俾專屬提示用；同 Android v54.34 一致）
+
+/// v93 優惠券獨立視窗（Android v54.51 對齊）：由會員卡錢包分拆出嚟，
+/// 原有優惠券內容原封不動（新增／編輯／刪除、到期日、已使用剔號、
+/// 到期提醒排程、刪除確認）。入口：第 2 頁優惠券入口、優惠券到期
+/// 提醒通知。券資料只存手機本地。
+struct CouponsDialog: View {
+    @Environment(LocalizationManager.self) private var l10n
+    let onDismiss: () -> Void
+
+    @State private var coupons: [Coupon] = CouponStore.load()
+    @State private var editingCoupon: Coupon? = nil
+    @State private var isNewCoupon = false
+    @State private var deletingCoupon: Coupon? = nil
+
+    var body: some View {
+        StandardNavDialog(
+            title: l10n.text("優惠券", "Coupons"),
+            systemImage: "tag.fill",
+            accentColor: LoyaltyWalletDialog.walletPurple,
+            onDismiss: onDismiss,
+            dismissLabel: l10n.text("取消", "Cancel")
+        ) {
+            VStack(alignment: .leading, spacing: 12) {
+                if let editCoupon = editingCoupon {
+                    CouponEditSection(
+                        coupon: editCoupon,
+                        isNew: isNewCoupon,
+                        onChange: { editingCoupon = $0 },
+                        onSave: { saved in
+                            if coupons.contains(where: { $0.id == saved.id }) {
+                                persistCoupons(coupons.map { $0.id == saved.id ? saved : $0 })
+                            } else {
+                                persistCoupons(coupons + [saved])
+                            }
+                            editingCoupon = nil
+                        },
+                        onDelete: isNewCoupon ? nil : { deletingCoupon = editCoupon },
+                        onBack: { editingCoupon = nil }
+                    )
+                } else {
+                    couponListSection
+                }
+            }
+        }
+    }
+
+    // MARK: - v87 優惠券
+
+    private func persistCoupons(_ updated: [Coupon]) {
+        coupons = updated
+        CouponStore.save(updated)
+        CouponReminderService.scheduleNextCheckIfNeeded()
+    }
+
+    /// 有效券按到期日由近到遠排；已過期嘅排最後、灰色顯示。
+    private var sortedCoupons: [Coupon] {
+        let now = Date()
+        return coupons.sorted { a, b in
+            let aDays = CouponReminders.daysUntilExpiry(a, now: now) ?? Int.max
+            let bDays = CouponReminders.daysUntilExpiry(b, now: now) ?? Int.max
+            let aExpired = aDays < 0
+            let bExpired = bDays < 0
+            if aExpired != bExpired { return !aExpired }
+            return a.expiryDateMillis < b.expiryDateMillis
+        }
+    }
+
+    private var couponListSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(l10n.text(
+                "手動加入優惠券，到期前 3 日同到期當日會發通知提醒你。券資料只存喺呢部手機。",
+                "Add coupons manually — you'll get a reminder 3 days before and on the day a coupon expires. Coupons are stored only on this phone."
+            ))
+            .font(.system(size: 14))
+            .foregroundStyle(RBColor.warmSandSubtext)
+
+            if coupons.isEmpty {
+                Text(l10n.text("未有優惠券，喺下面加入第一張啦。", "No coupons yet. Add your first coupon below."))
+                    .font(.system(size: 15))
+                    .foregroundStyle(RBColor.warmSandSubtext)
+                    .padding(.vertical, 10)
+            } else {
+                ForEach(sortedCoupons) { coupon in
+                    couponRow(coupon)
+                }
+            }
+
+            Button {
+                isNewCoupon = true
+                editingCoupon = Coupon()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 16, weight: .bold))
+                    Text(l10n.text("加入優惠券", "Add Coupon"))
+                        .font(.system(size: 16, weight: .bold))
+                }
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .background(LoyaltyWalletDialog.walletPurple, in: Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        .alert(
+            l10n.text("刪除", "Delete"),
+            isPresented: Binding(
+                get: { deletingCoupon != nil },
+                set: { if !$0 { deletingCoupon = nil } }
+            )
+        ) {
+            Button(l10n.text("刪除", "Delete"), role: .destructive) {
+                if let coupon = deletingCoupon {
+                    persistCoupons(coupons.filter { $0.id != coupon.id })
+                    if editingCoupon?.id == coupon.id { editingCoupon = nil }
+                }
+                deletingCoupon = nil
+            }
+            Button(l10n.text("關閉", "Close"), role: .cancel) { deletingCoupon = nil }
+        } message: {
+            Text(l10n.text(
+                "確定刪除優惠券「\(deletingCoupon?.title ?? "")」？",
+                "Delete coupon \"\(deletingCoupon?.title ?? "")\"?"
+            ))
+        }
+    }
+
+    private func couponRow(_ coupon: Coupon) -> some View {
+        let days = CouponReminders.daysUntilExpiry(coupon)
+        let expired = (days ?? 0) < 0
+        let dateText = coupon.expiryDate.map {
+            DateFormatter.couponDate.string(from: $0)
+        } ?? ""
+        return HStack(spacing: 10) {
+            // 撳剔標示已使用（再撳取消）；已使用嘅券唔再提醒
+            Button {
+                var updated = coupon
+                updated.used.toggle()
+                persistCoupons(coupons.map { $0.id == coupon.id ? updated : $0 })
+            } label: {
+                Image(systemName: coupon.used ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 24, weight: .semibold))
+                    .foregroundStyle(coupon.used ? Color(hex: "#00A651") : RBColor.warmSandSubtext)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(l10n.text(coupon.used ? "取消已使用" : "標示已使用", coupon.used ? "Mark as unused" : "Mark as used"))
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    if !coupon.store.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text(coupon.store)
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2)
+                            .background(LoyaltyWalletDialog.walletPurple.opacity(0.85), in: Capsule())
+                    }
+                    Text(coupon.title)
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(RBColor.warmIvoryText)
+                        .lineLimit(1)
+                        .strikethrough(coupon.used)
+                }
+                HStack(spacing: 6) {
+                    Text(dateText)
+                        .font(.system(size: 13))
+                        .foregroundStyle(RBColor.warmSandSubtext)
+                    Text(CouponReminders.daysLabel(days: days))
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(expired ? RBColor.warmSandSubtext : (days == 0 ? Color(hex: "#E31837") : Color(hex: "#F08A17")))
+                    if coupon.used {
+                        Text(l10n.text("已使用", "Used"))
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2)
+                            .background(Color(hex: "#00A651"), in: Capsule())
+                    }
+                }
+                if !coupon.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text(coupon.notes)
+                        .font(.system(size: 13))
+                        .foregroundStyle(RBColor.warmSandSubtext)
+                        .lineLimit(2)
+                }
+            }
+            Spacer()
+            Button {
+                isNewCoupon = false
+                editingCoupon = coupon
+            } label: {
+                Image(systemName: "pencil")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(RBColor.warmSandSubtext)
+                    .frame(width: 36, height: 36)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(l10n.text("編輯優惠券", "Edit Coupon"))
+            Button {
+                deletingCoupon = coupon
+            } label: {
+                Image(systemName: "trash")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(RBColor.warmSandSubtext)
+                    .frame(width: 36, height: 36)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(l10n.text("刪除優惠券", "Delete Coupon"))
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(
+            RBColor.darkCardElevated.opacity(expired ? 0.35 : 0.6),
+            in: RoundedRectangle(cornerRadius: 14)
+        )
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(RBColor.darkWarmBorder, lineWidth: 1))
+        .opacity(expired ? 0.65 : 1)
+    }
+
+}
+
 private func isMoneyBackCard(_ card: LoyaltyCard) -> Bool {
     card.name.contains("易賞錢") || card.name.range(of: "MoneyBack", options: .caseInsensitive) != nil
 }
